@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, Menu, Moon, Pencil, Sun, X } from 'lucide-react';
 import { ConnectionStatusType } from '../lib/supabase';
 import { useSiteSettings } from '../context/SiteSettingsContext';
@@ -44,6 +44,16 @@ export const Header: React.FC<HeaderProps> = ({
   const { isAdmin, isEditMode, setEditMode } = useVisualEditor();
   const [logoFailed, setLogoFailed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // Outro menu (estações ou inferior) foi usado: recolhe o menu superior
+  useEffect(() => {
+    const close = () => setMobileNavOpen(false);
+    window.addEventListener('close-overlay-menus', close);
+    window.addEventListener('close-top-nav', close);
+    return () => {
+      window.removeEventListener('close-overlay-menus', close);
+      window.removeEventListener('close-top-nav', close);
+    };
+  }, []);
 
   const logoTimestamp = settings.updated_at ? new Date(settings.updated_at).getTime() : 1;
 
@@ -157,7 +167,11 @@ export const Header: React.FC<HeaderProps> = ({
         {/* GATILHO DO MENU (telas estreitas: nada fica escondido, vai para um painel) */}
         <button
           type="button"
-          onClick={() => setMobileNavOpen((open) => !open)}
+          onClick={() => {
+            // Abrir o menu superior recolhe o menu de estações
+            if (!mobileNavOpen) window.dispatchEvent(new Event('close-overlay-menus'));
+            setMobileNavOpen((open) => !open);
+          }}
           aria-expanded={mobileNavOpen}
           aria-controls="mobile-nav-panel"
           aria-label={mobileNavOpen ? 'Fechar menu' : 'Abrir menu'}

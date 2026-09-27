@@ -3,6 +3,8 @@ import { City } from '../types';
 import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { fetchCityHistory } from '../lib/supabase';
 import { getCityThresholds } from '../data/cityThresholds';
+import { Layers } from 'lucide-react';
+import { hasFloodMaps } from '../data/floodMaps';
 import { CitySearchHeader } from './CitySearchHeader';
 import {
   STATUS_COLORS,
@@ -49,6 +51,8 @@ interface LiveCameraHeroProps {
   // Busca de cidades no cabeçalho
   cities?: City[];
   onSelectCity?: (city: City) => void;
+  // Abre o menu de cotas com o mapa da mancha (só aparece nas cidades que têm dados)
+  onOpenCotas?: () => void;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -85,7 +89,7 @@ async function fetchReadingForLevel(cityId: string, currentLevel?: number): Prom
 
 // Cabeçalho da cidade, nível atual (hero) e cotas de referência da página Início.
 // A câmera ao vivo segue desativada (onOpenCameraModal é mantido na interface).
-export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, cities = [], onSelectCity }) => {
+export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, cities = [], onSelectCity, onOpenCotas }) => {
   // Máxima no dia: maior leitura real das últimas 24 h (histórico do banco, uma leitura por hora)
   const [maxToday, setMaxToday] = useState<number | null>(null);
   // Última medição gravada em river_levels (hora real da leitura exibida)
@@ -168,6 +172,18 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       {/* b) NÍVEL ATUAL (HERO) */}
       <section className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-10 sm:pt-14 pb-12 [@media(min-width:640px)_and_(min-height:821px)]:pb-8 [@media(max-height:820px)]:pt-6 [@media(max-height:820px)]:pb-8 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
         {selectedCity.slug === 'lajeado' && <HeroPhoto src={LAJEADO_HERO_PHOTOS[status ?? 'normal'] ?? LAJEADO_HERO_PHOTOS.normal} />}
+
+        {onOpenCotas && hasFloodMaps(selectedCity.slug) && (
+          <button
+            type="button"
+            onClick={onOpenCotas}
+            aria-label="Abrir cotas e mapa da mancha de inundação"
+            className="!absolute top-4 right-5 sm:top-6 sm:right-9 z-[2] inline-flex items-center gap-2 rounded-lg border border-white/35 bg-white/10 backdrop-blur-sm px-3.5 py-2 text-xs font-extrabold uppercase tracking-[0.06em] text-white cursor-pointer hover:bg-white/20 transition-colors"
+          >
+            <Layers className="w-4 h-4" strokeWidth={2} />
+            Cotas
+          </button>
+        )}
 
         <div className="text-lg font-light text-[var(--hm-soft)]">
           Nível do <strong className="font-extrabold text-[var(--hm-text)] notranslate" translate="no">{riverName}</strong>

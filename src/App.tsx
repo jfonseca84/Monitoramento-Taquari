@@ -10,6 +10,11 @@ import { NewsSection } from './components/NewsSection';
 import { Footer } from './components/Footer';
 import { isAdminPath } from './lib/adminRoute';
 // O painel administrativo só é baixado quando o endereço reservado é aberto
+import { ManchaPanel } from './components/ManchaPanel';
+import { HomeBottomNav } from './components/HomeBottomNav';
+import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
+import { getCityThresholds } from './data/cityThresholds';
+const FloodMapView = React.lazy(() => import('./components/FloodMapView').then((m) => ({ default: m.FloodMapView })));
 const AdminDashboard = React.lazy(() => import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
 import { HistoricoPage } from './components/HistoricoPage';
 import { FloodDetailPanel } from './components/FloodDetailPanel';
@@ -77,6 +82,13 @@ export default function App() {
     setSelectedFloodId(id);
     if (typeof window !== 'undefined' && window.innerWidth < 1024) setFloodModalOpen(true);
   };
+  // Menu de cotas + mapa da mancha de inundação (só nas cidades com dados)
+  const [cotasMode, setCotasMode] = useState(false);
+  const [selectedCota, setSelectedCota] = useState<number>(19);
+  const [manchaSource, setManchaSource] = useState<ManchaSource>('sgb');
+  useEffect(() => {
+    setCotasMode(false);
+  }, [selectedCity?.slug, activeTab]);
   // Bacia exibida no mapa e no menu de estações da página Início
   const [basin, setBasin] = useState<BasinKey>('taquari');
   const handleBasinChange = (next: BasinKey) => {
@@ -253,6 +265,12 @@ export default function App() {
     }
   }, [selectedCity, timeframe]);
 
+  // Modo cotas: só na Início e só em cidades com mancha de inundação cadastrada
+  const floodSlug = selectedCity?.slug ?? '';
+  const cotasActive = cotasMode && activeTab === 'inicio' && hasFloodMaps(floodSlug);
+  const floodCfg = FLOOD_MAPS[floodSlug];
+  const floodCotas = floodCfg ? Array.from({ length: floodCfg.maxCota - floodCfg.minCota + 1 }, (_, i) => floodCfg.minCota + i) : [];
+
   // Início e Histórico usam o mesmo layout: mapa | conteúdo central | lista de estações
   const isHomeLayout = activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre';
 
@@ -306,6 +324,14 @@ export default function App() {
                   onOpenInfoModal={() => setIsInfoModalOpen(true)}
                   basin={basin}
                   onChangeBasin={handleBasinChange}
+                  cotasMenu={cotasActive ? {
+                    cotas: floodCotas,
+                    selected: selectedCota,
+                    onSelect: setSelectedCota,
+                    onExit: () => setCotasMode(false),
+                    officialCotas: floodCfg.sgb.cotas,
+                    thresholds: getCityThresholds(selectedCity)
+                  } : undefined}
                 />
               </EditableComponent>
             </LayoutBehaviorWrapper>
@@ -314,6 +340,10 @@ export default function App() {
             <div data-main-scroll className="order-2 lg:order-2 min-w-0 lg:h-full lg:overflow-y-auto no-scrollbar dark:bg-[#2B333D] bg-white">
               {activeTab === 'historico' ? (
                 <HistoricoPage selectedCity={selectedCity} selectedFloodId={selectedFloodId} onSelectFlood={handleSelectFlood} lastUpdatedText={lastUpdatedText} />
+              ) : cotasActive ? (
+                <React.Suspense fallback={<div className="h-[72vh] lg:h-full flex items-center justify-center"><div role="status" aria-label="Carregando" className="w-10 h-10 border-[3px] border-[#7CC3E6] border-t-transparent rounded-full animate-spin" /></div>}>
+                  <FloodMapView city={selectedCity} cota={selectedCota} source={manchaSource} onClose={() => setCotasMode(false)} />
+                </React.Suspense>
               ) : (
               <LayoutBehaviorWrapper pageKey="inicio" componentKey="operational_panel">
                 <LayoutBehaviorWrapper pageKey="inicio" componentKey="camera_hero">
@@ -323,6 +353,7 @@ export default function App() {
                       onOpenCameraModal={() => { /* desativado temporariamente (em desenvolvimento) */ }}
                       onOpenInfoModal={() => setIsInfoModalOpen(true)}
                       onOpenDetailModal={() => setIsDetailModalOpen(true)}
+                      onOpenCotas={() => setCotasMode(true)}
                       cities={cities}
                       onSelectCity={(city) => {
                         // Busca: mostra a cidade e leva o mapa e o menu para a bacia dela
@@ -367,6 +398,10 @@ export default function App() {
             {activeTab === 'historico' ? (
               <div className="hidden lg:flex lg:order-1 relative z-0 lg:h-full min-h-0 flex-col">
                 <FloodDetailPanel city={selectedCity} events={HISTORICAL_FLOODS_BY_CITY[selectedCity.slug] ?? []} selectedId={selectedFloodId} />
+              </div>
+            ) : cotasActive ? (
+              <div className="order-3 lg:order-1 relative z-0 lg:h-full min-h-0 flex flex-col">
+                <ManchaPanel city={selectedCity} source={manchaSource} onChangeSource={setManchaSource} cota={selectedCota} />
               </div>
             ) : (
             <LayoutBehaviorWrapper pageKey="inicio" componentKey="map" className="order-3 lg:order-1 relative z-0 isolate h-[440px] lg:h-full">
@@ -429,7 +464,9 @@ export default function App() {
       {/* FOOTER (na página Início, no desktop, ele fica dentro da coluna central) */}
       <Footer className={isHomeLayout ? 'lg:hidden' : ''} />
       {/* Celular: espaço para a barra fixa de ícones das abas Sobre e Contato não cobrir o fim da página */}
-      {(activeTab === 'sobre' || activeTab === 'contato') && <div aria-hidden className="lg:hidden h-[92px]" />}
+      {(activeTab === 'sobre' || activeTab === 'contato' || activeTab === 'inicio' || activeTab === 'historico') && <div aria-hidden className="lg:hidden h-[92px]" />}
+      {/* Celular e tablet: menu inferior da Início e do Histórico (Início, Estações, Dados, Sobre) */}
+      {(activeTab === 'inicio' || activeTab === 'historico') && <HomeBottomNav activeTab={activeTab} onNavigate={handleTabChange} />}
 
       {/* BARRA DE ROLAGEM fina e branca na borda direita (telas largas) */}
       <SiteScrollbar />

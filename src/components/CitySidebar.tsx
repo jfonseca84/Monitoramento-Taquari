@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { City } from '../types';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, ArrowLeft } from 'lucide-react';
 import { BASIN_LABELS, BASIN_SECTION_TAGS, BASIN_STATIONS, BasinKey, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel, shortRiverName } from './homeTheme';
 import { ConnectionStatusType } from '../lib/supabase';
 
@@ -13,6 +13,15 @@ interface CitySidebarProps {
   onChangeBasin?: (basin: BasinKey) => void;
   connectionStatus?: ConnectionStatusType;
   lastUpdatedText?: string;
+  // Quando informado, o menu mostra as cotas (mancha de inundação) no lugar das cidades
+  cotasMenu?: {
+    cotas: number[];
+    selected: number;
+    onSelect: (cota: number) => void;
+    onExit: () => void;
+    officialCotas: number[];
+    thresholds: { attention: number; alert: number; flood: number };
+  };
 }
 
 const SELECTED_CLIP = 'polygon(14px 0,100% 0,100% 100%,14px 100%,0 50%)';
@@ -22,10 +31,22 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   selectedCity,
   onSelectCity,
   basin = 'taquari',
-  onChangeBasin
+  onChangeBasin,
+  cotasMenu
 }) => {
   // Somente celular/tablet: a lista de estações fica recolhida dentro de um menu
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // O botão "Estações" do menu inferior (celular/tablet) abre/fecha esta lista
+  useEffect(() => {
+    const toggle = () => setMobileMenuOpen((o) => !o); // o botão "Estações" do menu inferior abre e fecha
+    const close = () => setMobileMenuOpen(false);
+    window.addEventListener('toggle-station-menu', toggle);
+    window.addEventListener('close-overlay-menus', close); // outro menu (superior ou inferior) foi usado: recolhe este
+    return () => {
+      window.removeEventListener('toggle-station-menu', toggle);
+      window.removeEventListener('close-overlay-menus', close);
+    };
+  }, []);
 
   // Estações da bacia escolhida no mapa, de montante para jusante
   const slugs = BASIN_STATIONS[basin];
@@ -43,7 +64,11 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
       {/* MOBILE MENU TRIGGER (oculto no computador) */}
       <button
         type="button"
-        onClick={() => setMobileMenuOpen((open) => !open)}
+        onClick={() => {
+          // Abrir este menu recolhe o menu superior
+          if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
+          setMobileMenuOpen((open) => !open);
+        }}
         aria-expanded={mobileMenuOpen}
         aria-controls="city-menu-panel"
         className="lg:hidden w-full flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--hm-line-soft)] cursor-pointer"
@@ -51,12 +76,12 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         <span className="flex items-center gap-2 min-w-0">
           <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: dotColor(currentCity) }} />
           <span className="flex flex-col items-start min-w-0">
-            <span className="text-[10px] uppercase tracking-wider font-bold text-[var(--hm-muted)]">Estações da Bacia</span>
-            <span className="text-sm font-extrabold truncate notranslate" translate="no">{currentCity.name}</span>
+            <span className="text-[10px] uppercase tracking-wider font-bold text-[var(--hm-muted)]">{cotasMenu ? 'Cotas de inundação' : 'Estações da Bacia'}</span>
+            <span className="text-sm font-extrabold truncate notranslate" translate="no">{cotasMenu ? `${cotasMenu.selected} m na régua` : currentCity.name}</span>
           </span>
         </span>
         <span className="flex items-center gap-2 shrink-0">
-          <span className="text-[15px] font-light">{formatLevel(currentCity.current_level)} m</span>
+          <span className="text-[15px] font-light">{cotasMenu ? '' : `${formatLevel(currentCity.current_level)} m`}</span>
           <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform ${mobileMenuOpen ? 'rotate-180' : ''}`} />
         </span>
       </button>
@@ -81,8 +106,52 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
             : 'hidden'
         } lg:flex lg:static lg:w-auto lg:shadow-none lg:z-auto flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar`}
       >
+        {/* MODO COTAS: voltar às cidades + lista de cotas (rola) */}
+        {cotasMenu && (
+          <>
+            <div className="sticky top-0 z-10 shrink-0 pt-3.5 pb-2 px-2 text-center leading-[1.1] bg-[var(--hm-side)]">
+              <div className="text-[11px] font-light whitespace-nowrap">Cotas na régua de</div>
+              <div className="text-xl font-extrabold whitespace-nowrap">Estrela</div>
+              <button
+                type="button"
+                onClick={cotasMenu.onExit}
+                className="mt-2 inline-flex items-center gap-1 rounded-md border border-[var(--hm-line-soft)] px-2 py-1 text-[11px] font-bold text-[var(--hm-soft)] cursor-pointer hover:bg-[var(--hm-hover)]"
+              >
+                <ArrowLeft className="w-3 h-3" />
+                Cidades
+              </button>
+            </div>
+            {cotasMenu.cotas.map((c) => {
+              const on = c === cotasMenu.selected;
+              const st = c >= cotasMenu.thresholds.flood ? 'inundacao' : c >= cotasMenu.thresholds.alert ? 'alerta' : c >= cotasMenu.thresholds.attention ? 'atencao' : 'normal';
+              const official = cotasMenu.officialCotas.includes(c);
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    cotasMenu.onSelect(c);
+                    setMobileMenuOpen(false);
+                  }}
+                  aria-current={on ? 'true' : undefined}
+                  style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
+                  className={`shrink-0 h-[50px] pr-3 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${on ? 'pl-6' : 'text-[var(--hm-text)] pl-3.5 hover:bg-[var(--hm-hover)]'}`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: STATUS_COLORS[st] }} />
+                    <span className="text-[17px] font-light">{c} m</span>
+                    {official && (
+                      <span className={`shrink-0 text-[8px] font-extrabold tracking-[0.04em] px-1 py-px rounded-[3px] ${on ? 'bg-[color-mix(in_srgb,var(--hm-sel-text)_14%,transparent)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'}`}>SGB</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </>
+        )}
+
         {/* Seletor de bacia no celular (no computador ele fica sobre o mapa) */}
-        {onChangeBasin && (
+        {!cotasMenu && onChangeBasin && (
           <div className="lg:hidden flex flex-col gap-0.5 m-2 p-0.5 rounded-[6px] bg-[var(--hm-line-soft)] text-xs font-bold">
             {(Object.keys(BASIN_LABELS) as BasinKey[]).map((key) => (
               <button
@@ -98,16 +167,16 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           </div>
         )}
 
-        <div className="hidden lg:block sticky top-0 z-10 shrink-0 pt-3.5 pb-0 px-2 text-center leading-[1.1] bg-[var(--hm-side)] shadow-[0_1px_0_rgba(255,255,255,0.03)]">
+        <div className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} sticky top-0 z-10 shrink-0 pt-3.5 pb-0 px-2 text-center leading-[1.1] bg-[var(--hm-side)] shadow-[0_1px_0_rgba(255,255,255,0.03)]`}>
           <div className="text-[11px] font-light whitespace-nowrap">Estações da</div>
           <div className="text-xl font-extrabold whitespace-nowrap">Bacia</div>
           {/* Sombra suave sob o título: no lugar de uma linha, as cidades vão esmaecendo ao passar por baixo */}
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         {/* Espaço entre a linha do título e a primeira cidade */}
-        <div aria-hidden className="hidden lg:block shrink-0 h-3" />
+        <div aria-hidden className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} shrink-0 h-3`} />
 
-        {stations.map((city) => {
+        {!cotasMenu && stations.map((city) => {
           const on = isSelected(city);
           const tag = city.basin_section ? BASIN_SECTION_TAGS[city.basin_section] : '';
           const riverShort = shortRiverName(city.river);

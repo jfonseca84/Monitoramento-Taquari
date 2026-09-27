@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Cpu, Database, Shield, User } from 'lucide-react';
+import { Cpu, Database, Shield, Target, User } from 'lucide-react';
 import { HOME_FONT, SURFACE_B, SECTION_PAD } from './homeTheme';
 import { Footer } from './Footer';
 import { InfoPopup } from './InfoPopup';
@@ -9,7 +9,7 @@ import { SectionTitle, Item, SELECTED_CLIP } from './ContactPage';
 // Nunca exibir nomes de serviços de hospedagem/banco de dados, mesmo que estejam salvos nos textos do painel admin
 const hideInfra = (t: string) => t.replace(/\s*supabase\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim();
 
-type FeatureId = 'sensores' | 'sincronizacao' | 'alertas' | 'autor';
+type FeatureId = 'sensores' | 'sincronizacao' | 'alertas' | 'autor' | 'missao';
 
 // Detalhes exibidos ao clicar em "Sensores": o que são as estações do SGB/ANA e como o site obtém os dados
 // Detalhes exibidos ao clicar em "Sincronização": como operamos, com ênfase na disponibilidade dos dados
@@ -141,7 +141,7 @@ export const AboutPage: React.FC = () => {
   const { settings } = useSiteSettings();
   const [feature, setFeature] = useState<FeatureId | null>(null);
 
-  const features: { id: FeatureId; short: string; title: string; text: string; Icon: React.ComponentType<{ className?: string }> }[] = [
+  const features: { id: FeatureId; short: string; title: string; text: string; Icon: React.ComponentType<{ className?: string }>; mobileOnly?: boolean }[] = [
     {
       id: 'sensores',
       short: 'Sensores',
@@ -163,6 +163,15 @@ export const AboutPage: React.FC = () => {
       text: hideInfra(settings.about_feature3_text || '') || 'Emissão direta para prefeituras e órgãos de segurança comunitária assim que o nível atinge a cota de atenção.',
       Icon: Shield
     },
+    // Só no celular: missão, visão e valores abrem em pop-up (no computador ficam sempre à esquerda)
+    {
+      id: 'missao',
+      short: 'Missão',
+      title: 'Missão, visão e valores',
+      text: '',
+      Icon: Target,
+      mobileOnly: true
+    },
     {
       id: 'autor',
       short: 'Quem mantém',
@@ -175,7 +184,7 @@ export const AboutPage: React.FC = () => {
 
   const renderLeft = (current: (typeof features)[number] | null) => (
     <>
-          {current ? (
+          {current && current.id !== 'missao' ? (
             <>
               <SectionTitle>{current.id === 'alertas' ? ALERT_TITLE : current.title}</SectionTitle>
               {current.id === 'autor' ? (
@@ -227,8 +236,8 @@ export const AboutPage: React.FC = () => {
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         <div aria-hidden className="hidden lg:block shrink-0 h-3" />
-        <nav aria-label="Destaques do portal" className="flex lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
-          {features.map(({ id, short, Icon }) => {
+        <nav aria-label="Destaques do portal" className="flex justify-center-safe lg:justify-start lg:flex-col px-3 lg:px-0 overflow-x-auto lg:overflow-y-auto no-scrollbar">
+          {features.map(({ id, short, Icon, mobileOnly }) => {
             const on = feature === id;
             return (
               <button
@@ -237,12 +246,12 @@ export const AboutPage: React.FC = () => {
                 aria-pressed={on}
                 onClick={() => setFeature(on ? null : id)}
                 style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-                className={`shrink-0 lg:h-[84px] h-[72px] px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer flex-1 lg:flex-none ${
+                className={`flex-none lg:w-auto lg:h-[84px] h-[72px] px-2 sm:px-6 md:px-9 lg:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${mobileOnly ? 'lg:hidden' : ''} ${
                   on ? 'lg:pl-5' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'
                 }`}
               >
-                <Icon className="w-7 h-7 shrink-0" />
-                <span className="text-[11px] font-extrabold whitespace-nowrap leading-none">{short}</span>
+                <Icon className="w-6 h-6 lg:w-7 lg:h-7 shrink-0" />
+                <span className="text-[clamp(8.5px,2.6vw,10.5px)] lg:text-[11px] font-extrabold whitespace-nowrap leading-none">{short}</span>
               </button>
             );
           })}
@@ -298,13 +307,12 @@ export const AboutPage: React.FC = () => {
 
       {/* ESQUERDA (onde fica o mapa no Início): destaques técnicos ou o destaque clicado */}
       <section
-        className="order-3 lg:order-1 relative lg:h-full min-h-[320px] overflow-hidden bg-[var(--map-bg)] text-[var(--map-text)]"
+        className="hidden lg:block order-3 lg:order-1 relative lg:h-full lg:min-h-[320px] overflow-hidden bg-[var(--map-bg)] text-[var(--map-text)]"
         style={{ '--hm-text': 'var(--map-text)', '--hm-soft': 'var(--map-soft)', '--hm-muted': 'var(--map-muted)', '--hm-accent': 'var(--map-edge)' } as React.CSSProperties}
       >
-        <div className="h-full overflow-y-auto no-scrollbar px-7 pt-9 pb-12">
-          {/* Celular: o painel mostra sempre o conteúdo inicial; o destaque escolhido abre em pop-up */}
-          <div className="lg:hidden">{renderLeft(null)}</div>
-          <div className="hidden lg:block">{renderLeft(current)}</div>
+        <div className="h-full overflow-y-auto no-scrollbar px-5 pt-6 pb-10 lg:px-7 lg:pt-9 lg:pb-12">
+          {/* Celular: este painel nem aparece; tudo abre em pop-up pelo menu de baixo */}
+          {renderLeft(current)}
         </div>
         <div className="absolute inset-x-0 bottom-2 text-center text-[10px] text-[var(--map-faint)] pointer-events-none">© {new Date().getFullYear()} Nível Taquari. Todos os direitos reservados.</div>
       </section>
