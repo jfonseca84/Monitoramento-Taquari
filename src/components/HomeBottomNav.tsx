@@ -59,26 +59,12 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({ activeTab, onNavig
     </button>
   );
 
-  // Na página inicial o Início é o primeiro botão; nas demais (Histórico) ele fica sempre no centro, com metade dos botões de cada lado
-  const atHome = activeTab === 'inicio';
-  const home = items[0];
-  const rest = items.slice(1);
-  const half = Math.floor(rest.length / 2);
-
   return (
     <nav
       aria-label="Menu inferior"
-      className={`lg:hidden fixed bottom-0 inset-x-0 z-[35] ${atHome ? 'flex justify-evenly' : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] [--g:clamp(6px,6vw,36px)]'} px-1 bg-[var(--hm-side)] text-[var(--hm-text)] pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_28px_rgba(0,0,0,0.4)] border-t border-[var(--hm-line)] font-[family-name:Figtree,system-ui,sans-serif]`}
+      className={`lg:hidden fixed bottom-0 inset-x-0 z-[35] flex justify-evenly px-1 bg-[var(--hm-side)] text-[var(--hm-text)] pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_28px_rgba(0,0,0,0.4)] border-t border-[var(--hm-line)] font-[family-name:Figtree,system-ui,sans-serif]`}
     >
-      {atHome ? (
-        items.map(renderBtn)
-      ) : (
-        <>
-          <div className="flex justify-end gap-[var(--g)]">{rest.slice(0, half).map(renderBtn)}</div>
-          <div className="mx-[var(--g)] flex">{renderBtn(home)}</div>
-          <div className="flex justify-start gap-[var(--g)]">{rest.slice(half).map(renderBtn)}</div>
-        </>
-      )}
+      {items.map(renderBtn)}
     </nav>
   );
 };
