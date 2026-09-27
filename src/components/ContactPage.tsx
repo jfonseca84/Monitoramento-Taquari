@@ -209,19 +209,22 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         <div aria-hidden className="hidden lg:block shrink-0 h-3" />
-        <nav aria-label="Canais de suporte" className="flex justify-evenly lg:justify-start lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
-          {/* Só no celular/tablet: o botão Início fica em todos os menus inferiores */}
-          {onGoHome && (
+        <nav aria-label="Canais de suporte" className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] max-lg:[--g:clamp(6px,4vw,30px)] lg:flex lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
+          {/* Fora da página inicial o botão Início fica sempre no centro do menu inferior (celular/tablet): metade dos itens de cada lado */}
+          {[0, 1].map((gi) => (
+            <React.Fragment key={gi}>
+          {gi === 1 && onGoHome && (
             <button
               type="button"
               onClick={onGoHome}
-              className="lg:hidden flex-none h-[62px] px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-[var(--hm-text)] hover:bg-[var(--hm-hover)]"
+              className="lg:hidden max-lg:mx-[var(--g)] flex-none h-[62px] px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-[var(--hm-text)] hover:bg-[var(--hm-hover)]"
             >
               <Home className="w-6 h-6 shrink-0" />
               <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">Início</span>
             </button>
           )}
-          {CHANNELS.map(({ id, label, Icon }) => {
+              <div className={`max-lg:flex max-lg:gap-[var(--g)] lg:contents ${gi === 0 ? 'max-lg:justify-end' : 'max-lg:justify-start'}`}>
+              {(gi === 0 ? CHANNELS.slice(0, 2) : CHANNELS.slice(2)).map(({ id, label, Icon }) => {
             const on = channel === id;
             return (
               <button
@@ -238,6 +241,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
               </button>
             );
           })}
+              </div>
+            </React.Fragment>
+          ))}
         </nav>
       </aside>
 

@@ -141,20 +141,22 @@ export const AboutPage: React.FC<{ onGoHome?: () => void }> = ({ onGoHome }) => 
   const { settings } = useSiteSettings();
   const [feature, setFeature] = useState<FeatureId | null>(null);
 
-  const features: { id: FeatureId; short: string; title: string; text: string; Icon: React.ComponentType<{ className?: string }>; mobileOnly?: boolean }[] = [
+  const features: { id: FeatureId; short: string; title: string; text: string; Icon: React.ComponentType<{ className?: string }>; mobileOnly?: boolean; desktopOnly?: boolean }[] = [
     {
       id: 'sensores',
       short: 'Sensores',
       title: hideInfra(settings.about_feature1_title || '') || 'Sensores de Precisão Radar',
       text: hideInfra(settings.about_feature1_text || '') || 'Medição sem contato físico por micro-ondas com margem de erro de ±1cm e amostragem contínua.',
-      Icon: Cpu
+      Icon: Cpu,
+      desktopOnly: true // no celular o texto vira card no fim da página
     },
     {
       id: 'sincronizacao',
       short: 'Sincronização',
       title: hideInfra(settings.about_feature2_title || '') || 'Sincronização Contínua',
       text: hideInfra(settings.about_feature2_text || '') || 'Coleta automática com tolerância a falhas, resposta rápida e histórico auditável.',
-      Icon: Database
+      Icon: Database,
+      desktopOnly: true
     },
     {
       id: 'alertas',
@@ -174,7 +176,7 @@ export const AboutPage: React.FC<{ onGoHome?: () => void }> = ({ onGoHome }) => 
     },
     {
       id: 'autor',
-      short: 'Quem mantém',
+      short: 'Desenvolvedor',
       title: AUTHOR_TITLE,
       text: '',
       Icon: User
@@ -236,19 +238,22 @@ export const AboutPage: React.FC<{ onGoHome?: () => void }> = ({ onGoHome }) => 
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         <div aria-hidden className="hidden lg:block shrink-0 h-3" />
-        <nav aria-label="Destaques do portal" className="flex justify-evenly lg:justify-start lg:flex-col px-1 lg:px-0 overflow-x-auto lg:overflow-y-auto no-scrollbar">
-          {/* Só no celular/tablet: o botão Início fica em todos os menus inferiores */}
-          {onGoHome && (
+        <nav aria-label="Destaques do portal" className="max-lg:flex max-lg:justify-evenly lg:flex lg:flex-col px-1 lg:px-0 overflow-x-auto lg:overflow-y-auto no-scrollbar">
+          {/* Celular/tablet: Início em primeiro e os demais botões distribuídos com o mesmo espaço entre eles */}
+          {[0, 1].map((gi) => (
+            <React.Fragment key={gi}>
+          {gi === 0 && onGoHome && (
             <button
               type="button"
               onClick={onGoHome}
-              className="lg:hidden flex-none h-[62px] px-1 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-[var(--hm-text)] hover:bg-[var(--hm-hover)]"
+              className="lg:hidden flex-none h-[62px] px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-[var(--hm-text)] hover:bg-[var(--hm-hover)]"
             >
               <Home className="w-6 h-6 shrink-0" />
               <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">Início</span>
             </button>
           )}
-          {features.map(({ id, short, Icon, mobileOnly }) => {
+              <div className="contents">
+              {(gi === 0 ? features.slice(0, 3) : features.slice(3)).map(({ id, short, Icon, mobileOnly, desktopOnly }) => {
             const on = feature === id;
             return (
               <button
@@ -256,7 +261,7 @@ export const AboutPage: React.FC<{ onGoHome?: () => void }> = ({ onGoHome }) => 
                 type="button"
                 aria-pressed={on}
                 onClick={() => setFeature(on ? null : id)}
-                className={`flex-none lg:w-auto lg:h-[84px] h-[62px] px-1 sm:px-3 lg:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${mobileOnly ? 'lg:hidden' : ''} ${
+                className={`flex-none lg:w-auto lg:h-[84px] h-[62px] px-1.5 sm:px-3 lg:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${mobileOnly ? 'lg:hidden' : ''} ${desktopOnly ? 'max-lg:hidden' : ''} ${
                   on ? 'lg:pl-5 bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)] lg:[clip-path:polygon(14px_0,100%_0,100%_100%,14px_100%,0_50%)]' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'
                 }`}
               >
@@ -265,6 +270,9 @@ export const AboutPage: React.FC<{ onGoHome?: () => void }> = ({ onGoHome }) => 
               </button>
             );
           })}
+              </div>
+            </React.Fragment>
+          ))}
         </nav>
       </aside>
 
@@ -310,6 +318,29 @@ export const AboutPage: React.FC<{ onGoHome?: () => void }> = ({ onGoHome }) => 
               ))}
             </div>
           </div>
+        </section>
+
+        {/* Celular: Sensores e Sincronização não têm botão no menu de baixo; os textos ficam como cards no fim da página */}
+        <section aria-label="Sensores e sincronização" className={`lg:hidden ${SURFACE_B} ${SECTION_PAD} pb-12 flex flex-col gap-5`}>
+          {(['sensores', 'sincronizacao'] as FeatureId[]).map((id) => {
+            const f = features.find((x) => x.id === id);
+            if (!f) return null;
+            const details = id === 'sensores' ? SENSOR_DETAILS : SYNC_DETAILS;
+            return (
+              <article key={id} className="rounded-2xl border border-[var(--hm-line)] bg-[var(--hm-a)] p-5">
+                <div className="flex items-center gap-2.5 mb-3">
+                  <f.Icon className="w-6 h-6 shrink-0" />
+                  <h3 className="m-0 text-[18px] font-extrabold leading-tight">{f.title}</h3>
+                </div>
+                <p className="m-0 text-[15px] leading-[1.65] text-[var(--hm-soft)] whitespace-pre-line">{f.text}</p>
+                <div className="flex flex-col gap-6 mt-6">
+                  {details.map((d) => (
+                    <Item key={d.label} label={d.label}>{d.text}</Item>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
         </section>
 
         <Footer className="hidden lg:block" />

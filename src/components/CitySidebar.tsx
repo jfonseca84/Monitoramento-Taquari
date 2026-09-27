@@ -48,6 +48,11 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     };
   }, []);
 
+  // Informa ao menu inferior se o painel está aberto (o botão "Estações" fica branco enquanto estiver)
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('station-menu-state', { detail: mobileMenuOpen }));
+  }, [mobileMenuOpen]);
+
   // Estações da bacia escolhida no mapa, de montante para jusante
   const slugs = BASIN_STATIONS[basin];
   const stations = cities
