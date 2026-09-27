@@ -4,6 +4,8 @@ import { Sponsor } from '../types';
 import { fetchSponsors } from '../lib/supabase';
 import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { useSiteSettings } from '../context/SiteSettingsContext';
+import { LegalPopup, readTermsAccepted, writeTermsAccepted } from './LegalPopup';
+import { LEGAL_UPDATED_AT, PrivacyContent, TermsContent } from '../data/legalContent';
 
 const LOGOS_PER_VIEW_DESKTOP = 5;
 const LOGOS_PER_VIEW_MOBILE = 3; // celular: 3 por vez, em tamanho maior
@@ -16,6 +18,13 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
   const [sponsors, setSponsors] = useState<Sponsor[]>([]);
+  const [legalOpen, setLegalOpen] = useState<'termos' | 'privacidade' | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  useEffect(() => setTermsAccepted(readTermsAccepted()), []);
+  const acceptTerms = () => {
+    writeTermsAccepted();
+    setTermsAccepted(true);
+  };
   const { settings } = useSiteSettings();
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches);
   useEffect(() => {
@@ -266,15 +275,31 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--hm-muted)] pt-[18px] border-t border-[var(--hm-line)]">
           <p>© {year} {settings.site_name || 'Sistema de Monitoramento Hidrológico'}. Todos os direitos reservados.</p>
           <div className="flex items-center gap-3.5">
-            <a href="#sobre" className="text-[var(--hm-soft)] hover:text-[var(--hm-text)] hover:underline transition-colors">Termos de Uso</a>
+            <button type="button" onClick={() => setLegalOpen('termos')} className="text-[var(--hm-soft)] hover:text-[var(--hm-text)] hover:underline transition-colors cursor-pointer">Termos de Uso</button>
             <span>•</span>
-            <a href="#sobre" className="text-[var(--hm-soft)] hover:text-[var(--hm-text)] hover:underline transition-colors">Privacidade</a>
+            <button type="button" onClick={() => setLegalOpen('privacidade')} className="text-[var(--hm-soft)] hover:text-[var(--hm-text)] hover:underline transition-colors cursor-pointer">Privacidade</button>
             <span>•</span>
             <a href="#contato" className="text-[var(--hm-soft)] hover:text-[var(--hm-text)] hover:underline transition-colors">Imprensa</a>
           </div>
         </div>
 
       </div>
+
+      <LegalPopup
+        open={legalOpen === 'termos'}
+        onClose={() => setLegalOpen(null)}
+        title="Termos de Uso"
+        updatedAt={LEGAL_UPDATED_AT}
+        requireAccept
+        accepted={termsAccepted}
+        onAccept={acceptTerms}
+      >
+        <TermsContent />
+      </LegalPopup>
+
+      <LegalPopup open={legalOpen === 'privacidade'} onClose={() => setLegalOpen(null)} title="Política de Privacidade" updatedAt={LEGAL_UPDATED_AT}>
+        <PrivacyContent />
+      </LegalPopup>
     </footer>
   );
 };
