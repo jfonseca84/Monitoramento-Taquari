@@ -92,24 +92,24 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
       </button>
 
       {/* Celular: toque fora do menu (na parte da esquerda) fecha */}
-      {mobileMenuOpen && (
-        <button
-          type="button"
-          aria-label="Fechar menu de estações"
-          onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden fixed inset-0 z-30 bg-black/25 cursor-default"
-        />
-      )}
+      <button
+        type="button"
+        aria-label="Fechar menu de estações"
+        tabIndex={mobileMenuOpen ? 0 : -1}
+        onClick={() => setMobileMenuOpen(false)}
+        className={`lg:hidden fixed inset-0 z-30 bg-black/25 cursor-default transition-opacity duration-300 ${mobileMenuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+      />
 
       {/* LISTA DE ESTAÇÕES: no celular abre como painel na lateral DIREITA (a página continua visível à esquerda) */}
       <nav
         id="city-menu-panel"
         aria-label="Estações da Bacia"
         className={`${
+          // Celular/tablet: painel fixo que desliza da direita ao abrir e volta ao fechar (no computador é a coluna da direita)
           mobileMenuOpen
-            ? 'flex fixed right-0 top-14 bottom-0 w-[172px] z-40 bg-[var(--hm-side)] shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
-            : 'hidden'
-        } lg:flex lg:static lg:w-auto lg:shadow-none lg:z-auto flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar`}
+            ? 'max-lg:translate-x-0 max-lg:shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
+            : 'max-lg:translate-x-full max-lg:invisible'
+        } max-lg:fixed max-lg:right-0 max-lg:top-14 max-lg:bottom-0 max-lg:w-max max-lg:min-w-[120px] max-lg:max-w-[172px] max-lg:z-40 max-lg:bg-[color-mix(in_srgb,var(--hm-side)_88%,transparent)] max-lg:backdrop-blur-[6px] max-lg:border-l max-lg:border-[var(--hm-line)]/60 max-lg:transition-[translate,visibility,box-shadow] max-lg:duration-300 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar`}
       >
         {/* MODO COTAS: voltar às cidades + lista de cotas (rola) */}
         {cotasMenu && (
@@ -140,7 +140,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                   }}
                   aria-current={on ? 'true' : undefined}
                   style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-                  className={`shrink-0 h-[50px] pr-3 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${on ? 'pl-6' : 'text-[var(--hm-text)] pl-3.5 hover:bg-[var(--hm-hover)]'}`}
+                  className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'}`}
                 >
                   <span className="flex items-center gap-1.5">
                     <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: STATUS_COLORS[st] }} />
@@ -201,8 +201,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               }}
               aria-current={on ? 'true' : undefined}
               style={on ? { clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk } : undefined}
-              className={`shrink-0 h-[50px] pr-3 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
-                on ? 'pl-6' : 'text-[var(--hm-text)] pl-3.5 hover:bg-[var(--hm-hover)]'
+              className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+                on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }`}
             >
               <span className="flex items-center gap-[5px] max-w-full min-w-0">

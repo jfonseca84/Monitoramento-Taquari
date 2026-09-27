@@ -163,20 +163,23 @@ export const Header: React.FC<HeaderProps> = ({
       </nav>
 
       {/* PAINEL DO MENU (telas estreitas) */}
-      {mobileNavOpen && (
+      {/* Sempre montado: o painel desliza da direita ao abrir e volta para a direita ao fechar */}
+      {(
         <>
         {/* Toque fora do painel (na parte da esquerda) fecha o menu */}
         <button
           type="button"
           aria-label="Fechar menu"
           onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden fixed inset-x-0 bottom-0 top-14 bg-black/25 cursor-default"
+          tabIndex={mobileNavOpen ? 0 : -1}
+          className={`lg:hidden fixed inset-x-0 bottom-0 top-14 bg-black/25 cursor-default transition-opacity duration-300 ${mobileNavOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
         />
         {/* Painel na lateral direita: a página continua visível à esquerda */}
         <nav
           id="mobile-nav-panel"
           aria-label="Menu principal"
-          className="lg:hidden fixed right-0 top-14 bottom-0 w-[210px] bg-white dark:bg-[#1B222B] border-l border-[#E6E9ED] dark:border-[#3A434E] shadow-[-10px_0_28px_rgba(0,0,0,0.35)] flex flex-col p-2 overflow-y-auto"
+          aria-hidden={!mobileNavOpen}
+          className={`lg:hidden fixed right-0 top-14 bottom-0 w-[210px] bg-white dark:bg-[#1B222B] border-l border-[#E6E9ED] dark:border-[#3A434E] flex flex-col p-2 overflow-y-auto transition-[translate,visibility,box-shadow] duration-300 ease-out ${mobileNavOpen ? 'translate-x-0 shadow-[-10px_0_28px_rgba(0,0,0,0.35)]' : 'translate-x-full invisible'}`}
         >
           {NAV_ITEMS.map((item) => {
             const enabled = ENABLED_NAV_ITEMS.includes(item.id);
