@@ -209,7 +209,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         <div aria-hidden className="hidden lg:block shrink-0 h-3" />
-        <nav aria-label="Canais de suporte" className="max-lg:flex max-lg:justify-evenly lg:flex lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
+        <nav aria-label="Canais de suporte" className="max-lg:flex max-lg:justify-center lg:flex lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
           {/* Celular/tablet: Início em primeiro e os demais botões distribuídos com o mesmo espaço entre eles */}
           {[0, 1].map((gi) => (
             <React.Fragment key={gi}>
@@ -217,7 +217,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
             <button
               type="button"
               onClick={onGoHome}
-              className="lg:hidden flex-none h-[62px] px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-[var(--hm-text)] hover:bg-[var(--hm-hover)]"
+              className="lg:hidden flex-none h-[62px] px-2 sm:px-4 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-[var(--hm-text)] hover:bg-[var(--hm-hover)]"
             >
               <Home className="w-6 h-6 shrink-0" />
               <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">Início</span>
@@ -232,7 +232,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
                 type="button"
                 aria-pressed={on}
                 onClick={() => setChannel(on ? null : id)}
-                className={`flex-none lg:h-[84px] h-[62px] px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-none lg:h-[84px] h-[62px] px-2 sm:px-4 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
                   on ? 'lg:pl-5 bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)] lg:[clip-path:polygon(14px_0,100%_0,100%_100%,14px_100%,0_50%)]' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'
                 }`}
               >
