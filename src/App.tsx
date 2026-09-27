@@ -12,6 +12,7 @@ import { isAdminPath } from './lib/adminRoute';
 // O painel administrativo só é baixado quando o endereço reservado é aberto
 import { ManchaPanel } from './components/ManchaPanel';
 import { HomeBottomNav } from './components/HomeBottomNav';
+import { LocationPrompt } from './components/LocationPrompt';
 import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
 import { getCityThresholds } from './data/cityThresholds';
 const FloodMapView = React.lazy(() => import('./components/FloodMapView').then((m) => ({ default: m.FloodMapView })));
@@ -301,6 +302,19 @@ export default function App() {
         connectionStatus={connectionStatus}
         lastUpdatedText={lastUpdatedText}
       />
+
+      {/* Celular/tablet: oferece abrir o site na cidade do usuário (posição usada só no aparelho) */}
+      {activeTab === 'inicio' && (
+        <LocationPrompt
+          enabled={!isDevNoticeOpen}
+          cities={cities}
+          onLocated={(city) => {
+            const b = basinOfCity(city.slug);
+            if (b) setBasin(b);
+            setSelectedCity(city);
+          }}
+        />
+      )}
 
       {/* MAIN CONTENT CANVAS */}
       <main
