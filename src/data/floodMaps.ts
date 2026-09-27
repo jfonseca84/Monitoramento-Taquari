@@ -40,6 +40,10 @@ export const FLOOD_MAPS: Record<string, CityFloodMaps> = {
   }
 };
 
-export const hasFloodMaps = (slug?: string): boolean => !!slug && !!FLOOD_MAPS[slug];
+// A aba de cotas está ESCONDIDA no site publicado enquanto não é finalizada: só aparece no ambiente de desenvolvimento local.
+// Para liberar ao público, troque por true (ou remova a condição).
+export const COTAS_ENABLED: boolean = import.meta.env.DEV;
+
+export const hasFloodMaps = (slug?: string): boolean => COTAS_ENABLED && !!slug && !!FLOOD_MAPS[slug];
 
 export const floodMapUrl = (slug: string, source: ManchaSource, cota: number): string => `/geo/mancha/${slug}/${source}-${cota}.png`;
