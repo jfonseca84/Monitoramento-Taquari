@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Cpu, Database, Shield, Target, User } from 'lucide-react';
+import { Cpu, Database, Home, Shield, Target, User } from 'lucide-react';
 import { HOME_FONT, SURFACE_B, SECTION_PAD } from './homeTheme';
 import { Footer } from './Footer';
 import { InfoPopup } from './InfoPopup';
@@ -137,7 +137,7 @@ const SENSOR_DETAILS: { label: string; text: string }[] = [
 ];
 
 // Página Sobre no formato de três colunas da Início: destaques técnicos à esquerda, texto no centro, ícones à direita
-export const AboutPage: React.FC = () => {
+export const AboutPage: React.FC<{ onGoHome?: () => void }> = ({ onGoHome }) => {
   const { settings } = useSiteSettings();
   const [feature, setFeature] = useState<FeatureId | null>(null);
 
@@ -236,7 +236,18 @@ export const AboutPage: React.FC = () => {
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         <div aria-hidden className="hidden lg:block shrink-0 h-3" />
-        <nav aria-label="Destaques do portal" className="flex justify-center-safe lg:justify-start lg:flex-col px-3 lg:px-0 overflow-x-auto lg:overflow-y-auto no-scrollbar">
+        <nav aria-label="Destaques do portal" className="flex justify-evenly lg:justify-start lg:flex-col px-1 lg:px-0 overflow-x-auto lg:overflow-y-auto no-scrollbar">
+          {/* Só no celular/tablet: o botão Início fica em todos os menus inferiores */}
+          {onGoHome && (
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="lg:hidden flex-none h-[62px] px-1 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-[var(--hm-text)] hover:bg-[var(--hm-hover)]"
+            >
+              <Home className="w-6 h-6 shrink-0" />
+              <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">Início</span>
+            </button>
+          )}
           {features.map(({ id, short, Icon, mobileOnly }) => {
             const on = feature === id;
             return (
@@ -246,12 +257,12 @@ export const AboutPage: React.FC = () => {
                 aria-pressed={on}
                 onClick={() => setFeature(on ? null : id)}
                 style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-                className={`flex-none lg:w-auto lg:h-[84px] h-[72px] px-2 sm:px-6 md:px-9 lg:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${mobileOnly ? 'lg:hidden' : ''} ${
+                className={`flex-none lg:w-auto lg:h-[84px] h-[62px] px-1 sm:px-3 lg:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${mobileOnly ? 'lg:hidden' : ''} ${
                   on ? 'lg:pl-5' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'
                 }`}
               >
                 <Icon className="w-6 h-6 lg:w-7 lg:h-7 shrink-0" />
-                <span className="text-[clamp(8.5px,2.6vw,10.5px)] lg:text-[11px] font-extrabold whitespace-nowrap leading-none">{short}</span>
+                <span className="text-[clamp(9.5px,2.6vw,11px)] lg:text-[11px] font-extrabold whitespace-nowrap leading-none">{short}</span>
               </button>
             );
           })}

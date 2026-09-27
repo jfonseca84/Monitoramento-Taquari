@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, Home, Info, MapPin } from 'lucide-react';
+import { BarChart3, Home, Info, MapPin, Phone } from 'lucide-react';
 
 interface HomeBottomNavProps {
   activeTab: string;
@@ -28,13 +28,14 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({ activeTab, onNavig
       onClick: () => window.dispatchEvent(new Event('toggle-station-menu'))
     },
     { id: 'dados', label: 'Dados', Icon: BarChart3, on: activeTab === 'historico', onClick: () => onNavigate('historico') },
-    { id: 'sobre', label: 'Sobre', Icon: Info, on: false, onClick: () => onNavigate('sobre') }
+    { id: 'sobre', label: 'Sobre', Icon: Info, on: false, onClick: () => onNavigate('sobre') },
+    { id: 'contato', label: 'Contato', Icon: Phone, on: false, onClick: () => onNavigate('contato') }
   ];
 
   return (
     <nav
       aria-label="Menu inferior"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-[35] flex justify-center px-3 bg-[var(--hm-side)] text-[var(--hm-text)] pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_28px_rgba(0,0,0,0.4)] border-t border-[var(--hm-line)] font-[family-name:Figtree,system-ui,sans-serif]"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-[35] flex justify-evenly px-1 bg-[var(--hm-side)] text-[var(--hm-text)] pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_28px_rgba(0,0,0,0.4)] border-t border-[var(--hm-line)] font-[family-name:Figtree,system-ui,sans-serif]"
     >
       {items.map(({ id, label, Icon, on, onClick }) => (
         <button
@@ -48,7 +49,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({ activeTab, onNavig
             onClick();
           }}
           style={on ? { backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-          className={`flex-none px-[clamp(10px,5vw,24px)] sm:px-10 md:px-14 flex flex-col items-center justify-center gap-1.5 cursor-pointer h-[62px] ${on ? '' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'}`}
+          className={`flex-none px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer h-[62px] ${on ? '' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'}`}
         >
           <Icon className="w-6 h-6 shrink-0" />
           <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">{label}</span>

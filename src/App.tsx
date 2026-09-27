@@ -64,6 +64,12 @@ export default function App() {
       }
     }
   };
+  // Ao trocar de página (Sobre, Histórico...), ela sempre abre no início. Trocar de CIDADE não passa por aqui: a posição é mantida.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.scrollTo({ top: 0 });
+    document.querySelectorAll<HTMLElement>('[data-main-scroll]').forEach((el) => { el.scrollTop = 0; });
+  }, [activeTab]);
   const [cities, setCities] = useState<City[]>([]);
   const [selectedCity, setSelectedCity] = useState<City | null>(null);
   // Cheia clicada no gráfico da aba Histórico (aparece no painel da esquerda); volta ao recorde ao trocar de cidade
@@ -307,9 +313,9 @@ export default function App() {
 
         {/* VIEW ROUTER */}
         {activeTab === 'sobre' ? (
-          <AboutPage />
+          <AboutPage onGoHome={() => handleTabChange('inicio')} />
         ) : activeTab === 'contato' ? (
-          <ContactPage onNavigateToDefesaCivil={() => handleTabChange('defesa-civil')} />
+          <ContactPage onNavigateToDefesaCivil={() => handleTabChange('defesa-civil')} onGoHome={() => handleTabChange('inicio')} />
         ) : isHomeLayout ? (
           /* PÁGINA INÍCIO: mapa da bacia | conteúdo rolável | lista de estações (empilha abaixo de lg) */
           <div className={`${HOME_FONT} flex flex-col lg:grid lg:grid-cols-[minmax(260px,0.62fr)_minmax(0,1.6fr)_150px] lg:h-[calc(100vh-56px)] lg:overflow-hidden`}>
@@ -464,7 +470,7 @@ export default function App() {
       {/* FOOTER (na página Início, no desktop, ele fica dentro da coluna central) */}
       <Footer className={isHomeLayout ? 'lg:hidden' : ''} />
       {/* Celular: espaço para a barra fixa de ícones das abas Sobre e Contato não cobrir o fim da página */}
-      {(activeTab === 'sobre' || activeTab === 'contato' || activeTab === 'inicio' || activeTab === 'historico') && <div aria-hidden className="lg:hidden h-[92px]" />}
+      {(activeTab === 'sobre' || activeTab === 'contato' || activeTab === 'inicio' || activeTab === 'historico') && <div aria-hidden className="lg:hidden h-[92px] bg-[var(--hm-b)]" />}
       {/* Celular e tablet: menu inferior da Início e do Histórico (Início, Estações, Dados, Sobre) */}
       {(activeTab === 'inicio' || activeTab === 'historico') && <HomeBottomNav activeTab={activeTab} onNavigate={handleTabChange} />}
 

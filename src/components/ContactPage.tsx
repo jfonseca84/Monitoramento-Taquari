@@ -1,11 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Mail, MessageCircle, Instagram, Siren, Send, Trash2, Paperclip, CheckCircle2, X, Phone } from 'lucide-react';
+import { Mail, MessageCircle, Instagram, Siren, Send, Trash2, Paperclip, CheckCircle2, X, Phone, Home } from 'lucide-react';
 import { HOME_FONT, SURFACE_A, SURFACE_B, SECTION_PAD } from './homeTheme';
 import { Footer } from './Footer';
 import { InfoPopup } from './InfoPopup';
 
 interface ContactPageProps {
   onNavigateToDefesaCivil?: () => void;
+  onGoHome?: () => void;
 }
 
 type ChannelId = 'email' | 'whatsapp' | 'instagram' | 'ajuda';
@@ -48,7 +49,7 @@ const FIELD =
   'w-full px-3.5 py-2.5 rounded-[8px] bg-[var(--hm-a)] border border-[var(--hm-line)] text-[var(--hm-text)] placeholder:text-[var(--hm-muted)] text-[13px] focus:outline-none focus:border-[var(--hm-accent)] transition-colors';
 const LABEL = 'block text-[12px] font-semibold text-[var(--hm-muted)] mb-1.5';
 
-export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivil }) => {
+export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivil, onGoHome }) => {
   const [channel, setChannel] = useState<ChannelId | null>(null);
   const [sent, setSent] = useState(false);
   const [name, setName] = useState('');
@@ -208,7 +209,18 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         <div aria-hidden className="hidden lg:block shrink-0 h-3" />
-        <nav aria-label="Canais de suporte" className="flex lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
+        <nav aria-label="Canais de suporte" className="flex justify-evenly lg:justify-start lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
+          {/* Só no celular/tablet: o botão Início fica em todos os menus inferiores */}
+          {onGoHome && (
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="lg:hidden flex-none h-[62px] px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-[var(--hm-text)] hover:bg-[var(--hm-hover)]"
+            >
+              <Home className="w-6 h-6 shrink-0" />
+              <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">Início</span>
+            </button>
+          )}
           {CHANNELS.map(({ id, label, Icon }) => {
             const on = channel === id;
             return (
@@ -218,12 +230,12 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
                 aria-pressed={on}
                 onClick={() => setChannel(on ? null : id)}
                 style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-                className={`shrink-0 lg:h-[84px] h-[72px] px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer flex-1 lg:flex-none ${
+                className={`flex-none lg:h-[84px] h-[62px] px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
                   on ? 'lg:pl-5' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'
                 }`}
               >
-                <Icon className="w-7 h-7 shrink-0" />
-                <span className="text-[11px] font-extrabold whitespace-nowrap leading-none">{label}</span>
+                <Icon className="w-6 h-6 lg:w-7 lg:h-7 shrink-0" />
+                <span className="text-[clamp(9.5px,2.6vw,11px)] lg:text-[11px] font-extrabold whitespace-nowrap leading-none">{label}</span>
               </button>
             );
           })}
