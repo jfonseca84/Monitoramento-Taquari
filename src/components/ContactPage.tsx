@@ -202,7 +202,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
   return (
     <div className={`${HOME_FONT} flex flex-col lg:grid lg:grid-cols-[minmax(260px,0.62fr)_minmax(0,1.6fr)_150px] lg:h-[calc(100vh-56px)] lg:overflow-hidden text-[var(--hm-text)]`}>
       {/* DIREITA: CANAIS DE SUPORTE (no celular vira uma fileira no topo) */}
-      <aside className="order-1 lg:order-3 lg:h-full min-h-0 flex flex-col bg-[var(--hm-side)] max-lg:fixed max-lg:bottom-0 max-lg:inset-x-0 max-lg:z-40 max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-[0_-10px_28px_rgba(0,0,0,0.4)] max-lg:border-t max-lg:border-[var(--hm-line)]">
+      <aside className="order-1 lg:order-3 lg:h-full min-h-0 flex flex-col bg-[var(--hm-side)] max-lg:[--hm-side:#1B222B] max-lg:[--hm-line:#3A434E] max-lg:[--hm-hover:#232B35] max-lg:[--hm-text:#FFFFFF] max-lg:[--hm-soft:#D5D9DD] max-lg:[--hm-sel-bg:#FFFFFF] max-lg:[--hm-sel-text:#2B333D] max-lg:fixed max-lg:bottom-0 max-lg:inset-x-0 max-lg:z-40 max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-[0_-10px_28px_rgba(0,0,0,0.4)] max-lg:border-t max-lg:border-[var(--hm-line)]">
         <div className="hidden lg:block sticky top-0 z-10 shrink-0 pt-3.5 pb-0 px-2 text-center leading-[1.1] bg-[var(--hm-side)] shadow-[0_1px_0_rgba(255,255,255,0.03)]">
           <div className="text-[11px] font-light whitespace-nowrap">Canais de</div>
           <div className="text-xl font-extrabold whitespace-nowrap">Suporte</div>
@@ -229,9 +229,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
                 type="button"
                 aria-pressed={on}
                 onClick={() => setChannel(on ? null : id)}
-                style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
                 className={`flex-none lg:h-[84px] h-[62px] px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
-                  on ? 'lg:pl-5' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'
+                  on ? 'lg:pl-5 bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)] lg:[clip-path:polygon(14px_0,100%_0,100%_100%,14px_100%,0_50%)]' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'
                 }`}
               >
                 <Icon className="w-6 h-6 lg:w-7 lg:h-7 shrink-0" />
