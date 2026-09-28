@@ -1,7 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Lock, Menu, Moon, Pencil, Sun, X } from 'lucide-react';
 import { ConnectionStatusType } from '../lib/supabase';
-import { useSiteSettings } from '../context/SiteSettingsContext';
 import { useVisualEditor } from '../context/VisualEditorContext';
 
 interface HeaderProps {
@@ -94,9 +93,7 @@ export const Header: React.FC<HeaderProps> = ({
   theme = 'dark',
   onToggleTheme
 }) => {
-  const { settings } = useSiteSettings();
   const { isAdmin, isEditMode, setEditMode } = useVisualEditor();
-  const [logoFailed, setLogoFailed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // Logo desktop sem imagem cadastrada: a tagline fica com a largura do nome do site, igual ao título mobile
   const { titleRef: desktopTitleRef, tagRef: desktopTagRef } = useFitTagline(LOGO_TAGLINE);
@@ -111,8 +108,6 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, []);
 
-  const logoTimestamp = settings.updated_at ? new Date(settings.updated_at).getTime() : 1;
-
   return (
     <header className="sticky top-0 z-40 h-14 box-border bg-white dark:bg-[#2B333D] border-b border-[#E6E9ED] dark:border-[#3A434E] flex items-center gap-2 md:gap-4 px-[clamp(12px,3.5vw,64px)] lg:px-0 lg:gap-0 lg:grid lg:grid-cols-[minmax(260px,0.62fr)_minmax(0,1.6fr)_150px] font-[family-name:Figtree,system-ui,sans-serif] relative">
 
@@ -122,23 +117,13 @@ export const Header: React.FC<HeaderProps> = ({
         onClick={() => setActiveTab('inicio')}
         className="max-lg:hidden flex flex-col leading-[1.05] min-w-[70px] flex-1 md:flex-none md:shrink-0 text-left cursor-pointer lg:pl-[clamp(12px,3.5vw,64px)] lg:justify-self-start"
       >
-        {settings.logo_url && !logoFailed ? (
-          <img
-            src={`${settings.logo_url}${settings.logo_url.includes('?') ? '&' : '?'}v=${logoTimestamp}`}
-            alt={settings.site_name || HEADER_TITLE}
-            className="h-8 max-w-[170px] object-contain brightness-0 dark:brightness-100"
-            onError={() => setLogoFailed(true)}
-          />
-        ) : (
-          <>
-            <span ref={desktopTitleRef} className="text-[17px] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase whitespace-nowrap">
-              {HEADER_TITLE}
-            </span>
-            <span ref={desktopTagRef} className="text-[8px] font-extrabold text-[#1F8FB8] dark:text-[#7CC3E6] uppercase whitespace-nowrap">
-              {LOGO_TAGLINE}
-            </span>
-          </>
-        )}
+        {/* Título fixo do portal: não depende de logo enviada pelo admin (opção removida) */}
+        <span ref={desktopTitleRef} className="text-[17px] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase whitespace-nowrap">
+          {HEADER_TITLE}
+        </span>
+        <span ref={desktopTagRef} className="text-[8px] font-extrabold text-[#1F8FB8] dark:text-[#7CC3E6] uppercase whitespace-nowrap">
+          {LOGO_TAGLINE}
+        </span>
       </button>
 
       {/* CELULAR/TABLET: título no centro do cabeçalho (em telas muito estreitas, encostado à esquerda para não bater nos ícones) */}

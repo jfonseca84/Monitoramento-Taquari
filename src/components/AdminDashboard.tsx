@@ -398,7 +398,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [aboutError, setAboutError] = useState<string | null>(null);
   const [isSavingAbout, setIsSavingAbout] = useState(false);
 
-  const [logoUploading, setLogoUploading] = useState(false);
   const [faviconUploading, setFaviconUploading] = useState(false);
   const [settingsSaveSuccess, setSettingsSaveSuccess] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -1344,35 +1343,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // ==========================================
   // HANDLERS: CONFIGURAÇÕES DO SITE
   // ==========================================
-  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      setSettingsError('O arquivo de logo excede o limite máximo permitido de 5MB.');
-      return;
-    }
-
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
-      setSettingsError('Formato inválido para o logo. Formatos permitidos: .PNG, .JPG, .JPEG, .SVG e .WEBP.');
-      return;
-    }
-
-    setSettingsError(null);
-    setLogoUploading(true);
-    try {
-      const uploadedUrl = await uploadStorageImage('logos', file);
-      setLogoUrl(uploadedUrl);
-      setSettingsSaveSuccess('Imagem do logo enviada com sucesso! Clique em "Salvar Configurações" para confirmar.');
-    } catch (err: any) {
-      console.error('Erro no upload do logo:', err);
-      setSettingsError('Falha ao enviar a imagem do logo para o Supabase Storage.');
-    } finally {
-      setLogoUploading(false);
-    }
-  };
-
   const handleRemoveLogo = () => {
     setLogoUrl(null);
     setSettingsSaveSuccess('Logo removido. O sistema utilizará o ícone padrão. Clique em "Salvar Configurações" para aplicar.');
@@ -4619,7 +4589,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   <form onSubmit={handleSaveSettingsSubmit} className="space-y-6">
                     
-                    {/* SEÇÃO 1: LOGO DO SITE */}
+                    {/* SEÇÃO 1: LOGO DO SITE (upload desativado: o cabeçalho sempre mostra o título "Nível Rio Taquari" em texto) */}
                     <div className="bg-[#0F172A] border border-slate-800 p-6 rounded-2xl space-y-4 shadow-sm">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
                         <div>
@@ -4628,67 +4598,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             1. Logo do Site
                           </h4>
                           <p className="text-slate-400 text-[11px] mt-0.5">
-                            Envie uma imagem para substituir o logo em todo o sistema (cabeçalho, menus, telas iniciais e administrativas).
+                            Upload de logo desativado: o cabeçalho sempre exibe o título "Nível Rio Taquari" em texto, em todo o sistema.
                           </p>
                         </div>
-                        <span className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 text-[10px] font-mono shrink-0 self-start sm:self-auto">
-                          PNG, JPG, SVG, WEBP (Máx. 5MB)
-                        </span>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
                         {/* PREVIEW CONTAINER */}
                         <div className="p-4 bg-slate-900 border border-slate-800 rounded-xl flex flex-col items-center justify-center min-h-[140px] relative">
-                          <span className="text-[10px] text-slate-500 uppercase tracking-widest mb-2 font-mono">Preview do Logo Atual</span>
-                          {logoUrl ? (
-                            <div className="flex flex-col items-center gap-2">
-                              <img 
-                                src={`${logoUrl}${logoUrl.includes('?') ? '&' : '?'}v=${Date.now()}`} 
-                                alt="Logo Preview" 
-                                className="max-h-16 max-w-full object-contain p-2 bg-slate-950/60 rounded-lg border border-slate-800"
-                              />
-                              <span className="text-[10px] text-cyan-400 font-mono truncate max-w-[250px]">{logoUrl}</span>
+                          <span className="text-[10px] text-slate-500 uppercase tracking-widest mb-2 font-mono">Título Atual do Cabeçalho</span>
+                          <div className="flex flex-col items-center gap-2 text-slate-500">
+                            <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-cyan-600 via-sky-500 to-blue-600 flex items-center justify-center text-white shadow-lg">
+                              <Waves className="w-7 h-7" />
                             </div>
-                          ) : (
-                            <div className="flex flex-col items-center gap-2 text-slate-500">
-                              <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-cyan-600 via-sky-500 to-blue-600 flex items-center justify-center text-white shadow-lg">
-                                <Waves className="w-7 h-7" />
-                              </div>
-                              <span className="text-[11px] text-slate-400 font-medium">Ícone Padrão Ativo (Sem Logo Personalizado)</span>
-                            </div>
-                          )}
+                            <span className="text-[11px] text-slate-400 font-medium">Nível Rio Taquari (texto fixo, sem logo personalizado)</span>
+                          </div>
                         </div>
 
                         {/* CONTROLES DO LOGO */}
                         <div className="space-y-3">
-                          <label className="block text-slate-300 font-semibold mb-1">Upload de Novo Logo</label>
-                          <div className="flex flex-wrap gap-2">
-                            <label className={`px-4 py-2.5 rounded-xl text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all ${logoUploading ? 'bg-slate-700 cursor-not-allowed' : 'bg-cyan-600 hover:bg-cyan-500 shadow-md'}`}>
-                              <Upload className="w-4 h-4" />
-                              <span>{logoUploading ? 'Enviando imagem...' : 'Selecionar Nova Imagem'}</span>
-                              <input 
-                                type="file" 
-                                accept="image/png, image/jpeg, image/jpg, image/svg+xml, image/webp" 
-                                onChange={handleLogoFileChange}
-                                disabled={logoUploading}
-                                className="hidden" 
-                              />
-                            </label>
-
-                            {logoUrl && (
+                          {logoUrl ? (
+                            <>
+                              <p className="text-[11px] text-amber-400 leading-relaxed">
+                                Ainda há um logo antigo salvo ({logoUrl}), mas ele não é mais exibido no site. Remova-o para limpar a configuração.
+                              </p>
                               <button
                                 type="button"
                                 onClick={handleRemoveLogo}
                                 className="px-4 py-2.5 rounded-xl bg-red-950/80 hover:bg-red-900 border border-red-800 text-red-300 font-bold text-xs flex items-center gap-2"
                               >
                                 <Trash2 className="w-4 h-4" />
-                                <span>Remover Logo</span>
+                                <span>Remover Logo Antigo</span>
                               </button>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-400 leading-relaxed">
-                            Dica: Utilize imagens com fundo transparente (PNG ou SVG) e boa definição. A substituição será aplicada instantaneamente no portal.
-                          </p>
+                            </>
+                          ) : (
+                            <p className="text-[11px] text-slate-400 leading-relaxed">
+                              Nenhum logo salvo. O upload de uma nova imagem foi desativado — o portal usa sempre o título em texto no cabeçalho.
+                            </p>
+                          )}
                         </div>
                       </div>
                     </div>
