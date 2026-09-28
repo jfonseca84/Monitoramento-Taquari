@@ -291,8 +291,10 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       if (y > maxY) maxY = y;
     };
     if (basin === 'barragens') {
-      // Zoom só na área das barragens (senão elas ficam espremidas/sobrepostas na bacia inteira)
-      const pad = 0.045;
+      // Zoom na área das barragens com folga maior (mostra mais do contorno ao redor sem
+      // espremer os pinos: o vão Monte Claro-Castro Alves e o vão 14 de Julho-Monte Claro
+      // ficam ~20% menores que antes, ainda com bastante espaço entre os rótulos)
+      const pad = 0.08;
       for (const d of DAM_LOCATIONS) {
         add(d.lon - pad, d.lat - pad);
         add(d.lon + pad, d.lat + pad);
