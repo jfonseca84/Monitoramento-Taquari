@@ -1,0 +1,86 @@
+import { useEffect, useMemo, useState } from 'react';
+import { City } from '../types';
+import { HISTORICAL_FLOODS_BY_CITY, HistoricalFloodEvent } from '../data/historicalFloodsData';
+
+const TZ = 'America/Sao_Paulo';
+const MONTHS_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+interface FloodEventRow {
+  startAt: string;
+  endAt: string;
+  peakAt: string;
+  peakLevel: number;
+  ongoing: boolean;
+}
+
+// Converte um episódio detectado pelo /api/flood-events (dados reais do river_levels: o nível
+// ultrapassou a cota de inundação da cidade) para o formato usado no gráfico de histórico. Só usa
+// campos medidos de verdade (início, pico, fim) — nada de chuva/vazão/duração estimadas.
+const floodEventRowToEvent = (row: FloodEventRow, city: City): HistoricalFloodEvent => {
+  const peak = new Date(row.peakAt);
+  const fmt = (iso: string) =>
+    new Date(iso)
+      .toLocaleString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      .replace(', ', ' ');
+  const monthIdx = Number(peak.toLocaleString('en-US', { timeZone: TZ, month: 'numeric' })) - 1;
+  const year = Number(peak.toLocaleString('en-US', { timeZone: TZ, year: 'numeric' }));
+  return {
+    id: `live-${city.id}-${row.peakAt}`,
+    stationId: city.slug,
+    stationName: city.name,
+    riverName: city.river || 'Rio Taquari',
+    monthYear: `${MONTHS_PT[monthIdx]}/${year}`,
+    year,
+    month: MONTHS_PT[monthIdx],
+    maxLevel: Number(row.peakLevel),
+    peakDateTime: fmt(row.peakAt),
+    shortPeak: fmt(row.peakAt),
+    startDateTime: fmt(row.startAt),
+    endDateTime: row.ongoing ? 'Em andamento' : fmt(row.endAt),
+    description: `Detectado automaticamente pelo monitoramento em tempo real do site (ultrapassou a cota de inundação de ${city.flood_level} m).`
+  };
+};
+
+const toTime = (peakDateTime: string) => {
+  const datePart = peakDateTime.split(' ')[0];
+  const [d, m, y] = datePart.split('/');
+  return new Date(`${y}-${m}-${d}`).getTime();
+};
+
+/**
+ * Histórico de cheias de uma cidade: catálogo oficial estático (fontes verificadas, até maio/2024)
+ * + cheias reais detectadas depois disso pelo próprio monitoramento (river_levels), buscadas em
+ * /api/flood-events. Assim o histórico nunca fica "parado no tempo": uma cheia nova aparece sozinha,
+ * sem depender de alguém atualizar um arquivo manualmente.
+ */
+export function useFloodEvents(city: City | null | undefined): HistoricalFloodEvent[] {
+  const [liveEvents, setLiveEvents] = useState<HistoricalFloodEvent[]>([]);
+  const cityId = city?.id;
+
+  useEffect(() => {
+    if (!city) return;
+    let alive = true;
+    fetch(`/api/flood-events?cityId=${encodeURIComponent(city.id)}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: FloodEventRow[]) => {
+        if (!alive || !Array.isArray(rows)) return;
+        setLiveEvents(rows.map((row) => floodEventRowToEvent(row, city)));
+      })
+      .catch(() => {
+        if (alive) setLiveEvents([]);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cityId]);
+
+  const catalogEvents = city ? HISTORICAL_FLOODS_BY_CITY[city.slug] ?? [] : [];
+
+  return useMemo(() => {
+    if (catalogEvents.length === 0) return liveEvents;
+    const lastCatalogDate = Math.max(...catalogEvents.map((e) => toTime(e.peakDateTime)));
+    const freshLive = liveEvents.filter((e) => toTime(e.peakDateTime) > lastCatalogDate);
+    return [...catalogEvents, ...freshLive];
+  }, [catalogEvents, liveEvents]);
+}

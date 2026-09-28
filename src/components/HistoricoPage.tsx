@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, Download } from 'lucide-react';
 import { City, LevelStatus } from '../types';
-import { HISTORICAL_FLOODS_BY_CITY } from '../data/historicalFloodsData';
 import { FloodHistoryChart } from './FloodHistoryChart';
+import { useFloodEvents } from '../lib/useFloodEvents';
 import {
   MUTED,
   SECTION_PAD,
@@ -78,6 +78,10 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
 
   const rangeInvalid = !startDate || !endDate || startDate > endDate;
 
+  // Catálogo oficial (até maio/2024) + cheias reais detectadas depois disso pelo próprio
+  // monitoramento — assim o histórico nunca fica "parado no tempo".
+  const events = useFloodEvents(selectedCity);
+
   useEffect(() => {
     if (rangeInvalid) return;
     let alive = true;
@@ -148,7 +152,7 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
       {/* 1. HISTÓRICO DE ENCHENTES da cidade selecionada (primeira seção) */}
       <FloodHistoryChart
         city={selectedCity}
-        events={HISTORICAL_FLOODS_BY_CITY[selectedCity.slug] ?? []}
+        events={events}
         selectedId={selectedFloodId}
         onSelect={onSelectFlood}
         lastUpdatedText={lastUpdatedText}

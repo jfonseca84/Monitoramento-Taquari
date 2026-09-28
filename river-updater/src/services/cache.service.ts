@@ -194,6 +194,95 @@ export class CacheService {
     return result;
   }
 
+  private static floodEventsCache = new Map<string, { data: any[]; cachedAt: number }>();
+  private static FLOOD_EVENTS_TTL_MS = 15 * 60 * 1000; // 15 minutos
+  private static FLOOD_EVENTS_MAX_ROWS = 20000;
+  // Gap entre duas leituras acima da cota que ainda conta como a MESMA cheia (o rio não teve tempo
+  // de descer abaixo da cota entre elas, mesmo sem uma leitura registrada nesse intervalo exato).
+  private static FLOOD_EVENT_GAP_MS = 40 * 60 * 1000; // 40 minutos
+
+  /**
+   * Detecta automaticamente os eventos de cheia de uma cidade a partir do próprio histórico salvo
+   * em river_levels: sempre que o nível ultrapassa a cota de inundação da cidade, abre um evento;
+   * quando volta a ficar abaixo da cota, fecha (Fim). Se subir de novo depois, conta como outra cheia.
+   * Não inventa duração/chuva/vazão — só início, pico e fim, que são dados reais medidos.
+   */
+  public static async getFloodEvents(cityId: string): Promise<any[]> {
+    const now = Date.now();
+    const cached = this.floodEventsCache.get(cityId);
+    if (cached && now - cached.cachedAt < this.FLOOD_EVENTS_TTL_MS) {
+      return cached.data;
+    }
+
+    const client = SupabaseService.getClient();
+
+    const { data: city, error: cityErr } = await client
+      .from('cities')
+      .select('id, flood_level')
+      .eq('id', cityId)
+      .single();
+    if (cityErr || !city) throw new Error(cityErr?.message || 'Cidade não encontrada');
+
+    const floodLevel = Number(city.flood_level);
+    if (!isFinite(floodLevel) || floodLevel <= 0) {
+      throw new Error('Cidade sem cota de inundação configurada');
+    }
+
+    // Só as leituras que já estavam ACIMA da cota (o resto do tempo não interessa pra esse cálculo).
+    const PAGE = 1000;
+    const rows: Array<{ recorded_at: string; level: number }> = [];
+    for (let offset = 0; ; offset += PAGE) {
+      if (rows.length >= this.FLOOD_EVENTS_MAX_ROWS) break;
+      const { data, error } = await client
+        .from('river_levels')
+        .select('recorded_at, level')
+        .eq('city_id', cityId)
+        .gt('level', floodLevel)
+        .order('recorded_at', { ascending: true })
+        .range(offset, offset + PAGE - 1);
+      if (error) throw new Error(error.message);
+      if (!data || data.length === 0) break;
+      rows.push(...(data as any[]));
+      if (data.length < PAGE) break;
+    }
+
+    // Agrupa leituras próximas no tempo em episódios; um espaçamento maior que FLOOD_EVENT_GAP_MS
+    // indica que o nível caiu abaixo da cota entre elas e depois subiu de novo (outra cheia).
+    const events: Array<{
+      startAt: string;
+      endAt: string;
+      peakAt: string;
+      peakLevel: number;
+      ongoing: boolean;
+    }> = [];
+    let current: { startAt: string; endAt: string; peakAt: string; peakLevel: number } | null = null;
+    let prevMs = -Infinity;
+
+    for (const row of rows) {
+      const level = Number(row.level);
+      const ms = new Date(row.recorded_at).getTime();
+      if (!current || ms - prevMs > this.FLOOD_EVENT_GAP_MS) {
+        if (current) events.push({ ...current, ongoing: false });
+        current = { startAt: row.recorded_at, endAt: row.recorded_at, peakAt: row.recorded_at, peakLevel: level };
+      } else {
+        current.endAt = row.recorded_at;
+        if (level > current.peakLevel) {
+          current.peakLevel = level;
+          current.peakAt = row.recorded_at;
+        }
+      }
+      prevMs = ms;
+    }
+    if (current) {
+      // Se a última leitura acima da cota é recente (dentro do próprio gap), a cheia ainda está em curso.
+      const ongoing = Date.now() - prevMs <= this.FLOOD_EVENT_GAP_MS;
+      events.push({ ...current, ongoing });
+    }
+
+    this.floodEventsCache.set(cityId, { data: events, cachedAt: now });
+    return events;
+  }
+
   /**
    * Invalida todo o cache em memória
    */
@@ -202,5 +291,6 @@ export class CacheService {
     this.telemetryCacheTime = 0;
     this.historyCache.clear();
     this.readingsCache.clear();
+    this.floodEventsCache.clear();
   }
 }

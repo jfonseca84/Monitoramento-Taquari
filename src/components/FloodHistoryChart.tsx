@@ -34,11 +34,6 @@ const SHORT_LABEL: Record<string, string> = {
   '3ª maior marca': '3ª maior'
 };
 
-// Passo "redondo" do eixo para ter no máximo ~6 divisões
-const niceStep = (range: number) => {
-  for (const s of [1, 2, 3, 5, 10, 20]) if (range / s <= 6) return s;
-  return 50;
-};
 
 // Mesmo padrão de cartão do card de previsão do tempo
 const CARD = 'rounded-2xl border border-[var(--hm-line)] bg-[var(--hm-a)]';
@@ -198,9 +193,12 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
   const levels = sorted.map((e) => e.maxLevel);
   const max = Math.max(...levels);
   const min = Math.min(...levels);
-  const step = niceStep(Math.max(max - min, 1) * 2.5);
-  const axisMin = Math.max(0, Math.floor((min - (max - min) * 1.5) / step) * step);
-  const axisMax = Math.ceil((max + 0.5) / step) * step;
+  // Régua fixa de 2 em 2, sem pular números — base 12 a 34, mas se alguma cheia (ou a cota de
+  // inundação/nível atual) ficar fora dessa faixa, a régua se estende, sempre em passos de 2.
+  const step = 2;
+  const relevant = [min, max, isFinite(floodCota) ? floodCota : min, nowValid ? now : min];
+  const axisMin = Math.min(12, Math.floor(Math.min(...relevant) / step) * step);
+  const axisMax = Math.max(34, Math.ceil(Math.max(...relevant) / step) * step);
   const ticks: number[] = [];
   for (let v = axisMin; v <= axisMax + 1e-9; v += step) ticks.push(v);
   const pct = (v: number) => ((v - axisMin) / (axisMax - axisMin)) * 100;
@@ -219,10 +217,21 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
 
   const showNow = nowValid && now > axisMin && now < axisMax;
 
+  // Painel fixo à esquerda: a cheia de 1941 e o recorde histórico (maio/2024) ficam sempre visíveis,
+  // mesmo quando o gráfico rolável (que mostra só as últimas 20 cheias) já não alcança essas datas.
+  const cheia1941 = sorted.find((e) => e.is1941Cheia) || null;
+  const recordEvent = sorted.find((e) => e.id === recordId) || null;
+  const anchors = [cheia1941, recordEvent].filter((e): e is NonNullable<typeof e> => Boolean(e));
+
+  // Área rolável: só as 20 cheias mais recentes (cronologicamente) — uma cheia nova detectada pelo
+  // monitoramento empurra a mais antiga da janela pra fora, sem nunca perder 1941/recorde (fixos).
+  const RECENT_WINDOW = 20;
+  const recent = sorted.slice(-RECENT_WINDOW);
+
   const onKey = (e: React.KeyboardEvent) => {
-    const i = sorted.findIndex((x) => x.id === active.id);
-    if (e.key === 'ArrowRight' && i < sorted.length - 1) { setHoverId(null); onSelect?.(sorted[i + 1].id); }
-    else if (e.key === 'ArrowLeft' && i > 0) { setHoverId(null); onSelect?.(sorted[i - 1].id); }
+    const i = recent.findIndex((x) => x.id === active.id);
+    if (e.key === 'ArrowRight' && i >= 0 && i < recent.length - 1) { setHoverId(null); onSelect?.(recent[i + 1].id); }
+    else if (e.key === 'ArrowLeft' && i > 0) { setHoverId(null); onSelect?.(recent[i - 1].id); }
     else return;
     e.preventDefault();
   };
@@ -279,16 +288,72 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
             ))}
           </div>
 
-          {/* Área rolável: mais antigas à esquerda, mais recentes à direita */}
-          <div
-            className="flex-1 min-w-0 overflow-x-auto pb-3 mt-6 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-[var(--hm-a)] [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--hm-soft)] [&::-webkit-scrollbar-thumb]:rounded-full"
-            style={{ scrollbarColor: 'var(--hm-soft) var(--hm-a)', scrollbarWidth: 'thin' }}
-            role="tablist"
-            aria-label={`Maiores cheias de ${city.name}, das mais antigas para as mais recentes`}
-            onKeyDown={onKey}
-            onMouseLeave={() => setHoverId(null)}
-          >
-            <div className="relative" style={{ width: sorted.length * SLOT_W, minWidth: '100%' }}>
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="flex-1 min-w-0 flex">
+              {/* Painel fixo: cheia de 1941 e recorde histórico (2024) — não saem no scroll.
+                  Mesma estrutura (mt-6 + caixa de altura PLOT_H + linha de rótulos) da área rolável,
+                  pra garantir que as barras nasçam exatamente da mesma linha de base. */}
+              {anchors.length > 0 && (
+                <div className="shrink-0 mt-6 pr-2 mr-2 border-r border-[var(--hm-line)]" aria-label="Marcos históricos fixos">
+                  <div className="relative" style={{ height: PLOT_H }}>
+                    <div className="relative flex h-full items-end">
+                      {anchors.map((e) => {
+                        const h = Math.max((pct(e.maxLevel) / 100) * PLOT_H, 4);
+                        const on = e.id === active.id;
+                        return (
+                          <button
+                            key={e.id}
+                            type="button"
+                            onClick={() => { setHoverId(null); onSelect?.(e.id); }}
+                            onMouseEnter={() => setHoverId(e.id)}
+                            onMouseLeave={() => setHoverId(null)}
+                            title={`${e.monthYear} · ${formatLevel(e.maxLevel)} m — marco fixo`}
+                            className={`flex flex-col items-center justify-end cursor-pointer outline-none rounded-t-md transition-colors ${on ? 'text-[var(--hm-text)]' : 'text-[var(--hm-muted)]'}`}
+                            style={{ flex: `0 0 ${SLOT_W}px`, height: '100%' }}
+                          >
+                            <span className={`mb-1 text-[10px] leading-none ${on ? 'font-extrabold' : 'font-semibold'}`}>{formatLevel(e.maxLevel)}</span>
+                            <span className="relative block" style={{ width: BAR_W, height: h }}>
+                              <span
+                                className="absolute inset-0 rounded-t-[4px] transition-[opacity,filter] duration-200"
+                                style={{ backgroundColor: barColor(e), opacity: on ? 1 : 0.85, filter: on ? 'brightness(1.08)' : 'none' }}
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {/* Rótulos de data (mesma linha de base dos rótulos do gráfico rolável) */}
+                  <div className="flex">
+                    {anchors.map((e) => {
+                      const on = e.id === active.id;
+                      return (
+                        <div
+                          key={e.id}
+                          className={`text-center text-[10px] leading-[1.15] pt-2 pb-1 transition-colors ${on ? 'text-[var(--hm-text)] font-extrabold' : `${MUTED} font-semibold`}`}
+                          style={{ flex: `0 0 ${SLOT_W}px` }}
+                          title={e.monthYear}
+                        >
+                          {e.month}
+                          <br />
+                          {e.year}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Área rolável: só as últimas 20 cheias, mais antigas à esquerda, mais recentes à direita */}
+              <div
+                className="flex-1 min-w-0 overflow-x-auto pb-3 mt-6 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-[var(--hm-a)] [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--hm-soft)] [&::-webkit-scrollbar-thumb]:rounded-full"
+                style={{ scrollbarColor: 'var(--hm-soft) var(--hm-a)', scrollbarWidth: 'thin' }}
+                role="tablist"
+                aria-label={`Últimas cheias de ${city.name}, das mais antigas para as mais recentes`}
+                onKeyDown={onKey}
+                onMouseLeave={() => setHoverId(null)}
+              >
+                <div className="relative" style={{ width: recent.length * SLOT_W, minWidth: '100%' }}>
               <div className="relative" style={{ height: PLOT_H }}>
                 {ticks.map((v) => (
                   <div key={v} className="absolute inset-x-0 border-t border-dashed border-[var(--hm-line)]" style={{ bottom: `${pct(v)}%` }} />
@@ -306,7 +371,7 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
                   </div>
                 )}
                 <div className="relative flex h-full items-end">
-                  {sorted.map((e) => {
+                  {recent.map((e) => {
                     const h = Math.max((pct(e.maxLevel) / 100) * PLOT_H, 4);
                     const on = e.id === active.id;
                     return (
@@ -353,7 +418,7 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
               </div>
               {/* Rótulos de data */}
               <div className="flex">
-                {sorted.map((e) => {
+                {recent.map((e) => {
                   const on = e.id === active.id;
                   return (
                     <div
@@ -369,6 +434,13 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
                   );
                 })}
               </div>
+            </div>
+            </div>
+            </div>
+
+            {/* Marcador vermelho abaixo dos dois grupos de barras (marcos fixos + últimas 20) */}
+            <div className="flex mt-2 px-0.5" aria-hidden="true">
+              <div className="flex-1 h-2.5 border-l-2 border-r-2 border-b-2 rounded-b-md" style={{ borderColor: COLOR_RECORD }} />
             </div>
           </div>
         </div>

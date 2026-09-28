@@ -260,6 +260,28 @@ function startHttpServer() {
       return;
     }
 
+    if (pathname === '/api/flood-events') {
+      const cityId = parsedUrl.searchParams.get('cityId') || '';
+      if (!cityId) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'cityId é obrigatório' }));
+        return;
+      }
+      CacheService.getFloodEvents(cityId)
+        .then((data) => {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=300'
+          });
+          res.end(JSON.stringify(data));
+        })
+        .catch((err) => {
+          res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
     // Servir arquivos estáticos do Frontend (dist e public) com Políticas de Cache
     const tryServeStaticFile = (targetPath: string, onNotFound: () => void) => {
       fs.stat(targetPath, (err, stats) => {

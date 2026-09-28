@@ -21,7 +21,7 @@ import { HistoricoPage } from './components/HistoricoPage';
 import { FloodDetailPanel } from './components/FloodDetailPanel';
 import { FloodDetailModal } from './components/FloodDetailModal';
 import { SiteScrollbar } from './components/SiteScrollbar';
-import { HISTORICAL_FLOODS_BY_CITY } from './data/historicalFloodsData';
+import { useFloodEvents } from './lib/useFloodEvents';
 import { DefesaCivilView } from './components/DefesaCivilView';
 import { PrefeiturasView } from './components/PrefeiturasView';
 import { AboutPage } from './components/AboutPage';
@@ -281,6 +281,9 @@ export default function App() {
   // Início e Histórico usam o mesmo layout: mapa | conteúdo central | lista de estações
   const isHomeLayout = activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre';
 
+  // Catálogo oficial de cheias + cheias reais detectadas depois pelo próprio monitoramento.
+  const floodEvents = useFloodEvents(selectedCity);
+
   if (!selectedCity) {
     return (
       <div className="min-h-screen bg-[#2B333D] flex items-center justify-center text-white font-[family-name:Figtree,system-ui,sans-serif]">
@@ -417,7 +420,7 @@ export default function App() {
             {/* ESQUERDA: MAPA DA BACIA na Início; detalhes da enchente selecionada no Histórico (no celular fica por último) */}
             {activeTab === 'historico' ? (
               <div className="hidden lg:flex lg:order-1 relative z-0 lg:h-full min-h-0 flex-col">
-                <FloodDetailPanel city={selectedCity} events={HISTORICAL_FLOODS_BY_CITY[selectedCity.slug] ?? []} selectedId={selectedFloodId} />
+                <FloodDetailPanel city={selectedCity} events={floodEvents} selectedId={selectedFloodId} />
               </div>
             ) : cotasActive ? (
               <div className="order-3 lg:order-1 relative z-0 lg:h-full min-h-0 flex flex-col">
@@ -494,7 +497,7 @@ export default function App() {
       {/* DETALHES DA ENCHENTE (celular): pop-up com botão de fechar fixo embaixo */}
       {activeTab === 'historico' && (
         <FloodDetailModal open={floodModalOpen} onClose={closeFloodModal}>
-          <FloodDetailPanel city={selectedCity} events={HISTORICAL_FLOODS_BY_CITY[selectedCity.slug] ?? []} selectedId={selectedFloodId} />
+          <FloodDetailPanel city={selectedCity} events={floodEvents} selectedId={selectedFloodId} />
         </FloodDetailModal>
       )}
 
