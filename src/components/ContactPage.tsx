@@ -209,7 +209,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         <div aria-hidden className="hidden lg:block shrink-0 h-3" />
-        <nav aria-label="Canais de suporte" className="max-lg:flex max-lg:justify-center lg:flex lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
+        <nav aria-label="Canais de suporte" className="max-lg:flex max-lg:justify-evenly lg:flex lg:flex-col overflow-x-auto lg:overflow-y-auto no-scrollbar">
           {/* Celular/tablet: Início em primeiro e os demais botões distribuídos com o mesmo espaço entre eles */}
           {[0, 1].map((gi) => (
             <React.Fragment key={gi}>
