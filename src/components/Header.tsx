@@ -32,11 +32,12 @@ const ENABLED_NAV_ITEMS = ['inicio', 'historico', 'contato', 'sobre'];
 
 // Descrição abaixo do nome do site no cabeçalho (fixa; site_subtitle segue valendo no título da aba, rodapé e Sobre)
 const LOGO_TAGLINE = 'O VALE BEM INFORMADO';
-// Título exibido no centro do cabeçalho no celular (a imagem da logo é quadrada e fica ilegível em 32 px de altura)
-const MOBILE_TITLE = 'Nível Rio Taquari';
+// Título exibido no cabeçalho (celular e desktop, quando não há logo em imagem cadastrada)
+const HEADER_TITLE = 'Nível Rio Taquari';
 
-// Título do cabeçalho no celular: a frase de baixo tem EXATAMENTE a largura do nome (o espaçamento entre as letras é calculado a partir da medida)
-const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
+// A frase de baixo (tagline) fica com EXATAMENTE a largura do título acima (o espaçamento entre
+// as letras é calculado a partir da medida das duas). Usado no título mobile e no logo desktop.
+function useFitTagline(tagline: string) {
   const titleRef = useRef<HTMLSpanElement>(null);
   const tagRef = useRef<HTMLSpanElement>(null);
 
@@ -49,7 +50,7 @@ const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
       g.style.marginRight = '0px';
       const w0 = g.getBoundingClientRect().width;
       const w1 = t.getBoundingClientRect().width;
-      const n = LOGO_TAGLINE.length;
+      const n = tagline.length;
       if (w1 <= 0 || w0 <= 0 || n < 2) return;
       const ls = (w1 - w0) / (n - 1);
       g.style.letterSpacing = `${ls}px`;
@@ -64,7 +65,14 @@ const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
       ro.disconnect();
       window.removeEventListener('resize', fit);
     };
-  }, []);
+  }, [tagline]);
+
+  return { titleRef, tagRef };
+}
+
+// Título do cabeçalho no celular: a frase de baixo tem EXATAMENTE a largura do nome (o espaçamento entre as letras é calculado a partir da medida)
+const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
+  const { titleRef, tagRef } = useFitTagline(LOGO_TAGLINE);
 
   return (
     <button
@@ -73,7 +81,7 @@ const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
       aria-label="Ir para a página inicial"
       className="lg:hidden absolute left-1/2 -translate-x-1/2 max-[350px]:left-3 max-[350px]:translate-x-0 top-0 h-14 flex flex-col items-center max-[350px]:items-start justify-center leading-[1.05] cursor-pointer whitespace-nowrap"
     >
-      <span ref={titleRef} className="text-[clamp(13px,4.6vw,20px)] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase">{MOBILE_TITLE}</span>
+      <span ref={titleRef} className="text-[clamp(13px,4.6vw,20px)] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase">{HEADER_TITLE}</span>
       <span ref={tagRef} className="text-[clamp(7.5px,2.2vw,10px)] font-extrabold text-[#1F8FB8] dark:text-[#7CC3E6] uppercase">{LOGO_TAGLINE}</span>
     </button>
   );
@@ -90,6 +98,8 @@ export const Header: React.FC<HeaderProps> = ({
   const { isAdmin, isEditMode, setEditMode } = useVisualEditor();
   const [logoFailed, setLogoFailed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // Logo desktop sem imagem cadastrada: a tagline fica com a largura do nome do site, igual ao título mobile
+  const { titleRef: desktopTitleRef, tagRef: desktopTagRef } = useFitTagline(LOGO_TAGLINE);
   // Outro menu (estações ou inferior) foi usado: recolhe o menu superior
   useEffect(() => {
     const close = () => setMobileNavOpen(false);
@@ -115,16 +125,16 @@ export const Header: React.FC<HeaderProps> = ({
         {settings.logo_url && !logoFailed ? (
           <img
             src={`${settings.logo_url}${settings.logo_url.includes('?') ? '&' : '?'}v=${logoTimestamp}`}
-            alt={settings.site_name || 'Nível Taquari'}
+            alt={settings.site_name || HEADER_TITLE}
             className="h-8 max-w-[170px] object-contain brightness-0 dark:brightness-100"
             onError={() => setLogoFailed(true)}
           />
         ) : (
           <>
-            <span className="text-[17px] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase truncate max-w-full">
-              {settings.site_name || 'Nível Taquari'}
+            <span ref={desktopTitleRef} className="text-[17px] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase whitespace-nowrap">
+              {HEADER_TITLE}
             </span>
-            <span className="text-[8px] font-extrabold tracking-[0.14em] text-[#1F8FB8] dark:text-[#7CC3E6] uppercase truncate max-w-full">
+            <span ref={desktopTagRef} className="text-[8px] font-extrabold text-[#1F8FB8] dark:text-[#7CC3E6] uppercase whitespace-nowrap">
               {LOGO_TAGLINE}
             </span>
           </>
