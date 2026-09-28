@@ -64,19 +64,21 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
     return events.find(e => e.id === selectedEventId) || events.find(e => e.isRecord) || events[0];
   }, [events, selectedEventId]);
 
+  const ND = 'N/D';
+
   // Exporta os eventos filtrados (CSV) — reaproveitado pelos dois botões de download
   const handleExportCsv = () => {
     const header = ['Ano', 'Nível Máximo (m)', 'Nível Médio (m)', 'Chuva Acumulada (mm)', 'Chuva Máx 24h (mm)', 'Vazão Média (m³/s)', 'Início', 'Pico', 'Fim'];
     const rows = events.map(e => [
       e.year,
       e.maxLevel,
-      e.avgLevel,
-      e.accumulatedRainMm ?? '',
-      e.maxRain24hMm ?? '',
-      e.avgFlowM3s ?? '',
-      e.startDateTime,
+      e.avgLevel ?? ND,
+      e.accumulatedRainMm ?? ND,
+      e.maxRain24hMm ?? ND,
+      e.avgFlowM3s ?? ND,
+      e.startDateTime ?? ND,
       e.peakDateTime,
-      e.endDateTime
+      e.endDateTime ?? ND
     ]);
     const csv = [header, ...rows].map(r => r.join(';')).join('\n');
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
@@ -190,55 +192,22 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
     return result;
   }, [selectedEvent]);
 
-  // Wave propagation estimates relative to selected event
+  // A propagação da onda de cheia entre cidades (tempo de chegada, atenuação do pico) depende do
+  // hidrograma completo de cada evento, que não existe registrado para nenhuma cheia histórica —
+  // só o nível de pico e a data são documentados. Por isso todos os campos aqui ficam "N/D" em vez
+  // de estimativas inventadas.
   const propagationData = useMemo(() => {
-    if (selectedEvent.id === 'lajeado-2025-10' || selectedEvent.monthYear.includes('2025')) {
-      return {
-        lajeado: { inicio: '27/10 10:00', pico: '28/10 20:30', nivelPico: '26,90 m' },
-        estrela: { chegada: '28/10 23:40', pico: '29/10 09:10', nivelPico: '23,30 m' },
-        taquari: { chegada: '29/10 04:20', pico: '29/10 16:50', nivelPico: '20,40 m' },
-        bomRetiro: { chegada: '29/10 08:50', pico: '29/10 20:10', nivelPico: '17,60 m' },
-        cachoeira: { chegada: '29/10 18:30', pico: '30/10 07:30', nivelPico: '15,10 m' },
-        tempoTotal: '21h 30min',
-        atenuacaoTotal: '-11,80 m'
-      };
-    }
-
-    const lvl = selectedEvent.maxLevel;
-    const peakStr = selectedEvent.peakDateTime || '04/05/2024 14:30';
-    const startStr = selectedEvent.startDate || '03/05/2024 02:00';
-    const atenuacao = (lvl - 15.10).toFixed(2).replace('.', ',');
-
+    const nd = { inicio: ND, pico: ND, nivelPico: ND, chegada: ND };
     return {
-      lajeado: {
-        inicio: startStr,
-        pico: peakStr,
-        nivelPico: `${lvl.toFixed(2).replace('.', ',')} m`
-      },
-      estrela: {
-        chegada: 'Chegada +3h',
-        pico: 'Pico +12h',
-        nivelPico: `${(lvl * 0.866).toFixed(2).replace('.', ',')} m`
-      },
-      taquari: {
-        chegada: 'Chegada +7h',
-        pico: 'Pico +20h',
-        nivelPico: `${(lvl * 0.758).toFixed(2).replace('.', ',')} m`
-      },
-      bomRetiro: {
-        chegada: 'Chegada +12h',
-        pico: 'Pico +24h',
-        nivelPico: `${(lvl * 0.654).toFixed(2).replace('.', ',')} m`
-      },
-      cachoeira: {
-        chegada: 'Chegada +22h',
-        pico: 'Pico +35h',
-        nivelPico: `${(lvl * 0.561).toFixed(2).replace('.', ',')} m`
-      },
-      tempoTotal: '21h 30min',
-      atenuacaoTotal: `-${atenuacao} m`
+      lajeado: { inicio: selectedEvent.startDateTime ?? ND, pico: selectedEvent.peakDateTime, nivelPico: `${selectedEvent.maxLevel.toFixed(2).replace('.', ',')} m` },
+      estrela: { chegada: nd.chegada, pico: nd.pico, nivelPico: ND },
+      taquari: { chegada: nd.chegada, pico: nd.pico, nivelPico: ND },
+      bomRetiro: { chegada: nd.chegada, pico: nd.pico, nivelPico: ND },
+      cachoeira: { chegada: nd.chegada, pico: nd.pico, nivelPico: ND },
+      tempoTotal: ND,
+      atenuacaoTotal: ND
     };
-  }, [selectedEvent]);
+  }, [selectedEvent, ND]);
 
   return (
     <div className="flex flex-col gap-4 min-w-0 w-full animate-fadeIn">
@@ -540,9 +509,9 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                           <td className="p-2.5 font-bold">{evt.monthYear}</td>
                           <td className="p-2.5 font-mono text-cyan-700 dark:text-cyan-400 font-bold">{evt.maxLevel.toFixed(2).replace('.', ',')} m</td>
                           <td className="p-2.5">{evt.peakDateTime}</td>
-                          <td className="p-2.5">{evt.durationFormatted}</td>
-                          <td className="p-2.5">{evt.accumulatedRainMm} mm</td>
-                          <td className="p-2.5">{evt.avgFlowM3s.toLocaleString('pt-BR')} m³/s</td>
+                          <td className="p-2.5">{evt.durationFormatted ?? ND}</td>
+                          <td className="p-2.5">{evt.accumulatedRainMm !== undefined ? `${evt.accumulatedRainMm} mm` : ND}</td>
+                          <td className="p-2.5">{evt.avgFlowM3s !== undefined ? `${evt.avgFlowM3s.toLocaleString('pt-BR')} m³/s` : ND}</td>
                           <td className="p-2.5">
                             {evt.isRecord ? (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-400 border border-red-300 dark:border-red-500/40">
@@ -613,7 +582,7 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                 </div>
                 <div>
                   <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white tracking-tight leading-none block">
-                    {selectedEvent.avgLevel.toFixed(2).replace('.', ',')} m
+                    {selectedEvent.avgLevel !== undefined ? `${selectedEvent.avgLevel.toFixed(2).replace('.', ',')} m` : ND}
                   </span>
                   <span className="text-[8px] font-mono text-slate-500 dark:text-slate-400 block mt-0.5 truncate">
                     Evento
@@ -631,7 +600,7 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                 </div>
                 <div>
                   <span className="text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 tracking-tight leading-none block">
-                    +{selectedEvent.totalElevation.toFixed(2).replace('.', ',')} m
+                    {selectedEvent.totalElevation !== undefined ? `+${selectedEvent.totalElevation.toFixed(2).replace('.', ',')} m` : ND}
                   </span>
                   <span className="text-[8px] text-slate-500 dark:text-slate-400 block mt-0.5 truncate">
                     início ao pico
@@ -649,10 +618,10 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                 </div>
                 <div>
                   <span className="text-xs sm:text-sm font-black text-cyan-700 dark:text-cyan-300 tracking-tight leading-none block">
-                    {selectedEvent.accumulatedRainMm.toFixed(1).replace('.', ',')} mm
+                    {selectedEvent.accumulatedRainMm !== undefined ? `${selectedEvent.accumulatedRainMm.toFixed(1).replace('.', ',')} mm` : ND}
                   </span>
                   <span className="text-[8px] text-slate-500 dark:text-slate-400 block mt-0.5 truncate">
-                    {selectedEvent.accumulatedRainPeriod}
+                    {selectedEvent.accumulatedRainPeriod ?? 'sem registro'}
                   </span>
                 </div>
               </div>
@@ -667,10 +636,10 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                 </div>
                 <div>
                   <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white tracking-tight leading-none block">
-                    {selectedEvent.maxRain24hMm.toFixed(1).replace('.', ',')} mm
+                    {selectedEvent.maxRain24hMm !== undefined ? `${selectedEvent.maxRain24hMm.toFixed(1).replace('.', ',')} mm` : ND}
                   </span>
                   <span className="text-[8px] text-slate-500 dark:text-slate-400 block mt-0.5 truncate">
-                    {selectedEvent.maxRain24hDate}
+                    {selectedEvent.maxRain24hDate ?? 'sem registro'}
                   </span>
                 </div>
               </div>
@@ -685,7 +654,7 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                 </div>
                 <div>
                   <span className="text-xs sm:text-sm font-black text-teal-700 dark:text-teal-300 tracking-tight leading-none block">
-                    {selectedEvent.avgFlowM3s.toLocaleString('pt-BR')} m³/s
+                    {selectedEvent.avgFlowM3s !== undefined ? `${selectedEvent.avgFlowM3s.toLocaleString('pt-BR')} m³/s` : ND}
                   </span>
                   <span className="text-[8px] text-slate-500 dark:text-slate-400 block mt-0.5 truncate">
                     Evento
@@ -703,7 +672,7 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                 </div>
                 <div>
                   <span className="text-xs sm:text-sm font-black text-blue-700 dark:text-blue-300 tracking-tight leading-none block">
-                    {selectedEvent.volumeDischargedBillionM3.toFixed(2).replace('.', ',')} bi m³
+                    {selectedEvent.volumeDischargedBillionM3 !== undefined ? `${selectedEvent.volumeDischargedBillionM3.toFixed(2).replace('.', ',')} bi m³` : ND}
                   </span>
                   <span className="text-[8px] text-slate-500 dark:text-slate-400 block mt-0.5 truncate">
                     Estimado
@@ -721,7 +690,7 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                 </div>
                 <div>
                   <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white tracking-tight leading-none block">
-                    {selectedEvent.durationFormatted}
+                    {selectedEvent.durationFormatted ?? ND}
                   </span>
                   <span className="text-[8px] text-slate-500 dark:text-slate-400 block mt-0.5 truncate">
                     Início a fim
@@ -803,15 +772,15 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
                         {evt.monthYear}
                       </span>
                       <span className="text-xs font-mono font-bold text-cyan-700 dark:text-cyan-400">
-                        {evt.durationFormatted}
+                        {evt.durationFormatted ?? ND}
                       </span>
                     </div>
 
                     {/* RÓTULOS DE DATAS E HORAS SOBRE A LINHA */}
                     <div className="grid grid-cols-3 text-[9px] font-mono text-slate-500 dark:text-slate-400 text-center mb-1">
-                      <span className="text-left">{evt.shortStart}</span>
+                      <span className="text-left">{evt.shortStart ?? ND}</span>
                       <span className="text-center">{evt.shortPeak}</span>
-                      <span className="text-right">{evt.shortEnd}</span>
+                      <span className="text-right">{evt.shortEnd ?? ND}</span>
                     </div>
 
                     {/* BARRA DE TIMELINE COM 3 PONTOS (INÍCIO, PICO, FIM) */}
@@ -1002,7 +971,7 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
             <Link className="w-4 h-4 text-slate-400 shrink-0" />
             <div>
               <span className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 block leading-tight">Distância total</span>
-              <span className="text-xs sm:text-sm lg:text-base font-extrabold text-slate-900 dark:text-white block mt-0.5">118 km</span>
+              <span className="text-xs sm:text-sm lg:text-base font-extrabold text-slate-900 dark:text-white block mt-0.5">{ND}</span>
             </div>
           </div>
 
@@ -1020,7 +989,7 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
             <Navigation className="w-4 h-4 text-slate-400 shrink-0" />
             <div>
               <span className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 block leading-tight">Velocidade média da onda</span>
-              <span className="text-xs sm:text-sm lg:text-base font-extrabold text-slate-900 dark:text-white block mt-0.5">5,5 km/h</span>
+              <span className="text-xs sm:text-sm lg:text-base font-extrabold text-slate-900 dark:text-white block mt-0.5">{ND}</span>
             </div>
           </div>
 
@@ -1038,7 +1007,7 @@ export const HistoricoEnchentesView: React.FC<HistoricoEnchentesViewProps> = ({
           <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1">
             <Info className="w-4 h-4 text-slate-400 shrink-0" />
             <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 leading-tight">
-              Valores estimados com base em eventos históricos e níveis atuais observados.
+              Propagação da onda entre cidades não documentada nas fontes oficiais disponíveis — dados marcados como N/D.
             </span>
           </div>
 

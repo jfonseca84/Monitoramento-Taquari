@@ -14,7 +14,9 @@ interface FloodDetailPanelProps {
   selectedId: string | null;
 }
 
-const num = (v: number, digits = 0) => v.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const ND = 'N/D';
+const num = (v: number | undefined, digits = 0) =>
+  v === undefined || v === null || !isFinite(v) ? ND : v.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 const Item: React.FC<{ Icon: LucideIcon; label: string; value: string; sub?: string }> = ({ Icon, label, value, sub }) => (
   <div className="rounded-xl border border-[var(--hm-inv-line)] bg-[var(--hm-inv-card)] px-3 py-2.5 min-w-0">
@@ -65,9 +67,9 @@ export const FloodDetailPanel: React.FC<FloodDetailPanelProps> = ({ city, events
   const currentPct = isValidNumber(current) && event.maxLevel > 0 ? Math.min((current / event.maxLevel) * 100, 100) : null;
 
   const timeline = [
-    { label: 'Início', value: event.startDateTime },
+    { label: 'Início', value: event.startDateTime || ND },
     { label: 'Pico', value: event.peakDateTime, strong: true },
-    { label: 'Fim', value: event.endDateTime }
+    { label: 'Fim', value: event.endDateTime || ND }
   ];
 
   return shell(
@@ -120,14 +122,14 @@ export const FloodDetailPanel: React.FC<FloodDetailPanelProps> = ({ city, events
 
       {/* Indicadores */}
       <div className="grid grid-cols-2 gap-2.5">
-        <Item Icon={Timer} label="Duração" value={event.durationFormatted} sub={`${num(event.durationDays, 1)} dias`} />
-        <Item Icon={Gauge} label="Nível médio" value={`${formatLevel(event.avgLevel)} m`} />
-        <Item Icon={Mountain} label="Elevação total" value={`${formatLevel(event.totalElevation)} m`} sub="do início ao pico" />
-        <Item Icon={Waves} label="Vazão média" value={`${num(event.avgFlowM3s)} m³/s`} />
-        <Item Icon={TrendingUp} label="Volume" value={`${num(event.volumeDischargedBillionM3, 2)} bi m³`} sub="escoado no evento" />
-        <Item Icon={CloudRain} label="Chuva acumulada" value={`${num(event.accumulatedRainMm, 1)} mm`} sub={event.accumulatedRainPeriod} />
+        <Item Icon={Timer} label="Duração" value={event.durationFormatted || ND} sub={event.durationDays !== undefined ? `${num(event.durationDays, 1)} dias` : 'sem registro'} />
+        <Item Icon={Gauge} label="Nível médio" value={event.avgLevel !== undefined ? `${formatLevel(event.avgLevel)} m` : ND} />
+        <Item Icon={Mountain} label="Elevação total" value={event.totalElevation !== undefined ? `${formatLevel(event.totalElevation)} m` : ND} sub="do início ao pico" />
+        <Item Icon={Waves} label="Vazão média" value={event.avgFlowM3s !== undefined ? `${num(event.avgFlowM3s)} m³/s` : ND} />
+        <Item Icon={TrendingUp} label="Volume" value={event.volumeDischargedBillionM3 !== undefined ? `${num(event.volumeDischargedBillionM3, 2)} bi m³` : ND} sub="escoado no evento" />
+        <Item Icon={CloudRain} label="Chuva acumulada" value={event.accumulatedRainMm !== undefined ? `${num(event.accumulatedRainMm, 1)} mm` : ND} sub={event.accumulatedRainPeriod || 'sem registro'} />
         <div className="col-span-2">
-          <Item Icon={Clock} label="Maior chuva em 24 h" value={`${num(event.maxRain24hMm, 1)} mm`} sub={event.maxRain24hDate} />
+          <Item Icon={Clock} label="Maior chuva em 24 h" value={event.maxRain24hMm !== undefined ? `${num(event.maxRain24hMm, 1)} mm` : ND} sub={event.maxRain24hDate || 'sem registro'} />
         </div>
       </div>
 
