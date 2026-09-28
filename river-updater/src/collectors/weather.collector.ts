@@ -2,7 +2,10 @@ import { LoggerService } from '../logs/logger.service.js';
 import { SupabaseService, DBCity } from '../services/supabase.service.js';
 import { fetchAnaRain, AnaRain } from './river.collector.js';
 
-const OPEN_METEO_BASE_URL = 'https://api.open-meteo.com/v1/forecast';
+// Com chave (conta gratuita em open-meteo.com), a cota de 10.000/dia fica isolada por conta em vez
+// de compartilhada com outros clientes que usam o mesmo IP de saída do Railway.
+const OPEN_METEO_API_KEY = process.env.OPEN_METEO_API_KEY || '';
+const OPEN_METEO_BASE_URL = OPEN_METEO_API_KEY ? 'https://customer-api.open-meteo.com/v1/forecast' : 'https://api.open-meteo.com/v1/forecast';
 
 const HOURLY_VARS = [
   'precipitation',
@@ -109,6 +112,17 @@ async function waitForCooldown(): Promise<void> {
   if (remaining > 0) await sleep(remaining);
 }
 
+// "Limite diário excedido" não é transitório como um 429 comum: repetir na hora é inútil e só
+// desperdiça as poucas chamadas que ainda restam na cota. Em vez de esperar (o que travaria o
+// ciclo por horas), cada cidade só verifica esta marca e desiste na hora, sem chamar a API de novo,
+// até a meia-noite UTC (quando a Open-Meteo reseta a cota).
+let dailyLimitBlockedUntil = 0;
+const isDailyLimitError = (text: string) => /daily api request limit/i.test(text);
+function nextUtcMidnightMs(): number {
+  const now = new Date();
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
+}
+
 /**
  * Consulta o Open-Meteo para uma cidade. Cada tentativa é registrada com cidade, tentativa, status HTTP e
  * tempo de resposta. Repete só em erro temporário (429, 5xx, timeout, rede), com espera progressiva e
@@ -117,6 +131,12 @@ async function waitForCooldown(): Promise<void> {
 async function fetchOpenMeteo(cityName: string, url: string, counters: { requests: number }): Promise<OpenMeteoOutcome> {
   const N = OPEN_METEO_MAX_ATTEMPTS;
   let reason = 'sem resposta';
+
+  if (Date.now() < dailyLimitBlockedUntil) {
+    reason = 'limite diário da Open-Meteo excedido (aguardando reset às 00:00 UTC)';
+    LoggerService.warn(LOG, `${cityName} | ${reason} | sem nova chamada`);
+    return { ok: false, attempts: 0, reason };
+  }
 
   for (let attempt = 1; attempt <= N; attempt++) {
     await waitForCooldown();
@@ -145,6 +165,15 @@ async function fetchOpenMeteo(cityName: string, url: string, counters: { request
       const elapsed = Date.now() - started;
       const detail = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
       reason = `HTTP ${response.status}${detail ? ` - ${detail}` : ''}`;
+
+      if (response.status === 429 && isDailyLimitError(detail)) {
+        dailyLimitBlockedUntil = nextUtcMidnightMs();
+        LoggerService.error(
+          LOG,
+          `${cityName} | limite diário da Open-Meteo excedido | pausando novas chamadas até 00:00 UTC | sem retry | ${detail}`
+        );
+        return { ok: false, attempts: attempt, reason };
+      }
 
       if (!isRetryableStatus(response.status)) {
         LoggerService.warn(LOG, `${tag} | HTTP ${response.status} | erro permanente | sem retry${detail ? ` | ${detail}` : ''}`);
@@ -340,6 +369,7 @@ export class WeatherCollector {
           forecast_days: '6',
           timezone: 'America/Sao_Paulo',
         });
+        if (OPEN_METEO_API_KEY) params.set('apikey', OPEN_METEO_API_KEY);
         const outcome = await fetchOpenMeteo(city.name, `${OPEN_METEO_BASE_URL}?${params.toString()}`, counters);
         if (!outcome.ok || !outcome.payload?.hourly) {
           failed.push({ city, message: outcome.reason ?? 'falha sem detalhe' });
