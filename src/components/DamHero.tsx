@@ -2,6 +2,21 @@ import React, { useEffect, useState } from 'react';
 import { DamLocation, DamFlow, DamFlowStatus, DamHistoryRow, DAM_LOCATIONS, DAM_STATUS_LABELS, damFlowFmt, damFlowDate, fetchDamFlow, fetchDamHistory } from '../data/damsData';
 import { STATUS_COLORS, STATUS_INK, SURFACE_A, SURFACE_B, SECTION_PAD, MUTED } from './homeTheme';
 
+// Foto de fundo da barragem (por enquanto só a Castro Alves tem foto); mesmo efeito Ken Burns do hero de Lajeado
+const DAM_HERO_PHOTOS: Record<string, string> = {
+  'Castro Alves': '/images/hero-castro-alves.webp'
+};
+
+const HeroPhoto: React.FC<{ src: string }> = ({ src }) => (
+  <div className="hero-bg absolute inset-0 z-0 pointer-events-none overflow-hidden" aria-hidden>
+    <img src={src} alt="" className="hero-photo-zoom absolute inset-0 w-full h-full object-cover" />
+    <div className="absolute inset-0 bg-[rgb(var(--hero-ov2)/0.66)]" />
+    <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, rgb(var(--hero-ov)/0.98) 0%, rgb(var(--hero-ov)/0.93) 34%, rgb(var(--hero-ov)/0.71) 70%, rgb(var(--hero-ov)/0.4) 100%)' }} />
+    <div className="absolute inset-x-0 top-0 h-24" style={{ background: 'linear-gradient(180deg, rgb(var(--hero-top)) 0%, rgb(var(--hero-top)/0.7) 35%, rgb(var(--hero-top)/0) 100%)' }} />
+    <div className="absolute inset-x-0 bottom-0 h-16" style={{ background: 'linear-gradient(180deg, rgb(var(--hero-bot)/0) 0%, rgb(var(--hero-bot)/0.9) 100%)' }} />
+  </div>
+);
+
 interface DamHeroProps {
   selectedDamName: string;
   onSelectDam: (name: string) => void;
@@ -76,41 +91,48 @@ export const DamHero: React.FC<DamHeroProps> = ({ selectedDamName, onSelectDam }
   const toPct = (v: number) => Math.max(0, Math.min(100, (v / BOLETIM_THRESHOLD_M3S) * 100));
   const barColor = (v: number) => (v >= BOLETIM_THRESHOLD_M3S ? STATUS_COLORS.atencao : STATUS_COLORS.normal);
 
+  const heroPhoto = DAM_HERO_PHOTOS[dam.name];
+
   return (
     <div className="flex flex-col">
-      {/* Cabeçalho com o nome da barragem, no mesmo estilo do cabeçalho da cidade (CitySearchHeader) */}
-      <div className={`${SURFACE_A} relative flex items-center gap-5 sm:gap-7 py-5 sm:py-[26px] px-5 sm:px-9`}>
-        <h1 className="m-0 text-[32px] sm:text-[50px] font-black tracking-[-0.03em] leading-[1.15] truncate notranslate" translate="no">
-          {dam.name}, RS
-        </h1>
+      {/* Cabeçalho + vazão: foto de fundo (quando a barragem tem uma) atrás dos dois blocos */}
+      <div className={`relative overflow-hidden ${SURFACE_A} [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1]`}>
+        {heroPhoto && <HeroPhoto src={heroPhoto} />}
+
+        {/* Cabeçalho com o nome da barragem, no mesmo estilo do cabeçalho da cidade (CitySearchHeader) */}
+        <div className="flex items-center gap-5 sm:gap-7 py-5 sm:py-[26px] px-5 sm:px-9">
+          <h1 className="m-0 text-[32px] sm:text-[50px] font-black tracking-[-0.03em] leading-[1.15] truncate notranslate" translate="no">
+            {dam.name}, RS
+          </h1>
+        </div>
+
+        <section className={`${SECTION_PAD} pt-4 sm:pt-6 pb-12 flex flex-col gap-[30px]`}>
+          <div className="text-lg font-light text-[var(--hm-soft)]">
+            Vazão da barragem <strong className="font-extrabold text-[var(--hm-text)] notranslate" translate="no">{dam.name}</strong> ({dam.river})
+          </div>
+
+          <div className="flex items-start leading-[0.8]">
+            <span className="text-[clamp(56px,min(22cqw,20vh),200px)] font-black tracking-[-0.06em]">
+              {damFlowFmt(flow?.vazaoM3s ?? null)}
+            </span>
+            <span className="text-[clamp(24px,min(7.3cqw,6.6vh),68px)] font-extrabold ml-2.5 mt-1.5">m³/s</span>
+          </div>
+
+          <div className="flex max-w-[440px] w-full rounded-[4px]">
+            <div
+              className="flex-1 flex items-center gap-2.5 px-5 py-4 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
+              style={{ backgroundColor: DAM_STATUS_COLOR[status], color: DAM_STATUS_INK[status] }}
+            >
+              {DAM_STATUS_LABELS[status]}
+            </div>
+            <div className="flex-1 px-5 py-4 text-sm font-extrabold uppercase tracking-[0.03em] rounded-r-[4px] bg-[var(--hm-chip)] whitespace-nowrap text-[var(--hm-text)]">
+              {ratioLabel}
+            </div>
+          </div>
+
+          <div className={`text-[15px] ${MUTED}`}>{readingLabel}</div>
+        </section>
       </div>
-
-      <section className={`${SURFACE_A} ${SECTION_PAD} pt-4 sm:pt-6 pb-12 flex flex-col gap-[30px]`}>
-        <div className="text-lg font-light text-[var(--hm-soft)]">
-          Vazão da barragem <strong className="font-extrabold text-[var(--hm-text)] notranslate" translate="no">{dam.name}</strong> ({dam.river})
-        </div>
-
-        <div className="flex items-start leading-[0.8]">
-          <span className="text-[clamp(56px,min(22cqw,20vh),200px)] font-black tracking-[-0.06em]">
-            {damFlowFmt(flow?.vazaoM3s ?? null)}
-          </span>
-          <span className="text-[clamp(24px,min(7.3cqw,6.6vh),68px)] font-extrabold ml-2.5 mt-1.5">m³/s</span>
-        </div>
-
-        <div className="flex max-w-[440px] w-full rounded-[4px]">
-          <div
-            className="flex-1 flex items-center gap-2.5 px-5 py-4 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
-            style={{ backgroundColor: DAM_STATUS_COLOR[status], color: DAM_STATUS_INK[status] }}
-          >
-            {DAM_STATUS_LABELS[status]}
-          </div>
-          <div className="flex-1 px-5 py-4 text-sm font-extrabold uppercase tracking-[0.03em] rounded-r-[4px] bg-[var(--hm-chip)] whitespace-nowrap text-[var(--hm-text)]">
-            {ratioLabel}
-          </div>
-        </div>
-
-        <div className={`text-[15px] ${MUTED}`}>{readingLabel}</div>
-      </section>
 
       <section className={`${SURFACE_B} ${SECTION_PAD} py-[22px] flex flex-col gap-3.5`}>
         <div className="grid grid-cols-3 gap-1.5 sm:gap-4">
