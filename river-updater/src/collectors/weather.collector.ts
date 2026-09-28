@@ -70,9 +70,9 @@ const OPEN_METEO_TIMEOUT_MS = 20000;
 // Espera progressiva entre tentativas; o header Retry-After, quando existir, tem prioridade
 const OPEN_METEO_BACKOFF_MS = [3000, 8000];
 const OPEN_METEO_MAX_WAIT_MS = 60000;
-// A coleta roda a cada 30 min e a leitura horária pode ter até ~30 min a mais de idade. Acima de 90 min
-// (2 ciclos seguidos sem atualizar) a leitura é tratada como DESATUALIZADA (o site usa o mesmo corte).
-const STALE_AFTER_MIN = 90;
+// A coleta roda a cada 15 min e a leitura horária pode ter até ~15 min a mais de idade. Acima de 45 min
+// (3 ciclos seguidos sem atualizar) a leitura é tratada como DESATUALIZADA (o site usa o mesmo corte).
+const STALE_AFTER_MIN = 45;
 
 interface OpenMeteoOutcome {
   ok: boolean;

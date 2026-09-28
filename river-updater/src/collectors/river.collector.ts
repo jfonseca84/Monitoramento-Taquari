@@ -628,6 +628,25 @@ export class RiverCollector {
 
       const readingsToInsert: any[] = [];
 
+      // Candidatos desta rodada: primeiro calcula tudo, só grava depois do filtro de salto isolado
+      // (6b, logo abaixo) — assim dá pra comparar o salto de cada estação com o das outras da mesma
+      // bacia coletadas no mesmo ciclo, antes de decidir se aceita ou rejeita.
+      interface Candidate {
+        targetCity: DBCity;
+        cityId: string;
+        stationId: string;
+        currentLevel: number;
+        previousLevel: number | null;
+        delta: number | null;
+        recordedAt: string;
+        rateInMeters: number;
+        trend: 'subindo' | 'descendo' | 'estavel';
+        statusLevel: 'normal' | 'atencao' | 'alerta' | 'inundacao';
+        sourceOrigin: string;
+        basin: string;
+      }
+      const candidates: Candidate[] = [];
+
       // 6. Processar e Validar payloads
       for (const rawPayload of rawPayloads) {
         try {
@@ -715,45 +734,92 @@ export class RiverCollector {
           else if (currentLevel >= th.alert) statusLevel = 'alerta';
           else if (currentLevel >= th.attention) statusLevel = 'atencao';
 
-          const lastUpdatedText = formatLastUpdated();
+          const previousLevel = typeof targetCity.current_level === 'number' && !isNaN(targetCity.current_level) ? targetCity.current_level : null;
+          const delta = previousLevel !== null ? Number((currentLevel - previousLevel).toFixed(2)) : null;
 
-          // Atualizar estado da cidade no Supabase
-          const updatedOk = await SupabaseService.updateCityState(cityId, {
-            current_level: currentLevel,
+          candidates.push({
+            targetCity,
+            cityId,
+            stationId,
+            currentLevel,
+            previousLevel,
+            delta,
+            recordedAt,
+            rateInMeters,
             trend,
-            rate_of_change: rateInMeters,
-            status_level: statusLevel,
-            last_updated: lastUpdatedText,
-            updated_at: new Date().toISOString(),
-            river: targetCity.river,
-            basin: targetCity.basin,
-            source_origin: sourceOrigin,
+            statusLevel,
+            sourceOrigin,
+            basin: targetCity.basin || 'taquari'
           });
-
-          if (updatedOk) {
-            citiesUpdatedCount++;
-          }
-
-          // Deduplicação em memória
-          if (ValidationService.isDuplicateReading(stationId, recordedAt, existingReadingsSet)) {
-            skippedCount++;
-          } else {
-            existingReadingsSet.add(`${stationId}_${recordedAt}`);
-            readingsToInsert.push({
-              station_id: stationId,
-              city_id: cityId,
-              level: currentLevel,
-              trend,
-              rate_of_change: rateInMeters,
-              recorded_at: recordedAt,
-              source_origin: sourceOrigin,
-              basin: targetCity.basin || 'taquari',
-              river_name: targetCity.river || 'Rio Taquari'
-            });
-          }
         } catch (stErr: any) {
           errorsCount++;
           errors.push(stErr.message);
+        }
+      }
+
+      // 6b. Filtro de salto isolado: uma estação não pode saltar muito sozinha. Nível de rio sobe de
+      // forma correlacionada nas estações vizinhas da mesma bacia (chuva/cheia afeta uma região, não um
+      // sensor isolado); um salto muito acima do normal SEM nenhuma outra estação da bacia se mexendo
+      // na mesma direção é sinal de falha de leitura na fonte (ex.: Cachoeira do Sul pulando de 7,16 m
+      // para 21,00 m e voltando ao normal na medição seguinte). Não dá para "impedir" o valor ruim de
+      // chegar da fonte, mas dá para não aceitá-lo sem essa confirmação cruzada.
+      const SUDDEN_JUMP_THRESHOLD_M = 2.0; // acima disso, exige confirmação de outra estação da bacia
+      const COROBORATION_FRACTION = 0.3; // a "confirmação" precisa ser de pelo menos 30% do salto suspeito
+
+      const isCorroborated = (candidate: Candidate): boolean => {
+        const minCorobDelta = Math.abs(candidate.delta!) * COROBORATION_FRACTION;
+        const sign = Math.sign(candidate.delta!);
+        return candidates.some(
+          (c) => c !== candidate && c.basin === candidate.basin && c.delta !== null && Math.sign(c.delta) === sign && Math.abs(c.delta) >= minCorobDelta
+        );
+      };
+
+      for (const candidate of candidates) {
+        const { targetCity, cityId, stationId, currentLevel, previousLevel, delta, recordedAt, rateInMeters, trend, statusLevel, sourceOrigin, basin } = candidate;
+
+        if (delta !== null && Math.abs(delta) >= SUDDEN_JUMP_THRESHOLD_M && !isCorroborated(candidate)) {
+          errorsCount++;
+          const msg = `Salto suspeito rejeitado: ${targetCity.name} foi de ${previousLevel!.toFixed(2)}m para ${currentLevel.toFixed(2)}m (${delta > 0 ? '+' : ''}${delta.toFixed(2)}m) sem nenhuma outra estação da bacia "${basin}" se mexendo na mesma direção — provável falha da fonte, leitura ignorada (nível anterior mantido).`;
+          errors.push(msg);
+          LoggerService.warn(this.PREFIX, msg);
+          continue;
+        }
+
+        const lastUpdatedText = formatLastUpdated();
+
+        // Atualizar estado da cidade no Supabase
+        const updatedOk = await SupabaseService.updateCityState(cityId, {
+          current_level: currentLevel,
+          trend,
+          rate_of_change: rateInMeters,
+          status_level: statusLevel,
+          last_updated: lastUpdatedText,
+          updated_at: new Date().toISOString(),
+          river: targetCity.river,
+          basin: targetCity.basin,
+          source_origin: sourceOrigin,
+        });
+
+        if (updatedOk) {
+          citiesUpdatedCount++;
+        }
+
+        // Deduplicação em memória
+        if (ValidationService.isDuplicateReading(stationId, recordedAt, existingReadingsSet)) {
+          skippedCount++;
+        } else {
+          existingReadingsSet.add(`${stationId}_${recordedAt}`);
+          readingsToInsert.push({
+            station_id: stationId,
+            city_id: cityId,
+            level: currentLevel,
+            trend,
+            rate_of_change: rateInMeters,
+            recorded_at: recordedAt,
+            source_origin: sourceOrigin,
+            basin: targetCity.basin || 'taquari',
+            river_name: targetCity.river || 'Rio Taquari'
+          });
         }
       }
 

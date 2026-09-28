@@ -8,7 +8,7 @@ import { CacheService } from '../services/cache.service.js';
 import { NewsCollector } from '../collectors/news.collector.js';
 import { SupabaseService } from '../services/supabase.service.js';
 
-const WEATHER_CRON_EXPRESSION = '*/30 * * * *';
+const WEATHER_CRON_EXPRESSION = '*/15 * * * *';
 
 export class CronService {
   private static PREFIX = 'CronService';

@@ -114,10 +114,10 @@ interface HeadwaterRain { r24: number | null; r72: number | null; f72: number | 
 const isMeasured = (r?: WeatherReadingRow | null) => /ana/.test(r?.source ?? '');
 
 const DAYS_TO_SHOW = 5;
-// A coleta de clima roda a cada 30 min e a leitura horária pode ter até ~30 min a mais de idade.
-// Acima de 90 min (2 ciclos seguidos sem atualizar) a leitura deixa de ser tratada como atual.
+// A coleta de clima roda a cada 15 min e a leitura horária pode ter até ~15 min a mais de idade.
+// Acima de 45 min (3 ciclos seguidos sem atualizar) a leitura deixa de ser tratada como atual.
 // Mesmo corte usado pelo coletor (STALE_AFTER_MIN em weather.collector.ts).
-const STALE_AFTER_MIN = 90;
+const STALE_AFTER_MIN = 45;
 // Dias futuros só entram com a previsão (quase) completa, para não subestimar a chuva do dia
 const MIN_HOURS_FOR_FULL_DAY = 20;
 
