@@ -1,9 +1,10 @@
 import { City } from '../types';
+import { withGeoVersion } from '../data/geoVersion';
 
 // Descobre a cidade (estação) do usuário a partir da posição do aparelho. A conta é feita aqui no navegador:
 // a posição não é enviada a nenhum servidor.
 
-const GEO_URLS = ['/geo/bacia-taquari-antas.json', '/geo/bacia-lago-guaiba.json'];
+const GEO_URLS = ['/geo/bacia-taquari-antas.json', '/geo/bacia-lago-guaiba.json'].map(withGeoVersion);
 // Acima desta distância até a estação mais próxima, o usuário está fora da região atendida
 export const MAX_DISTANCE_KM = 60;
 

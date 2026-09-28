@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { City } from '../types';
 import { STATUS_COLORS, BASIN_LABELS, BASIN_STATIONS, BasinKey, formatLevel } from './homeTheme';
+import { withGeoVersion } from '../data/geoVersion';
 
 interface BasinMapProps {
   cities: City[];
@@ -41,13 +42,13 @@ const GUAIBA_RIVERS: River[] = [
 // Contornos aproximados (municípios IBGE), servidos estáticos de public/
 const BASIN_CONFIG: Record<BasinKey, { url: string; rivers: River[]; aria: string; labelHalo: string }> = {
   taquari: {
-    url: '/geo/bacia-taquari-antas.json',
+    url: withGeoVersion('/geo/bacia-taquari-antas.json'),
     rivers: TAQUARI_RIVERS,
     labelHalo: '#EFF1F3',
     aria: 'Mapa da Bacia Taquari-Antas com as estações de monitoramento'
   },
   guaiba: {
-    url: '/geo/bacia-lago-guaiba.json',
+    url: withGeoVersion('/geo/bacia-lago-guaiba.json'),
     rivers: GUAIBA_RIVERS,
     // Rios da região ficam em boa parte fora do contorno da bacia do lago
     labelHalo: '#EFF1F3',
