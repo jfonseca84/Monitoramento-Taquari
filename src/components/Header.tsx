@@ -34,9 +34,12 @@ const LOGO_TAGLINE = 'O VALE BEM INFORMADO';
 // Título exibido no cabeçalho (celular e desktop, quando não há logo em imagem cadastrada)
 const HEADER_TITLE = 'Nível Rio Taquari';
 
-// A frase de baixo (tagline) fica com EXATAMENTE a largura do título acima (o espaçamento entre
-// as letras é calculado a partir da medida das duas). Usado no título mobile e no logo desktop.
-function useFitTagline(tagline: string) {
+// A frase de baixo (tagline) fica com EXATAMENTE a largura do título acima. Em vez de calcular o
+// espaçamento entre letras "na mão" (o resultado pode variar entre navegadores/hinting de fonte —
+// o mesmo cálculo dava largura diferente em máquinas diferentes), fixamos a largura da tagline igual
+// à do título e deixamos o próprio navegador justificar letra a letra (text-justify: inter-character),
+// que sempre preenche exatamente a largura disponível na renderização real de cada máquina.
+function useFitTagline() {
   const titleRef = useRef<HTMLSpanElement>(null);
   const tagRef = useRef<HTMLSpanElement>(null);
 
@@ -45,15 +48,8 @@ function useFitTagline(tagline: string) {
       const t = titleRef.current;
       const g = tagRef.current;
       if (!t || !g) return;
-      g.style.letterSpacing = '0px';
-      g.style.marginRight = '0px';
-      const w0 = g.getBoundingClientRect().width;
-      const w1 = t.getBoundingClientRect().width;
-      const n = tagline.length;
-      if (w1 <= 0 || w0 <= 0 || n < 2) return;
-      const ls = (w1 - w0) / (n - 1);
-      g.style.letterSpacing = `${ls}px`;
-      g.style.marginRight = `${-ls}px`; // o espaço depois da última letra não conta na largura
+      const w = t.getBoundingClientRect().width;
+      if (w > 0) g.style.width = `${w}px`;
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -64,14 +60,22 @@ function useFitTagline(tagline: string) {
       ro.disconnect();
       window.removeEventListener('resize', fit);
     };
-  }, [tagline]);
+  }, []);
 
   return { titleRef, tagRef };
 }
 
+// Estilo da tagline: largura fixa (setada via ref acima) + justificação letra a letra até preenchê-la
+const TAGLINE_JUSTIFY_STYLE: React.CSSProperties = {
+  display: 'inline-block',
+  textAlign: 'justify',
+  textAlignLast: 'justify',
+  textJustify: 'inter-character' as any
+};
+
 // Título do cabeçalho no celular: a frase de baixo tem EXATAMENTE a largura do nome (o espaçamento entre as letras é calculado a partir da medida)
 const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
-  const { titleRef, tagRef } = useFitTagline(LOGO_TAGLINE);
+  const { titleRef, tagRef } = useFitTagline();
 
   return (
     <button
@@ -81,7 +85,7 @@ const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
       className="lg:hidden absolute left-1/2 -translate-x-1/2 max-[350px]:left-3 max-[350px]:translate-x-0 top-0 h-14 flex flex-col items-center max-[350px]:items-start justify-center leading-[1.05] cursor-pointer whitespace-nowrap"
     >
       <span ref={titleRef} className="text-[clamp(13px,4.6vw,20px)] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase">{HEADER_TITLE}</span>
-      <span ref={tagRef} className="text-[clamp(7.5px,2.2vw,10px)] font-extrabold text-[#1F8FB8] dark:text-[#7CC3E6] uppercase">{LOGO_TAGLINE}</span>
+      <span ref={tagRef} style={TAGLINE_JUSTIFY_STYLE} className="text-[clamp(7.5px,2.2vw,10px)] font-extrabold text-[#1F8FB8] dark:text-[#7CC3E6] uppercase">{LOGO_TAGLINE}</span>
     </button>
   );
 };
@@ -96,7 +100,7 @@ export const Header: React.FC<HeaderProps> = ({
   const { isAdmin, isEditMode, setEditMode } = useVisualEditor();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // Logo desktop sem imagem cadastrada: a tagline fica com a largura do nome do site, igual ao título mobile
-  const { titleRef: desktopTitleRef, tagRef: desktopTagRef } = useFitTagline(LOGO_TAGLINE);
+  const { titleRef: desktopTitleRef, tagRef: desktopTagRef } = useFitTagline();
   // Outro menu (estações ou inferior) foi usado: recolhe o menu superior
   useEffect(() => {
     const close = () => setMobileNavOpen(false);
@@ -121,7 +125,7 @@ export const Header: React.FC<HeaderProps> = ({
         <span ref={desktopTitleRef} className="text-[17px] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase whitespace-nowrap">
           {HEADER_TITLE}
         </span>
-        <span ref={desktopTagRef} className="text-[8px] font-extrabold text-[#1F8FB8] dark:text-[#7CC3E6] uppercase whitespace-nowrap">
+        <span ref={desktopTagRef} style={TAGLINE_JUSTIFY_STYLE} className="text-[8px] font-extrabold text-[#1F8FB8] dark:text-[#7CC3E6] uppercase">
           {LOGO_TAGLINE}
         </span>
       </button>
