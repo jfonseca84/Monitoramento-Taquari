@@ -5,6 +5,8 @@ import { LiveCameraHero } from './components/LiveCameraHero';
 import { LevelChart } from './components/LevelChart';
 import { BasinMap } from './components/BasinMap';
 import { StationInfoCard } from './components/StationInfoCard';
+import { DamHero } from './components/DamHero';
+import { DAM_LOCATIONS, DamFlow, fetchDamFlow } from './data/damsData';
 import { HOME_FONT, BASIN_DEFAULT_CITY, BASIN_STATIONS, BasinKey, basinOfCity } from './components/homeTheme';
 import { NewsSection } from './components/NewsSection';
 import { Footer } from './components/Footer';
@@ -98,9 +100,20 @@ export default function App() {
   }, [selectedCity?.slug, activeTab]);
   // Bacia exibida no mapa e no menu de estações da página Início
   const [basin, setBasin] = useState<BasinKey>('taquari');
+  // Barragem selecionada quando basin === 'barragens' (compartilhada pelo mapa e pelo menu lateral)
+  const [selectedDamName, setSelectedDamName] = useState<string>(DAM_LOCATIONS[0].name);
+  const [damFlows, setDamFlows] = useState<DamFlow[]>([]);
+  useEffect(() => {
+    if (basin !== 'barragens') return;
+    let alive = true;
+    fetchDamFlow().then((data) => alive && setDamFlows(data));
+    return () => {
+      alive = false;
+    };
+  }, [basin]);
   const handleBasinChange = (next: BasinKey) => {
     setBasin(next);
-    if (basinOfCity(selectedCity?.slug) !== next) {
+    if (next !== 'barragens' && basinOfCity(selectedCity?.slug) !== next) {
       const target = cities.find((c) => c.slug === BASIN_DEFAULT_CITY[next])
         || cities.find((c) => BASIN_STATIONS[next].includes(c.slug));
       if (target) setSelectedCity(target);
@@ -275,6 +288,7 @@ export default function App() {
   // Modo cotas: só na Início e só em cidades com mancha de inundação cadastrada
   const floodSlug = selectedCity?.slug ?? '';
   const cotasActive = cotasMode && activeTab === 'inicio' && hasFloodMaps(floodSlug);
+  const damsHomeActive = !cotasActive && activeTab === 'inicio' && basin === 'barragens';
   const floodCfg = FLOOD_MAPS[floodSlug];
   const floodCotas = floodCfg ? Array.from({ length: floodCfg.maxCota - floodCfg.minCota + 1 }, (_, i) => floodCfg.minCota + i) : [];
 
@@ -347,6 +361,9 @@ export default function App() {
                   onOpenInfoModal={() => setIsInfoModalOpen(true)}
                   basin={basin}
                   onChangeBasin={handleBasinChange}
+                  selectedDamName={selectedDamName}
+                  onSelectDam={setSelectedDamName}
+                  damFlows={damFlows}
                   cotasMenu={cotasActive ? {
                     cotas: floodCotas,
                     selected: selectedCota,
@@ -367,6 +384,12 @@ export default function App() {
                 <React.Suspense fallback={<div className="h-[72vh] lg:h-full flex items-center justify-center"><div role="status" aria-label="Carregando" className="w-10 h-10 border-[3px] border-[#7CC3E6] border-t-transparent rounded-full animate-spin" /></div>}>
                   <FloodMapView city={selectedCity} cota={selectedCota} source={manchaSource} onClose={() => setCotasMode(false)} />
                 </React.Suspense>
+              ) : damsHomeActive ? (
+                <LayoutBehaviorWrapper pageKey="inicio" componentKey="operational_panel">
+                  <EditableComponent id="inicio_dam_hero" name="Vazão da Barragem" type="card">
+                    <DamHero selectedDamName={selectedDamName} onSelectDam={setSelectedDamName} />
+                  </EditableComponent>
+                </LayoutBehaviorWrapper>
               ) : (
               <LayoutBehaviorWrapper pageKey="inicio" componentKey="operational_panel">
                 <LayoutBehaviorWrapper pageKey="inicio" componentKey="camera_hero">
@@ -436,6 +459,8 @@ export default function App() {
                   basin={basin}
                   onChangeBasin={handleBasinChange}
                   infoCard={<StationInfoCard city={selectedCity} />}
+                  selectedDamName={selectedDamName}
+                  onSelectDamName={setSelectedDamName}
                 />
               </EditableComponent>
             </LayoutBehaviorWrapper>

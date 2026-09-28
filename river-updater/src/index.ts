@@ -260,6 +260,44 @@ function startHttpServer() {
       return;
     }
 
+    if (pathname === '/api/dam-flow') {
+      CacheService.getDamFlow()
+        .then((data) => {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=600'
+          });
+          res.end(JSON.stringify(data));
+        })
+        .catch((err) => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
+    if (pathname === '/api/dam-history') {
+      const stationCode = parsedUrl.searchParams.get('stationCode') || '';
+      if (!stationCode) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'stationCode é obrigatório' }));
+        return;
+      }
+      CacheService.getDamHistory(stationCode)
+        .then((data) => {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=300'
+          });
+          res.end(JSON.stringify(data));
+        })
+        .catch((err) => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
     if (pathname === '/api/flood-events') {
       const cityId = parsedUrl.searchParams.get('cityId') || '';
       if (!cityId) {
@@ -418,11 +456,15 @@ async function bootstrapWorker() {
   // 4. Ativar Agendador Interno (node-cron)
   CronService.startScheduler();
   CronService.startWeatherScheduler();
+  CronService.startDamScheduler();
 
   // Coleta meteorológica inicial (não bloqueia o boot em caso de falha)
   if (connTest.ok) {
     CronService.runWeatherOnce().catch((err) => {
       LoggerService.warn('WORKER', `Falha na coleta meteorológica inicial: ${err?.message || err}`);
+    });
+    CronService.runDamOnce().catch((err) => {
+      LoggerService.warn('WORKER', `Falha na coleta inicial de barragens: ${err?.message || err}`);
     });
   }
 
@@ -436,6 +478,7 @@ async function bootstrapWorker() {
     LoggerService.info('WORKER', `Sinal ${signal} recebido. Encerrando river-monitor-worker graciosamente...`);
     CronService.stopScheduler();
     CronService.stopWeatherScheduler();
+    CronService.stopDamScheduler();
     httpServer.close(() => {
       LoggerService.info('HTTP', 'Servidor HTTP encerrado com sucesso.');
       process.exit(0);

@@ -1,7 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { City } from '../types';
-import { STATUS_COLORS, BASIN_LABELS, BASIN_STATIONS, BasinKey, formatLevel } from './homeTheme';
+import { STATUS_COLORS, BASIN_LABELS, BASIN_STATIONS, BasinKey, formatLevel, HOME_FONT } from './homeTheme';
 import { withGeoVersion } from '../data/geoVersion';
+import { Anchor, Activity, Database, Gauge, RefreshCw } from 'lucide-react';
+import { DAM_LOCATIONS, DamLocation, DamFlow, damFlowFmt, damFlowDate, DAM_STATUS_LABELS, fetchDamFlow } from '../data/damsData';
+
+// Cores do status de vazão (referência estatística, não limite oficial): mesma paleta do status do rio
+const DAM_STATUS_COLORS: Record<string, string> = {
+  normal: STATUS_COLORS.normal,
+  elevada: STATUS_COLORS.atencao,
+  muito_elevada: STATUS_COLORS.alerta,
+  indisponivel: '#8A9199'
+};
 
 interface BasinMapProps {
   cities: City[];
@@ -10,6 +20,9 @@ interface BasinMapProps {
   basin: BasinKey;
   onChangeBasin: (basin: BasinKey) => void;
   infoCard?: React.ReactNode;
+  // Modo "Barragens": barragem selecionada (compartilhada com o menu de cidades)
+  selectedDamName?: string;
+  onSelectDamName?: (name: string) => void;
 }
 
 type Ring = [number, number][];
@@ -30,6 +43,7 @@ const TAQUARI_RIVERS: River[] = [
   { nome: 'Rio Fão', lbl: [-52.52, -29.30], pts: [[-52.55, -29.20], [-52.35, -29.24], [-52.18, -29.30]] },
   { nome: 'Rio Tainhas', lbl: [-50.40, -29.00], pts: [[-50.30, -29.12], [-50.45, -28.95], [-50.58, -28.78]] }
 ];
+
 
 const GUAIBA_RIVERS: River[] = [
   { nome: 'Rio Jacuí', major: true, lbl: [-52.62, -29.94], pts: [[-53.36, -29.62], [-53.15, -29.80], [-52.89, -30.04], [-52.60, -30.02], [-52.37, -29.99], [-52.05, -29.93], [-51.76, -29.90], [-51.55, -29.96], [-51.30, -30.00]] },
@@ -53,6 +67,13 @@ const BASIN_CONFIG: Record<BasinKey, { url: string; rivers: River[]; aria: strin
     // Rios da região ficam em boa parte fora do contorno da bacia do lago
     labelHalo: '#EFF1F3',
     aria: 'Mapa da Bacia do Lago Guaíba com as estações de monitoramento'
+  },
+  barragens: {
+    // Mesmo contorno da bacia Taquari-Antas: as barragens ficam dentro dela, no rio das Antas
+    url: withGeoVersion('/geo/bacia-taquari-antas.json'),
+    rivers: TAQUARI_RIVERS,
+    labelHalo: '#EFF1F3',
+    aria: 'Mapa das barragens do rio das Antas com a vazão liberada'
   }
 };
 
@@ -139,7 +160,45 @@ const FLOW_EDGES: Record<BasinKey, [string, string][]> = {
     ['donafrancisca', 'cachoeiradosul'], ['cachoeiradosul', 'riopardo'], ['riopardo', 'portoalegre'],
     ['feliz', 'saosebastiaodocai'], ['saosebastiaodocai', 'montenegro'], ['montenegro', 'portoalegre'],
     ['taquara', 'saoleopoldo'], ['saoleopoldo', 'portoalegre'], ['gravatai', 'portoalegre']
-  ]
+  ],
+  barragens: []
+};
+
+// Card de dados da barragem selecionada, no mesmo estilo do StationInfoCard (cidades)
+const DamInfoCard: React.FC<{ dam: DamLocation; flow: DamFlow | null }> = ({ dam, flow }) => {
+  const status = flow?.status ?? 'indisponivel';
+  const statusColor = DAM_STATUS_COLORS[status];
+  const rows: { icon: React.ReactNode; label: string; value: React.ReactNode }[] = [
+    { icon: <Anchor className="w-[1.15em] h-[1.15em]" />, label: 'Barragem / Rio', value: <span className="notranslate" translate="no">{dam.name} ({dam.river})</span> },
+    { icon: <Gauge className="w-[1.15em] h-[1.15em]" />, label: 'Vazão', value: `${damFlowFmt(flow?.vazaoM3s ?? null)} m³/s` },
+    { icon: <Activity className="w-[1.15em] h-[1.15em]" />, label: 'Status', value: <span style={{ color: statusColor }}>{DAM_STATUS_LABELS[status]}</span> },
+    { icon: <RefreshCw className="w-[1.15em] h-[1.15em]" />, label: 'Dado de', value: damFlowDate(flow?.recordedAt ?? null) },
+    { icon: <Database className="w-[1.15em] h-[1.15em]" />, label: 'Fonte de Dados', value: 'CERAN' }
+  ];
+  return (
+    <div className={`${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
+      <div className="flex items-center justify-between gap-[0.6em] mb-[0.2em]">
+        <span className="text-[0.86em] font-extrabold uppercase tracking-[0.05em]">Dados da barragem</span>
+        <span className="text-[0.82em] font-mono px-[0.4em] rounded bg-[var(--map-card-tag-bg)] text-[var(--map-card-tag-text)] border border-[var(--map-card-tag-line)] lowercase">ceran</span>
+      </div>
+      <div className="flex flex-col">
+        {rows.map((r, i) => (
+          <div key={r.label} className={`flex items-center justify-between gap-[0.6em] py-[0.3em] ${i < rows.length - 1 ? 'border-b border-[var(--map-card-sep)]' : ''}`}>
+            <span className="flex items-center gap-[0.4em] text-[var(--map-muted)] shrink-0">
+              <span className="text-[var(--map-card-teal)]">{r.icon}</span>
+              {r.label}
+            </span>
+            <span className="font-bold text-right min-w-0">{r.value}</span>
+          </div>
+        ))}
+      </div>
+      {!flow?.vazaoM3s && (
+        <p className="mt-[0.5em] text-[0.78em] text-[var(--map-muted)] leading-snug">
+          A CERAN não publicou uma leitura de vazão recente para esta barragem. Sem dado real, não estimamos um valor.
+        </p>
+      )}
+    </div>
+  );
 };
 
 const TREND_UP = '#D9483B';
@@ -159,7 +218,7 @@ const cardFontFor = (mapW: number) => Math.min(11.3, Math.max(9.8, mapW / 30));
 const LEGEND_GAP = 24;
 const CARD_GAP = 34; // folga entre a legenda e o card de dados
 
-export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSelectCity, basin, onChangeBasin, infoCard }) => {
+export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSelectCity, basin, onChangeBasin, infoCard, selectedDamName: selectedDamNameProp, onSelectDamName }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const config = BASIN_CONFIG[basin];
@@ -167,6 +226,20 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
   const [loadError, setLoadError] = useState(false);
   const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null);
   const [cardH, setCardH] = useState(126); // altura real do card (medida), para reservar espaço no mapa
+  const [damFlow, setDamFlow] = useState<DamFlow[]>([]);
+  const [internalSelectedDamName, setInternalSelectedDamName] = useState<string>(DAM_LOCATIONS[0].name);
+  const selectedDamName = selectedDamNameProp ?? internalSelectedDamName;
+  const setSelectedDamName = onSelectDamName ?? setInternalSelectedDamName;
+
+  // Vazão das barragens: só busca quando o modo "Barragens" está ativo
+  useEffect(() => {
+    if (basin !== 'barragens') return;
+    let alive = true;
+    fetchDamFlow().then((data) => alive && setDamFlow(data));
+    return () => {
+      alive = false;
+    };
+  }, [basin]);
 
   useEffect(() => {
     let alive = true;
@@ -217,11 +290,21 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
     };
-    for (const f of shapes) for (const poly of f.geometry.coordinates) for (const [lon, lat] of poly[0]) add(lon, lat);
-    for (const c of basinCities) add(c.longitude, c.latitude);
-    // No computador o card de dados da estação ocupa a base do mapa: o desenho da bacia se ajusta acima dele
-    const cardReserve = infoCard && typeof window !== 'undefined' && window.innerWidth >= 1024 ? LEGEND_GAP + LEGEND_H + CARD_GAP + cardH - 58 : 0; // espaço para a legenda e o card sob o desenho
-    const pad = { l: 18, r: 18, t: 72, b: 60 + cardReserve };
+    if (basin === 'barragens') {
+      // Zoom só na área das barragens (senão elas ficam espremidas/sobrepostas na bacia inteira)
+      const pad = 0.045;
+      for (const d of DAM_LOCATIONS) {
+        add(d.lon - pad, d.lat - pad);
+        add(d.lon + pad, d.lat + pad);
+      }
+    } else {
+      for (const f of shapes) for (const poly of f.geometry.coordinates) for (const [lon, lat] of poly[0]) add(lon, lat);
+      for (const c of basinCities) add(c.longitude, c.latitude);
+    }
+    // No computador o card de dados da estação (ou da barragem selecionada) ocupa a base do mapa
+    const hasInfoCard = basin === 'barragens' || !!infoCard;
+    const cardReserve = hasInfoCard && typeof window !== 'undefined' && window.innerWidth >= 1024 ? LEGEND_GAP + LEGEND_H + CARD_GAP + cardH - 58 : 0; // espaço para a legenda e o card sob o desenho
+    const pad = { l: 18, r: 18, t: 104, b: 60 + cardReserve };
     const availW = size.w - pad.l - pad.r;
     const availH = size.h - pad.t - pad.b;
     const k = Math.min(availW / (maxX - minX), availH / (maxY - minY));
@@ -237,7 +320,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     // Base do desenho: o card de dados fica logo abaixo dele (com folga para os nomes das estações do sul)
     const drawingBottom = offY + (maxY - minY) * k;
     return { project, kmPerPx, drawingBottom };
-  }, [shapes, basinCities, size.w, size.h, cardH]);
+  }, [shapes, basinCities, basin, size.w, size.h, cardH]);
 
   const basinPaths = useMemo(() => {
     if (!shapes || !projection) return [];
@@ -263,6 +346,16 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     if (!projection) return [];
     return basinCities.map((c) => ({ city: c, p: projection.project(c.longitude, c.latitude) }));
   }, [basinCities, projection]);
+
+  // Marcadores das barragens (modo "Barragens"): posição fixa + vazão mais recente (CERAN)
+  const damMarkers = useMemo(() => {
+    if (!projection || basin !== 'barragens') return [];
+    return DAM_LOCATIONS.map((dam) => {
+      const flow = damFlow.find((f) => f.stationCode === dam.stationCode);
+      return { dam, p: projection.project(dam.lon, dam.lat), flow: flow || null, on: dam.name === selectedDamName };
+    });
+  }, [projection, basin, damFlow, selectedDamName]);
+  const selectedDam = damMarkers.find((d) => d.on) || null;
 
   // Município da estação selecionada (preenchido com a cor do status)
   const selectedMunKey = norm(selectedCity.municipality || selectedCity.name || '');
@@ -353,8 +446,10 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     { k: 'inundacao', label: 'Inundação' }
   ] as const;
 
+  const effectiveInfoCard = basin === 'barragens' ? (selectedDam ? <DamInfoCard dam={selectedDam.dam} flow={selectedDam.flow} /> : null) : infoCard;
+
   const legendTop =
-    infoCard && projection && typeof window !== 'undefined' && window.innerWidth >= 1024
+    effectiveInfoCard && projection && typeof window !== 'undefined' && window.innerWidth >= 1024
       ? Math.min(projection.drawingBottom + LEGEND_GAP, size.h - 36 - cardH - LEGEND_H - CARD_GAP)
       : undefined;
 
@@ -364,17 +459,24 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       id="mapa-estacoes"
       className="relative w-full h-full min-h-[420px] bg-[var(--map-bg)] text-[var(--map-text)] overflow-hidden font-[family-name:Figtree,system-ui,sans-serif]"
     >
-      {/* SELETOR DE BACIA */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-0.5 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm" role="tablist" aria-label="Bacia exibida">
-        {(Object.keys(BASIN_LABELS) as BasinKey[]).map((key) => (
-          <button key={key} type="button" role="tab" aria-selected={basin === key} onClick={() => onChangeBasin(key)} className={tabClass(basin === key)}>
-            {BASIN_LABELS[key]}
+      {/* SELETOR DE BACIA: bacias lado a lado; "Barragens" numa linha abaixo, à parte */}
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1" role="tablist" aria-label="Bacia exibida">
+        <div className="flex items-center gap-0.5 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm">
+          {(['taquari', 'guaiba'] as BasinKey[]).map((key) => (
+            <button key={key} type="button" role="tab" aria-selected={basin === key} onClick={() => onChangeBasin(key)} className={tabClass(basin === key)}>
+              {BASIN_LABELS[key]}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-0.5 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm">
+          <button type="button" role="tab" aria-selected={basin === 'barragens'} onClick={() => onChangeBasin('barragens')} className={tabClass(basin === 'barragens')}>
+            {BASIN_LABELS.barragens}
           </button>
-        ))}
+        </div>
       </div>
 
-      {infoCard && projection && (
-        <div ref={setCardEl} className="hidden lg:block absolute left-1/2 -translate-x-1/2 z-10" style={{ top: Math.min(projection.drawingBottom + LEGEND_GAP + LEGEND_H + CARD_GAP, size.h - 36 - cardH), width: cardWidthFor(size.w), fontSize: cardFontFor(size.w) }}>{infoCard}</div>
+      {effectiveInfoCard && projection && (
+        <div ref={setCardEl} className="hidden lg:block absolute left-1/2 -translate-x-1/2 z-10" style={{ top: Math.min(projection.drawingBottom + LEGEND_GAP + LEGEND_H + CARD_GAP, size.h - 36 - cardH), width: cardWidthFor(size.w), fontSize: cardFontFor(size.w) }}>{effectiveInfoCard}</div>
       )}
 
       {!projection && (
@@ -500,6 +602,37 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
               );
             })}
           </g>
+
+          {/* Barragens (modo "Barragens"): clicáveis, igual às estações — clique mostra o card à esquerda */}
+          {damMarkers.length > 0 && (
+            <g>
+              {damMarkers.map(({ dam, p, flow, on }) => (
+                <g
+                  key={dam.name}
+                  className="cursor-pointer select-none"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${dam.name}: vazão ${damFlowFmt(flow?.vazaoM3s ?? null)} m³/s`}
+                  onClick={() => setSelectedDamName(dam.name)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDamName(dam.name);
+                    }
+                  }}
+                >
+                  <circle cx={p[0]} cy={p[1]} r={on ? 10 : 7} fill={DAM_STATUS_COLORS[flow?.status ?? 'indisponivel']} fillOpacity={0.22} pointerEvents="none" />
+                  <rect x={p[0] - (on ? 7 : 5.5)} y={p[1] - (on ? 7 : 5.5)} width={on ? 14 : 11} height={on ? 14 : 11} rx={3} fill={DAM_STATUS_COLORS[flow?.status ?? 'indisponivel']} stroke={on ? 'var(--map-pin-on)' : 'var(--map-halo)'} strokeWidth={on ? 2.4 : 1.8} />
+                  <text x={p[0] + 13} y={p[1] - 2} fontSize={on ? 12 : 10.5} fontWeight={800} fill="var(--map-text)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+                    {dam.name}
+                  </text>
+                  <text x={p[0] + 13} y={p[1] + 12} fontSize={9.5} fontWeight={600} fill="var(--map-soft)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+                    {`${damFlowFmt(flow?.vazaoM3s ?? null)} m³/s`}
+                  </text>
+                </g>
+              ))}
+            </g>
+          )}
         </svg>
       )}
 
@@ -507,7 +640,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       <div className="absolute inset-x-0 bottom-2 text-center text-[10px] text-[var(--map-faint)] pointer-events-none">© {new Date().getFullYear()} Nível Taquari. Todos os direitos reservados.</div>
 
       {/* Legenda: itens lado a lado e centralizados; no computador fica entre o desenho da bacia e o card de dados */}
-      {projection && (
+      {projection && basin !== 'barragens' && (
         <div
           className={`absolute left-3 right-3 ${legendTop === undefined ? 'bottom-7' : ''} flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[10px] text-[var(--map-muted)] pointer-events-none`}
           style={legendTop === undefined ? undefined : { top: legendTop }}
@@ -518,6 +651,11 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
               {label}
             </span>
           ))}
+        </div>
+      )}
+      {projection && basin === 'barragens' && (
+        <div className="absolute left-3 right-3 bottom-7 text-center text-[10px] text-[var(--map-muted)] pointer-events-none">
+          Vazão liberada pelo Complexo CERAN, rio das Antas (fonte: ceran.com.br). Leitura horária publicada pela própria operadora das usinas.
         </div>
       )}
     </div>

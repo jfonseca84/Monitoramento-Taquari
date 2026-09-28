@@ -7,15 +7,19 @@ import { HealthService } from '../services/health.service.js';
 import { CacheService } from '../services/cache.service.js';
 import { NewsCollector } from '../collectors/news.collector.js';
 import { SupabaseService } from '../services/supabase.service.js';
+import { DamCollector } from '../collectors/dam.collector.js';
 
 const WEATHER_CRON_EXPRESSION = '*/15 * * * *';
+const DAM_CRON_EXPRESSION = '*/30 * * * *';
 
 export class CronService {
   private static PREFIX = 'CronService';
   private static cronTask: ScheduledTask | null = null;
   private static weatherCronTask: ScheduledTask | null = null;
+  private static damCronTask: ScheduledTask | null = null;
   private static isExecuting = false;
   private static isWeatherExecuting = false;
+  private static isDamExecuting = false;
 
   public static getCronExpression(): string {
     return process.env.CRON_INTERVAL || '*/5 * * * *';
@@ -148,6 +152,44 @@ export class CronService {
     this.weatherCronTask = cron.schedule(WEATHER_CRON_EXPRESSION, async () => {
       await this.runWeatherOnce();
     });
+  }
+
+  /**
+   * Coleta as leituras horárias das barragens do rio das Antas (site da CERAN) e grava em
+   * dam_levels, para o histórico "Vazão ao longo do dia" de cada barragem.
+   */
+  public static async runDamOnce(): Promise<void> {
+    if (this.isDamExecuting) {
+      LoggerService.warn(this.PREFIX, 'Coleta de barragens anterior ainda em andamento. Ciclo ignorado.');
+      return;
+    }
+    this.isDamExecuting = true;
+    LoggerService.info('DAM', 'Buscando dados hidrológicos das barragens (CERAN)');
+    try {
+      const result = await DamCollector.executeCollection();
+      if (result.errors.length > 0) {
+        LoggerService.warn('DAM', `Coleta concluída com avisos: ${result.errors.join('; ')}`);
+      }
+      LoggerService.info('DAM', `Barragens: ${result.rowsUpserted} leituras gravadas`);
+    } catch (err: any) {
+      LoggerService.error('DAM', `Falha na coleta de barragens: ${err?.message || err}`);
+    } finally {
+      this.isDamExecuting = false;
+    }
+  }
+
+  public static startDamScheduler(): void {
+    LoggerService.info('DAM', `Agendador de barragens iniciado com intervalo: ${DAM_CRON_EXPRESSION}`);
+    this.damCronTask = cron.schedule(DAM_CRON_EXPRESSION, async () => {
+      await this.runDamOnce();
+    });
+  }
+
+  public static stopDamScheduler(): void {
+    if (this.damCronTask) {
+      this.damCronTask.stop();
+      LoggerService.info('DAM', 'Agendador de barragens interrompido.');
+    }
   }
 
   public static stopWeatherScheduler(): void {

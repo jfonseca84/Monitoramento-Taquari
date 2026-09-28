@@ -47,8 +47,10 @@ export const LINE = 'border-[var(--hm-line)]';
 export const MUTED = 'text-[var(--hm-muted)]';
 export const SECTION_PAD = 'px-5 sm:pr-9 sm:pl-[clamp(24px,5vw,86px)] lg:pl-[86px]';
 
-// Bacias exibidas na página Início: estações (slugs) de montante para jusante
-export type BasinKey = 'taquari' | 'guaiba';
+// Bacias exibidas na página Início: estações (slugs) de montante para jusante.
+// "barragens" não é uma bacia com cidades próprias: é um modo do mapa que mostra as barragens
+// do rio das Antas (acima de Lajeado/Estrela) e a vazão liberada por elas.
+export type BasinKey = 'taquari' | 'guaiba' | 'barragens';
 export const BASIN_STATIONS: Record<BasinKey, string[]> = {
   taquari: [
     'santatereza', 'linhajosejulio', 'passocarreiro', 'linhacolombo', 'passotainhas',
@@ -58,16 +60,19 @@ export const BASIN_STATIONS: Record<BasinKey, string[]> = {
   guaiba: [
     'donafrancisca', 'cachoeiradosul', 'riopardo', 'feliz', 'saosebastiaodocai',
     'montenegro', 'taquara', 'saoleopoldo', 'gravatai', 'portoalegre'
-  ]
+  ],
+  barragens: []
 };
 export const BASIN_LABELS: Record<BasinKey, string> = {
   taquari: 'Bacia do Taquari',
-  guaiba: 'Bacia do Guaíba'
+  guaiba: 'Bacia do Guaíba',
+  barragens: 'Barragens'
 };
 // Cidade exibida ao trocar para a bacia, quando a selecionada é de outra bacia
 export const BASIN_DEFAULT_CITY: Record<BasinKey, string> = {
   taquari: 'lajeado',
-  guaiba: 'portoalegre'
+  guaiba: 'portoalegre',
+  barragens: 'lajeado'
 };
 export const basinOfCity = (slug?: string): BasinKey | null =>
   slug && BASIN_STATIONS.guaiba.includes(slug) ? 'guaiba' : slug && BASIN_STATIONS.taquari.includes(slug) ? 'taquari' : null;

@@ -243,6 +243,20 @@ export class SupabaseService {
     return true;
   }
 
+  public static async batchUpsertDamLevels(readings: any[]): Promise<boolean> {
+    if (readings.length === 0) return true;
+    const client = this.getClient();
+    const { error } = await client.from('dam_levels').upsert(readings, {
+      onConflict: 'station_code, recorded_at',
+      ignoreDuplicates: true
+    });
+    if (error) {
+      LoggerService.error(this.PREFIX, `Erro na inserção em lote de dam_levels: ${error.message}`);
+      return false;
+    }
+    return true;
+  }
+
   public static async batchUpsertWeatherReadings(readings: any[]): Promise<boolean> {
     if (readings.length === 0) return true;
     const client = this.getClient();

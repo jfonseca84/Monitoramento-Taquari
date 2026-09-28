@@ -1,5 +1,6 @@
 import { SupabaseService } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
+import { DAM_STATIONS, fetchCeranDamRows, parseCeranDate } from '../collectors/dam.collector.js';
 
 export interface TelemetryPayload {
   cities: any[];
@@ -283,6 +284,87 @@ export class CacheService {
     return events;
   }
 
+  private static damFlowCache: { data: any[]; cachedAt: number } | null = null;
+  private static DAM_FLOW_TTL_MS = 20 * 60 * 1000; // 20 minutos (a CERAN publica leituras novas a cada hora)
+  private static damHistoryCache = new Map<string, { data: any[]; cachedAt: number }>();
+  private static DAM_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
+
+  /**
+   * Vazão (Defluência, m³/s = turbinada + vertida + remanescente) de cada barragem do rio das Antas,
+   * direto da página pública de dados hidrológicos da própria CERAN (operadora das usinas) —
+   * leituras horárias, cobrindo as últimas ~48h. Sem leitura, o campo fica null (N/D) em vez de
+   * inventar um valor. O status (normal/elevada) usa 1.000 m³/s como referência — valor informado
+   * pelo usuário como o ponto em que a CERAN passa a emitir boletins públicos sobre a cheia; não é
+   * um limite de segurança oficial documentado publicamente pela CERAN.
+   */
+  public static async getDamFlow(): Promise<any[]> {
+    const now = Date.now();
+    if (this.damFlowCache && now - this.damFlowCache.cachedAt < this.DAM_FLOW_TTL_MS) {
+      return this.damFlowCache.data;
+    }
+
+    const BOLETIM_THRESHOLD_M3S = 1000;
+
+    const results = await Promise.all(
+      DAM_STATIONS.map(async (station) => {
+        try {
+          const rows = await fetchCeranDamRows(station.ceranCode);
+          const withValue = rows.filter((r): r is typeof r & { defluencia: number } => r.defluencia !== null);
+          const last = withValue[0] || null; // a CERAN já lista da leitura mais recente para a mais antiga
+          const avg = withValue.length > 0 ? withValue.reduce((sum, r) => sum + r.defluencia, 0) / withValue.length : null;
+          const status = !last ? 'indisponivel' : last.defluencia >= BOLETIM_THRESHOLD_M3S ? 'elevada' : 'normal';
+          const recordedAt = last ? parseCeranDate(last.dateStr) : null;
+          return {
+            name: station.name,
+            river: station.river,
+            stationCode: station.ceranCode,
+            vazaoM3s: last?.defluencia ?? null,
+            turbinadaM3s: last?.turbinada ?? null,
+            vertidaM3s: last?.vertida ?? null,
+            avgM3s: avg,
+            status,
+            recordedAt
+          };
+        } catch (err: any) {
+          LoggerService.warn(this.PREFIX, `Barragem ${station.name} (CERAN) | falha ao baixar/ler a página: ${err?.message || err}`);
+          return { name: station.name, river: station.river, stationCode: station.ceranCode, vazaoM3s: null, turbinadaM3s: null, vertidaM3s: null, avgM3s: null, status: 'indisponivel', recordedAt: null };
+        }
+      })
+    );
+
+    this.damFlowCache = { data: results, cachedAt: now };
+    return results;
+  }
+
+  /**
+   * Histórico de vazão de uma barragem ("Vazão ao longo do dia"), lido do dam_levels salvo pelo
+   * DamCollector — que grava a cada ciclo o que a CERAN publica, já que a página da CERAN só
+   * mantém ~48h no ar.
+   */
+  public static async getDamHistory(stationCode: string, hours = 30): Promise<any[]> {
+    const now = Date.now();
+    const cached = this.damHistoryCache.get(stationCode);
+    if (cached && now - cached.cachedAt < this.DAM_HISTORY_TTL_MS) return cached.data;
+
+    const client = SupabaseService.getClient();
+    const since = new Date(now - hours * 60 * 60 * 1000).toISOString();
+    const { data, error } = await client
+      .from('dam_levels')
+      .select('recorded_at, vazao_defluente, vazao_turbinada, vazao_vertida')
+      .eq('station_code', stationCode)
+      .gte('recorded_at', since)
+      .order('recorded_at', { ascending: false });
+
+    if (error) {
+      LoggerService.warn(this.PREFIX, `Histórico da barragem ${stationCode} | falha ao ler dam_levels: ${error.message}`);
+      return cached ? cached.data : [];
+    }
+
+    const rows = data || [];
+    this.damHistoryCache.set(stationCode, { data: rows, cachedAt: now });
+    return rows;
+  }
+
   /**
    * Invalida todo o cache em memória
    */
@@ -292,5 +374,7 @@ export class CacheService {
     this.historyCache.clear();
     this.readingsCache.clear();
     this.floodEventsCache.clear();
+    this.damFlowCache = null;
+    this.damHistoryCache.clear();
   }
 }
