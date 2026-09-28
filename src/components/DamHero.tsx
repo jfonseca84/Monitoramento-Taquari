@@ -5,6 +5,7 @@ import { STATUS_COLORS, STATUS_INK, SURFACE_A, SURFACE_B, SECTION_PAD, MUTED } f
 // Foto de fundo da barragem (por enquanto só a Castro Alves tem foto); mesmo efeito Ken Burns do hero de Lajeado
 const DAM_HERO_PHOTOS: Record<string, string> = {
   'Castro Alves': '/images/hero-castro-alves.webp',
+  'Monte Claro': '/images/hero-monte-claro.webp',
   '14 de Julho': '/images/hero-14-de-julho.jpg'
 };
 
