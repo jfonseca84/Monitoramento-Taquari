@@ -742,14 +742,19 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
             </g>
           )}
 
-          {/* Estações de chuva das cabeceiras (modo "Cabeceiras"): círculo com o valor em mm dentro,
-              igual ao padrão de referência (mapa de pluviômetros), em vez de um pontinho + rótulo */}
+          {/* Estações de chuva das cabeceiras (modo "Cabeceiras"): pino de mapa (cabeça + rabicho
+              apontando pro ponto exato), com o mm dentro da cabeça — formato próprio do site,
+              diferente do círculo simples de referências externas */}
           {headwaterMarkers.length > 0 && (
             <g>
               {headwaterMarkers.map(({ city, p, rain, on }) => {
                 const color = rainColor(rain?.rain24h ?? null);
                 const hasValue = typeof rain?.rain24h === 'number';
-                const r = on ? 29 : 24;
+                const R = on ? 21 : 17;
+                const cx = p[0];
+                const cy = p[1] - R - 6;
+                const tailHalf = R * 0.55;
+                const tailTopY = cy + R * 0.86;
                 return (
                   <g
                     key={city.id}
@@ -765,16 +770,17 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
                       }
                     }}
                   >
-                    <circle cx={p[0]} cy={p[1]} r={r} fill="var(--map-card-bg)" stroke={color} strokeWidth={on ? 4 : 3} />
-                    <text x={p[0]} y={p[1] - 1} textAnchor="middle" fontSize={on ? 15 : 13} fontWeight={800} fill={color}>
+                    <path d={`M ${cx - tailHalf},${tailTopY} L ${p[0]},${p[1]} L ${cx + tailHalf},${tailTopY} Z`} fill={color} />
+                    <circle cx={cx} cy={cy} r={R} fill={color} stroke="var(--map-halo)" strokeWidth={on ? 2.6 : 2} />
+                    <text x={cx} y={cy - 1} textAnchor="middle" fontSize={on ? 13 : 11} fontWeight={800} fill="#fff">
                       {hasValue ? rainFmt(rain!.rain24h) : 'N/D'}
                     </text>
-                    <text x={p[0]} y={p[1] + 13} textAnchor="middle" fontSize={9} fontWeight={700} fill={color} opacity={0.85}>
+                    <text x={cx} y={cy + 11} textAnchor="middle" fontSize={7.5} fontWeight={700} fill="#fff" opacity={0.9}>
                       mm
                     </text>
                     <text
                       x={p[0]}
-                      y={p[1] + r + 14}
+                      y={p[1] + 15}
                       textAnchor="middle"
                       fontSize={on ? 12 : 10.5}
                       fontWeight={800}
