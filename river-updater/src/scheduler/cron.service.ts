@@ -8,18 +8,22 @@ import { CacheService } from '../services/cache.service.js';
 import { NewsCollector } from '../collectors/news.collector.js';
 import { SupabaseService } from '../services/supabase.service.js';
 import { DamCollector } from '../collectors/dam.collector.js';
+import { FlowCollector } from '../collectors/flow.collector.js';
 
 const WEATHER_CRON_EXPRESSION = '*/15 * * * *';
 const DAM_CRON_EXPRESSION = '*/30 * * * *';
+const FLOW_CRON_EXPRESSION = '*/15 * * * *'; // a ANA publica leitura nova a cada 15 min
 
 export class CronService {
   private static PREFIX = 'CronService';
   private static cronTask: ScheduledTask | null = null;
   private static weatherCronTask: ScheduledTask | null = null;
   private static damCronTask: ScheduledTask | null = null;
+  private static flowCronTask: ScheduledTask | null = null;
   private static isExecuting = false;
   private static isWeatherExecuting = false;
   private static isDamExecuting = false;
+  private static isFlowExecuting = false;
 
   public static getCronExpression(): string {
     return process.env.CRON_INTERVAL || '*/5 * * * *';
@@ -189,6 +193,44 @@ export class CronService {
     if (this.damCronTask) {
       this.damCronTask.stop();
       LoggerService.info('DAM', 'Agendador de barragens interrompido.');
+    }
+  }
+
+  /**
+   * Coleta a vazão real do rio (ANA) pras cidades com estacao_ana cadastrada e grava em
+   * river_flow_readings — histórico permanente, independente do cache de exibição.
+   */
+  public static async runFlowOnce(): Promise<void> {
+    if (this.isFlowExecuting) {
+      LoggerService.warn(this.PREFIX, 'Coleta de vazão anterior ainda em andamento. Ciclo ignorado.');
+      return;
+    }
+    this.isFlowExecuting = true;
+    LoggerService.info('FLOW', 'Buscando vazão real dos rios (ANA)');
+    try {
+      const result = await FlowCollector.executeCollection();
+      if (result.errors.length > 0) {
+        LoggerService.warn('FLOW', `Coleta concluída com avisos: ${result.errors.join('; ')}`);
+      }
+      LoggerService.info('FLOW', `Vazão: ${result.rowsUpserted} leituras gravadas`);
+    } catch (err: any) {
+      LoggerService.error('FLOW', `Falha na coleta de vazão: ${err?.message || err}`);
+    } finally {
+      this.isFlowExecuting = false;
+    }
+  }
+
+  public static startFlowScheduler(): void {
+    LoggerService.info('FLOW', `Agendador de vazão iniciado com intervalo: ${FLOW_CRON_EXPRESSION}`);
+    this.flowCronTask = cron.schedule(FLOW_CRON_EXPRESSION, async () => {
+      await this.runFlowOnce();
+    });
+  }
+
+  public static stopFlowScheduler(): void {
+    if (this.flowCronTask) {
+      this.flowCronTask.stop();
+      LoggerService.info('FLOW', 'Agendador de vazão interrompido.');
     }
   }
 

@@ -397,6 +397,36 @@ export class CacheService {
 
   private static riverFlowCache: { data: any[]; cachedAt: number } | null = null;
   private static RIVER_FLOW_TTL_MS = 15 * 60 * 1000; // 15 minutos (a ANA publica leitura nova a cada 15 min)
+  private static riverFlowHistoryCache = new Map<string, { data: any[]; cachedAt: number }>();
+  private static RIVER_FLOW_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
+
+  /**
+   * Histórico de vazão real do rio (ANA), lido de river_flow_readings — salvo pelo FlowCollector
+   * a cada ciclo pra virar histórico permanente (não só cache de exibição).
+   */
+  public static async getRiverFlowHistory(cityId: string, hours = 48): Promise<any[]> {
+    const now = Date.now();
+    const cached = this.riverFlowHistoryCache.get(cityId);
+    if (cached && now - cached.cachedAt < this.RIVER_FLOW_HISTORY_TTL_MS) return cached.data;
+
+    const client = SupabaseService.getClient();
+    const since = new Date(now - hours * 60 * 60 * 1000).toISOString();
+    const { data, error } = await client
+      .from('river_flow_readings')
+      .select('recorded_at, vazao_m3s, nivel_m, chuva_mm')
+      .eq('city_id', cityId)
+      .gte('recorded_at', since)
+      .order('recorded_at', { ascending: false });
+
+    if (error) {
+      LoggerService.warn(this.PREFIX, `Histórico de vazão ${cityId} | falha ao ler river_flow_readings: ${error.message}`);
+      return cached ? cached.data : [];
+    }
+
+    const rows = data || [];
+    this.riverFlowHistoryCache.set(cityId, { data: rows, cachedAt: now });
+    return rows;
+  }
 
   /**
    * Vazão real do rio (m³/s) direto da telemetria da ANA, pra toda cidade com estacao_ana
@@ -432,5 +462,6 @@ export class CacheService {
     this.damHistoryCache.clear();
     this.weatherHistoryCache.clear();
     this.riverFlowCache = null;
+    this.riverFlowHistoryCache.clear();
   }
 }

@@ -96,4 +96,32 @@ export class FlowCollector {
     );
     return results;
   }
+
+  // Grava o histórico em river_flow_readings — pra ter o dado salvo pra sempre (análise futura de
+  // cheias), não só em cache de memória. Roda de forma independente do pipeline de nível.
+  public static async executeCollection(): Promise<{ success: boolean; rowsUpserted: number; errors: string[] }> {
+    const errors: string[] = [];
+    const readings = await this.collectAll();
+
+    const rows = readings
+      .filter((r) => r.vazaoM3s !== null && r.recordedAt !== null)
+      .map((r) => ({
+        city_id: r.cityId,
+        recorded_at: r.recordedAt as string,
+        vazao_m3s: r.vazaoM3s,
+        nivel_m: r.nivelM,
+        chuva_mm: r.chuvaMm,
+        source_origin: 'telemetria.ana.gov.br'
+      }));
+
+    if (rows.length === 0) {
+      if (readings.length > 0) errors.push('Nenhuma leitura de vazão válida pra gravar neste ciclo.');
+      return { success: errors.length === 0, rowsUpserted: 0, errors };
+    }
+
+    const ok = await SupabaseService.batchUpsertRiverFlow(rows);
+    if (!ok) errors.push('Erro na inserção em lote de river_flow_readings.');
+
+    return { success: ok, rowsUpserted: ok ? rows.length : 0, errors };
+  }
 }

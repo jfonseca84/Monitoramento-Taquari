@@ -293,6 +293,28 @@ function startHttpServer() {
       return;
     }
 
+    if (pathname === '/api/river-flow-history') {
+      const cityId = parsedUrl.searchParams.get('cityId') || '';
+      if (!cityId) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'cityId é obrigatório' }));
+        return;
+      }
+      CacheService.getRiverFlowHistory(cityId)
+        .then((data) => {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=300'
+          });
+          res.end(JSON.stringify(data));
+        })
+        .catch((err) => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
     if (pathname === '/api/headwater-rain') {
       CacheService.getTelemetryData()
         .then((telemetry) => {
@@ -572,6 +594,7 @@ async function bootstrapWorker() {
   CronService.startScheduler();
   CronService.startWeatherScheduler();
   CronService.startDamScheduler();
+  CronService.startFlowScheduler();
 
   // Coleta meteorológica inicial (não bloqueia o boot em caso de falha)
   if (connTest.ok) {
@@ -580,6 +603,9 @@ async function bootstrapWorker() {
     });
     CronService.runDamOnce().catch((err) => {
       LoggerService.warn('WORKER', `Falha na coleta inicial de barragens: ${err?.message || err}`);
+    });
+    CronService.runFlowOnce().catch((err) => {
+      LoggerService.warn('WORKER', `Falha na coleta inicial de vazão: ${err?.message || err}`);
     });
   }
 
@@ -594,6 +620,7 @@ async function bootstrapWorker() {
     CronService.stopScheduler();
     CronService.stopWeatherScheduler();
     CronService.stopDamScheduler();
+    CronService.stopFlowScheduler();
     httpServer.close(() => {
       LoggerService.info('HTTP', 'Servidor HTTP encerrado com sucesso.');
       process.exit(0);

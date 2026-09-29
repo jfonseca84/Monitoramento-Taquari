@@ -257,6 +257,20 @@ export class SupabaseService {
     return true;
   }
 
+  public static async batchUpsertRiverFlow(readings: any[]): Promise<boolean> {
+    if (readings.length === 0) return true;
+    const client = this.getClient();
+    const { error } = await client.from('river_flow_readings').upsert(readings, {
+      onConflict: 'city_id, recorded_at',
+      ignoreDuplicates: true
+    });
+    if (error) {
+      LoggerService.error(this.PREFIX, `Erro na inserção em lote de river_flow_readings: ${error.message}`);
+      return false;
+    }
+    return true;
+  }
+
   public static async batchUpsertWeatherReadings(readings: any[]): Promise<boolean> {
     if (readings.length === 0) return true;
     const client = this.getClient();

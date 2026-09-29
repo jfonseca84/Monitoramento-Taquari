@@ -237,7 +237,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           if (!flow) return null;
           return (
             <div className={`text-[15px] ${MUTED}`}>
-              Vazão do rio (ANA): <strong className="font-extrabold text-[var(--hm-text)]">{riverFlowFmt(flow.vazaoM3s)} m³/s</strong>
+              Vazão do rio: <strong className="font-extrabold text-[var(--hm-text)]">{riverFlowFmt(flow.vazaoM3s)} m³/s</strong>
             </div>
           );
         })()}
