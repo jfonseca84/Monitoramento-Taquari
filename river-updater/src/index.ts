@@ -425,80 +425,12 @@ function startHttpServer() {
   return server;
 }
 
-// Descoberta temporária: a API da Rede Hidrometeorológica da Defesa Civil RS
-// (redehidrometeorologica.defesacivil.rs.gov.br/graphql) não tem endpoint de listagem de
-// estações, só consulta por código já conhecido (DCRS-NNNNN). Esta função varre uma faixa de
-// códigos numa única requisição e registra nos logs as que caem na região das cabeceiras do
-// Taquari-Antas (Campos de Cima da Serra / Serra Gaúcha), para decidir a integração definitiva.
-// Só roda se RUN_STATION_DISCOVERY estiver definida. Remover depois de usar.
-async function runStationDiscovery(): Promise<void> {
-  const range = process.env.RUN_STATION_DISCOVERY;
-  if (!range) return;
-  const [fromStr, toStr] = range.split('-');
-  const from = Math.max(1, Number(fromStr) || 1);
-  const to = Math.min(from + 499, Number(toStr) || from + 399);
-  const codes: string[] = [];
-  for (let i = from; i <= to; i++) codes.push(`DCRS-${String(i).padStart(5, '0')}`);
-
-  LoggerService.info('DISCOVERY', `Consultando ${codes.length} códigos (${codes[0]}..${codes[codes.length - 1]}) na Defesa Civil RS...`);
-
-  const query = `query Discover($codes: [String!]!) {
-    tags_data(station: $codes, clients: ["casa-militar-defesa-civil-rs"]) {
-      qualle_meteorologia {
-        codigo
-        name { general }
-        position { bacia regiao latitude longitude altitude }
-        data { chuva { acumulado { h024 { value } } } }
-      }
-    }
-  }`;
-
-  try {
-    const r = await fetch('https://redehidrometeorologica.defesacivil.rs.gov.br/graphql', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, variables: { codes } }),
-    });
-    const text = await r.text();
-    if (!r.ok) throw new Error(`HTTP ${r.status} - ${text.slice(0, 300)}`);
-    const json = JSON.parse(text);
-    if (json.errors) throw new Error(`GraphQL: ${JSON.stringify(json.errors).slice(0, 300)}`);
-    const stations = json?.data?.tags_data?.qualle_meteorologia || [];
-
-    // Caixa aproximada cobrindo Campos de Cima da Serra e Serra Gaúcha (cabeceiras do Taquari-Antas)
-    const inHeadwaterBox = (lat: number, lon: number) => lat <= -27.3 && lat >= -29.6 && lon <= -49.7 && lon >= -51.8;
-    const keywordMatch = (s: string) => /taquari|antas|guapor|serra|planalto/i.test(s || '');
-    const matched = stations.filter((s: any) => {
-      const lat = s?.position?.latitude;
-      const lon = s?.position?.longitude;
-      return (
-        (typeof lat === 'number' && typeof lon === 'number' && inHeadwaterBox(lat, lon)) ||
-        keywordMatch(s?.position?.bacia) ||
-        keywordMatch(s?.position?.regiao)
-      );
-    });
-
-    LoggerService.info('DISCOVERY', `${stations.length} estação(ões) encontrada(s) na faixa | ${matched.length} na região das cabeceiras`);
-    for (const s of matched) {
-      LoggerService.info(
-        'DISCOVERY',
-        `${s.codigo} | ${s?.name?.general} | bacia=${s?.position?.bacia} | regiao=${s?.position?.regiao} | lat=${s?.position?.latitude} lon=${s?.position?.longitude} alt=${s?.position?.altitude} | chuva24h=${s?.data?.chuva?.acumulado?.h024?.value ?? 'N/D'}mm`
-      );
-    }
-  } catch (err: any) {
-    LoggerService.error('DISCOVERY', `Falha na descoberta: ${err?.message || err}`);
-  }
-}
-
 async function bootstrapWorker() {
   LoggerService.info('WORKER', 'Iniciando processo river-monitor-worker');
   LoggerService.info('WORKER', `Sistema de Monitoramento Hidrológico - Rio Taquari (v${process.env.WORKER_VERSION || '1.0.0'})`);
 
   // 1. Iniciar o servidor HTTP imediatamente para garantir Port Binding e Healthcheck no Railway
   const httpServer = startHttpServer();
-
-  // Descoberta temporária de estações (não bloqueia o boot; ver runStationDiscovery)
-  runStationDiscovery();
 
   // 2. Validar conexão com Supabase
   LoggerService.info('WORKER', 'Validando credenciais e conexão com o Supabase...');
