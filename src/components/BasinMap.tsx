@@ -292,7 +292,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ startX: number; startY: number; panX: number; panY: number; moved: boolean } | null>(null);
-  const ZOOM_MIN = 1;
+  const ZOOM_MIN = 0.5;
   const ZOOM_MAX = 6;
 
   // Trocar de bacia/modo (ou de estação, no mobile) volta ao enquadramento original
@@ -323,7 +323,8 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
   }, []);
 
   const handleMapPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (zoom <= ZOOM_MIN) return; // sem zoom, não tem o que arrastar
+    // Arrastar sempre disponível (não só depois de aplicar zoom), pra dar pra centralizar
+    // uma estação sem precisar aproximar primeiro
     (e.target as Element).setPointerCapture?.(e.pointerId);
     dragRef.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y, moved: false };
   };
@@ -614,7 +615,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       ref={containerRef}
       id="mapa-estacoes"
       className={`relative w-full h-full min-h-[420px] bg-[var(--map-bg)] text-[var(--map-text)] overflow-hidden font-[family-name:Figtree,system-ui,sans-serif] ${
-        zoom > ZOOM_MIN ? (dragRef.current ? 'cursor-grabbing' : 'cursor-grab') : ''
+        dragRef.current ? 'cursor-grabbing' : 'cursor-grab'
       }`}
       onPointerDown={handleMapPointerDown}
       onPointerMove={handleMapPointerMove}
@@ -814,18 +815,15 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
                 const color = rainColor(rain?.rain24h ?? null);
                 const hasValue = typeof rain?.rain24h === 'number';
                 const text = hasValue ? `${rainFmt(rain!.rain24h)} mm` : 'N/D';
-                const badgeR = on ? 8 : 6.5;
                 const fontSize = on ? 12 : 10.5;
                 const pillH = on ? 24 : 20;
                 const textW = text.length * (on ? 7.3 : 6.4);
-                const pillW = badgeR * 2 + 10 + textW + 10;
+                const pillW = textW + 24;
                 const poleH = on ? 24 : 20;
                 const pillCX = p[0];
                 const pillCY = p[1] - poleH - pillH / 2;
                 const pillX = pillCX - pillW / 2;
                 const pillY = pillCY - pillH / 2;
-                const badgeCX = pillX + badgeR + 4;
-                const textCX = badgeCX + badgeR + 4 + textW / 2;
                 return (
                   <g
                     key={city.id}
@@ -844,7 +842,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
                     {/* Haste + seta até o ponto exato no mapa */}
                     <line x1={pillCX} y1={pillCY + pillH / 2} x2={p[0]} y2={p[1] - 7} stroke="var(--map-text)" strokeWidth={1.6} />
                     <path d={`M ${p[0] - 4},${p[1] - 8} L ${p[0]},${p[1]} L ${p[0] + 4},${p[1] - 8} Z`} fill="var(--map-text)" />
-                    {/* Pastilha */}
+                    {/* Pastilha: a borda colorida já indica a faixa de chuva (sem selo/bolinha à parte) */}
                     <rect
                       x={pillX}
                       y={pillY}
@@ -852,11 +850,10 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
                       height={pillH}
                       rx={pillH / 2}
                       fill="var(--map-card-bg)"
-                      stroke={on ? color : 'var(--map-card-line)'}
-                      strokeWidth={on ? 2.4 : 1.6}
+                      stroke={color}
+                      strokeWidth={on ? 3 : 2}
                     />
-                    <circle cx={badgeCX} cy={pillCY} r={badgeR} fill={color} />
-                    <text x={textCX} y={pillCY + fontSize * 0.36} textAnchor="middle" fontSize={fontSize} fontWeight={800} fill="var(--map-text)">
+                    <text x={pillCX} y={pillCY + fontSize * 0.36} textAnchor="middle" fontSize={fontSize} fontWeight={800} fill="var(--map-text)">
                       {text}
                     </text>
                     {/* Sem o nome da estação aqui: já aparece na lista lateral; no mapa cheio de
