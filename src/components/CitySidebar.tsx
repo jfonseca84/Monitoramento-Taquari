@@ -4,6 +4,7 @@ import { ChevronDown, ArrowLeft } from 'lucide-react';
 import { BASIN_LABELS, BASIN_SECTION_TAGS, BASIN_STATIONS, BasinKey, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel, shortRiverName } from './homeTheme';
 import { ConnectionStatusType } from '../lib/supabase';
 import { DAM_LOCATIONS, DamFlow, damFlowFmt } from '../data/damsData';
+import { HeadwaterRainSummary, rainFmt } from '../data/headwaterRainData';
 
 interface CitySidebarProps {
   cities: City[];
@@ -27,6 +28,8 @@ interface CitySidebarProps {
   damFlows?: DamFlow[];
   selectedDamName?: string;
   onSelectDam?: (name: string) => void;
+  // Modo "Cabeceiras" (basin === 'cabeceiras'): a lista mostra as estações de chuva em vez das cidades
+  headwaterRain?: HeadwaterRainSummary[];
 }
 
 const SELECTED_CLIP = 'polygon(14px 0,100% 0,100% 100%,14px 100%,0 50%)';
@@ -39,6 +42,15 @@ const DAM_STATUS_DOT: Record<string, string> = {
   indisponivel: '#8A9199'
 };
 
+// Cor do indicador de chuva por faixa de mm em 24h, mesma referência do mapa (BasinMap.tsx)
+const rainDot = (mm: number | null): string => {
+  if (mm === null) return '#8A9199';
+  if (mm >= 80) return STATUS_COLORS.alerta;
+  if (mm >= 50) return STATUS_COLORS.atencao;
+  if (mm >= 20) return '#4F9BD0';
+  return STATUS_COLORS.normal;
+};
+
 export const CitySidebar: React.FC<CitySidebarProps> = ({
   cities,
   selectedCity,
@@ -48,7 +60,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   cotasMenu,
   damFlows = [],
   selectedDamName,
-  onSelectDam
+  onSelectDam,
+  headwaterRain = []
 }) => {
   // Somente celular/tablet: a lista de estações fica recolhida dentro de um menu
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -83,6 +96,10 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   const currentDam = damsActive ? DAM_LOCATIONS.find((d) => d.name === selectedDamName) || DAM_LOCATIONS[0] : null;
   const currentDamFlow = currentDam ? damFlows.find((f) => f.stationCode === currentDam.stationCode) || null : null;
 
+  const cabeceirasActive = !cotasMenu && basin === 'cabeceiras';
+  const cabeceiraCities = cabeceirasActive ? cities.filter((c) => c.active !== false && c.basin_section === 'cabeceira') : [];
+  const currentHeadwaterRain = cabeceirasActive ? headwaterRain.find((h) => h.cityId === currentCity.id) || null : null;
+
   return (
     <aside className={`w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
 
@@ -99,14 +116,29 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         className="lg:hidden w-full flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--hm-line-soft)] cursor-pointer"
       >
         <span className="flex items-center gap-2 min-w-0">
-          <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: damsActive ? DAM_STATUS_DOT[currentDamFlow?.status ?? 'indisponivel'] : dotColor(currentCity) }} />
+          <span
+            className="w-[7px] h-[7px] rounded-full shrink-0"
+            style={{ backgroundColor: damsActive ? DAM_STATUS_DOT[currentDamFlow?.status ?? 'indisponivel'] : cabeceirasActive ? '#4F9BD0' : dotColor(currentCity) }}
+          />
           <span className="flex flex-col items-start min-w-0">
-            <span className="text-[10px] uppercase tracking-wider font-bold text-[var(--hm-muted)]">{cotasMenu ? 'Cotas de inundação' : damsActive ? 'Barragens' : 'Estações da Bacia'}</span>
-            <span className="text-sm font-extrabold truncate notranslate" translate="no">{cotasMenu ? `${cotasMenu.selected} m na régua` : damsActive ? currentDam!.name : currentCity.name}</span>
+            <span className="text-[10px] uppercase tracking-wider font-bold text-[var(--hm-muted)]">
+              {cotasMenu ? 'Cotas de inundação' : damsActive ? 'Barragens' : cabeceirasActive ? 'Cabeceiras' : 'Estações da Bacia'}
+            </span>
+            <span className="text-sm font-extrabold truncate notranslate" translate="no">
+              {cotasMenu ? `${cotasMenu.selected} m na régua` : damsActive ? currentDam!.name : currentCity.name}
+            </span>
           </span>
         </span>
         <span className="flex items-center gap-2 shrink-0">
-          <span className="text-[15px] font-light">{cotasMenu ? '' : damsActive ? `${damFlowFmt(currentDamFlow?.vazaoM3s ?? null)} m³/s` : `${formatLevel(currentCity.current_level)} m`}</span>
+          <span className="text-[15px] font-light">
+            {cotasMenu
+              ? ''
+              : damsActive
+              ? `${damFlowFmt(currentDamFlow?.vazaoM3s ?? null)} m³/s`
+              : cabeceirasActive
+              ? `${rainFmt(currentHeadwaterRain?.rain24h ?? null)} mm`
+              : `${formatLevel(currentCity.current_level)} m`}
+          </span>
           <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform ${mobileMenuOpen ? 'rotate-180' : ''}`} />
         </span>
       </button>
@@ -195,6 +227,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         <div className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} sticky top-0 z-10 shrink-0 pt-3.5 pb-0 px-2 text-center leading-[1.1] bg-[var(--hm-side)] shadow-[0_1px_0_rgba(255,255,255,0.03)]`}>
           {damsActive ? (
             <div className="text-xl font-extrabold whitespace-nowrap">Barragens</div>
+          ) : cabeceirasActive ? (
+            <div className="text-xl font-extrabold whitespace-nowrap">Cabeceiras</div>
           ) : (
             <>
               <div className="text-[11px] font-light whitespace-nowrap">Estações da</div>
@@ -242,7 +276,38 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           );
         })}
 
-        {!cotasMenu && !damsActive && stations.map((city) => {
+        {!cotasMenu && cabeceirasActive && cabeceiraCities.map((city) => {
+          const on = isSelected(city);
+          const rain = headwaterRain.find((h) => h.cityId === city.id) || null;
+          const dot = rainDot(rain?.rain24h ?? null);
+          return (
+            <button
+              key={city.id}
+              type="button"
+              onClick={() => {
+                onSelectCity(city);
+                setMobileMenuOpen(false);
+              }}
+              aria-current={on ? 'true' : undefined}
+              style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
+              className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+                on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
+              }`}
+            >
+              <span className="flex items-center gap-[5px] max-w-full min-w-0">
+                <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{city.name}</span>
+              </span>
+              <span className="flex items-center gap-1.5 max-w-full min-w-0">
+                <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: dot }} />
+                <span className="text-[10px] opacity-65 whitespace-nowrap overflow-hidden text-ellipsis min-w-0">
+                  {rainFmt(rain?.rain24h ?? null)} mm (24h)
+                </span>
+              </span>
+            </button>
+          );
+        })}
+
+        {!cotasMenu && !damsActive && !cabeceirasActive && stations.map((city) => {
           const on = isSelected(city);
           const tag = city.basin_section ? BASIN_SECTION_TAGS[city.basin_section] : '';
           const riverShort = shortRiverName(city.river);

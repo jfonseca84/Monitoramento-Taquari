@@ -342,6 +342,105 @@ export async function fetchAnaRain(catalogCities: DBCity[] = [], failures?: Map<
   return out;
 }
 
+// Estações da Rede Hidrometeorológica da Defesa Civil RS usadas para CHUVA medida nas cabeceiras
+// do Taquari-Antas que a ANA não cobre (sem estação de nível ali, só pluviômetro da Defesa Civil).
+// Códigos descobertos manualmente varrendo a API pública (ver sessão de pesquisa); a API não tem
+// endpoint de listagem, só consulta por código já conhecido.
+const DEFESA_CIVIL_STATION_CODES: Record<string, string> = {
+  bomjesus: 'DCRS-00086',
+  saofranciscopaula: 'DCRS-00084',
+  muitoscapoes: 'DCRS-00110',
+  protasioalves: 'DCRS-00007',
+  antonioprado: 'DCRS-00087',
+  guapore: 'DCRS-00121',
+  cotipora: 'DCRS-00057'
+};
+
+const DEFESA_CIVIL_CLIENT = 'casa-militar-defesa-civil-rs';
+const DEFESA_CIVIL_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+
+export interface DefesaCivilRain {
+  rain1h: number;
+  rain6h: number;
+  rain24h: number;
+  rain72h: number;
+  lastMs: number;
+}
+
+/**
+ * Chuva MEDIDA pela Rede Hidrometeorológica da Defesa Civil RS, por slug de cidade. Ao contrário da
+ * ANA (que devolve incrementos de 15 min e exige somar), essa API já devolve os acumulados prontos
+ * (h001, h006, h024, h072) por estação, numa única requisição para todos os códigos de uma vez.
+ */
+export async function fetchDefesaCivilRain(catalogCities: DBCity[] = [], failures?: Map<string, string>): Promise<Map<string, DefesaCivilRain>> {
+  const out = new Map<string, DefesaCivilRain>();
+  const bySlug = new Map(catalogCities.map((c) => [c.slug, c] as const));
+  const wanted = Object.entries(DEFESA_CIVIL_STATION_CODES).filter(([slug]) => bySlug.has(slug));
+  if (wanted.length === 0) return out;
+
+  const codes = wanted.map(([, code]) => code);
+  const query = `query Discover($codes: [String!]!, $clients: [String!]!) {
+    tags_data(station: $codes, clients: $clients) {
+      qualle_meteorologia {
+        codigo
+        timestamp
+        data { chuva { acumulado { h001 { value } h006 { value } h024 { value } h072 { value } } } }
+      }
+    }
+  }`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let response: Response;
+    try {
+      response = await fetch('https://redehidrometeorologica.defesacivil.rs.gov.br/graphql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables: { codes, clients: [DEFESA_CIVIL_CLIENT] } }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    const text = await response.text();
+    if (!response.ok) throw new Error(`HTTP ${response.status} - ${text.slice(0, 200)}`);
+    const json = JSON.parse(text);
+    if (json.errors) throw new Error(`GraphQL: ${JSON.stringify(json.errors).slice(0, 200)}`);
+
+    const stations: any[] = json?.data?.tags_data?.qualle_meteorologia || [];
+    const byCode = new Map(stations.map((s) => [s.codigo, s] as const));
+    const nowMs = Date.now();
+
+    for (const [slug, code] of wanted) {
+      const station = byCode.get(code);
+      if (!station) {
+        failures?.set(slug, `Defesa Civil RS sem estação para ${code}`);
+        continue;
+      }
+      const lastMs = new Date(station.timestamp).getTime();
+      if (isNaN(lastMs) || nowMs - lastMs > DEFESA_CIVIL_MAX_AGE_MS) {
+        failures?.set(slug, `última leitura da Defesa Civil RS com mais de ${DEFESA_CIVIL_MAX_AGE_MS / 3600000}h`);
+        continue;
+      }
+      const acumulado = station.data?.chuva?.acumulado || {};
+      const num = (v: any) => (typeof v?.value === 'number' && !isNaN(v.value) ? v.value : null);
+      const rain1h = num(acumulado.h001);
+      const rain6h = num(acumulado.h006);
+      const rain24h = num(acumulado.h024);
+      const rain72h = num(acumulado.h072);
+      if (rain24h === null) {
+        failures?.set(slug, 'Defesa Civil RS sem chuva acumulada de 24h');
+        continue;
+      }
+      out.set(slug, { rain1h: rain1h ?? 0, rain6h: rain6h ?? 0, rain24h, rain72h: rain72h ?? rain24h, lastMs });
+    }
+  } catch (err: any) {
+    for (const [slug] of wanted) failures?.set(slug, err?.message || String(err));
+  }
+  return out;
+}
+
 export async function fetchFromANA(catalogCities: DBCity[] = []): Promise<RawStationPayload[]> {
   const brDate = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const dataFim = brDate(new Date());

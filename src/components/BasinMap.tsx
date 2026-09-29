@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { City } from '../types';
-import { STATUS_COLORS, BASIN_LABELS, BASIN_STATIONS, BasinKey, formatLevel, HOME_FONT } from './homeTheme';
+import { STATUS_COLORS, BASIN_LABELS, BASIN_STATIONS, BasinKey, formatLevel, HOME_FONT, CABECEIRAS_ENABLED } from './homeTheme';
 import { withGeoVersion } from '../data/geoVersion';
 import { Anchor, Activity, Database, Gauge, RefreshCw } from 'lucide-react';
 import { DAM_LOCATIONS, DamLocation, DamFlow, damFlowFmt, damFlowDate, DAM_STATUS_LABELS, fetchDamFlow } from '../data/damsData';
+import { HeadwaterRainSummary, fetchHeadwaterRain, rainFmt, rainDate } from '../data/headwaterRainData';
 
 // Cores do status de vazão (referência estatística, não limite oficial): mesma paleta do status do rio
 const DAM_STATUS_COLORS: Record<string, string> = {
@@ -11,6 +12,15 @@ const DAM_STATUS_COLORS: Record<string, string> = {
   elevada: STATUS_COLORS.atencao,
   muito_elevada: STATUS_COLORS.alerta,
   indisponivel: '#8A9199'
+};
+
+// Cor do marcador de chuva por faixa de mm em 24h (referência visual, não limite oficial)
+const rainColor = (mm: number | null): string => {
+  if (mm === null) return '#8A9199';
+  if (mm >= 80) return STATUS_COLORS.alerta;
+  if (mm >= 50) return STATUS_COLORS.atencao;
+  if (mm >= 20) return '#4F9BD0';
+  return STATUS_COLORS.normal;
 };
 
 interface BasinMapProps {
@@ -74,6 +84,13 @@ const BASIN_CONFIG: Record<BasinKey, { url: string; rivers: River[]; aria: strin
     rivers: TAQUARI_RIVERS,
     labelHalo: '#EFF1F3',
     aria: 'Mapa das barragens do rio das Antas com a vazão liberada'
+  },
+  cabeceiras: {
+    // Mesmo contorno da bacia Taquari-Antas: as cabeceiras ficam na borda nordeste dela
+    url: withGeoVersion('/geo/bacia-taquari-antas.json'),
+    rivers: TAQUARI_RIVERS,
+    labelHalo: '#EFF1F3',
+    aria: 'Mapa das estações de chuva nas cabeceiras do Taquari-Antas'
   }
 };
 
@@ -161,7 +178,8 @@ const FLOW_EDGES: Record<BasinKey, [string, string][]> = {
     ['feliz', 'saosebastiaodocai'], ['saosebastiaodocai', 'montenegro'], ['montenegro', 'portoalegre'],
     ['taquara', 'saoleopoldo'], ['saoleopoldo', 'portoalegre'], ['gravatai', 'portoalegre']
   ],
-  barragens: []
+  barragens: [],
+  cabeceiras: []
 };
 
 // Card de dados da barragem selecionada, no mesmo estilo do StationInfoCard (cidades)
@@ -201,6 +219,42 @@ const DamInfoCard: React.FC<{ dam: DamLocation; flow: DamFlow | null }> = ({ dam
   );
 };
 
+const HeadwaterInfoCard: React.FC<{ city: City; rain: HeadwaterRainSummary | null }> = ({ city, rain }) => {
+  const rows: { icon: React.ReactNode; label: string; value: React.ReactNode }[] = [
+    { icon: <Anchor className="w-[1.15em] h-[1.15em]" />, label: 'Estação / Rio', value: <span className="notranslate" translate="no">{city.name}{city.river ? ` (${city.river})` : ''}</span> },
+    { icon: <Gauge className="w-[1.15em] h-[1.15em]" />, label: 'Chuva 24h', value: `${rainFmt(rain?.rain24h ?? null)} mm` },
+    { icon: <Gauge className="w-[1.15em] h-[1.15em]" />, label: 'Chuva 72h', value: `${rainFmt(rain?.rain72h ?? null)} mm` },
+    { icon: <Activity className="w-[1.15em] h-[1.15em]" />, label: 'Origem', value: rain?.measured ? 'Pluviômetro medido' : 'Estimativa do modelo' },
+    { icon: <RefreshCw className="w-[1.15em] h-[1.15em]" />, label: 'Dado de', value: rainDate(rain?.recordedAt ?? null) }
+  ];
+  return (
+    <div className={`${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
+      <div className="flex items-center justify-between gap-[0.6em] mb-[0.2em]">
+        <span className="text-[0.86em] font-extrabold uppercase tracking-[0.05em]">Dados da cabeceira</span>
+        <span className="text-[0.82em] font-mono px-[0.4em] rounded bg-[var(--map-card-tag-bg)] text-[var(--map-card-tag-text)] border border-[var(--map-card-tag-line)] lowercase">
+          {rain?.measured ? 'medido' : 'estimado'}
+        </span>
+      </div>
+      <div className="flex flex-col">
+        {rows.map((r, i) => (
+          <div key={r.label} className={`flex items-center justify-between gap-[0.6em] py-[0.3em] ${i < rows.length - 1 ? 'border-b border-[var(--map-card-sep)]' : ''}`}>
+            <span className="flex items-center gap-[0.4em] text-[var(--map-muted)] shrink-0">
+              <span className="text-[var(--map-card-teal)]">{r.icon}</span>
+              {r.label}
+            </span>
+            <span className="font-bold text-right min-w-0">{r.value}</span>
+          </div>
+        ))}
+      </div>
+      {rain?.rain24h === null && (
+        <p className="mt-[0.5em] text-[0.78em] text-[var(--map-muted)] leading-snug">
+          Sem chuva medida recente para esta estação neste ciclo — o valor exibido é a estimativa do modelo.
+        </p>
+      )}
+    </div>
+  );
+};
+
 const TREND_UP = '#D9483B';
 const TREND_DOWN = '#2F6FA3';
 const fmtCota = (v: unknown) => (typeof v === 'number' && isFinite(v) && v > 0 ? v.toFixed(2).replace('.', ',') : null);
@@ -230,12 +284,23 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
   const [internalSelectedDamName, setInternalSelectedDamName] = useState<string>(DAM_LOCATIONS[0].name);
   const selectedDamName = selectedDamNameProp ?? internalSelectedDamName;
   const setSelectedDamName = onSelectDamName ?? setInternalSelectedDamName;
+  const [headwaterRain, setHeadwaterRain] = useState<HeadwaterRainSummary[]>([]);
 
   // Vazão das barragens: só busca quando o modo "Barragens" está ativo
   useEffect(() => {
     if (basin !== 'barragens') return;
     let alive = true;
     fetchDamFlow().then((data) => alive && setDamFlow(data));
+    return () => {
+      alive = false;
+    };
+  }, [basin]);
+
+  // Chuva nas cabeceiras: só busca quando o modo "Cabeceiras" está ativo
+  useEffect(() => {
+    if (basin !== 'cabeceiras') return;
+    let alive = true;
+    fetchHeadwaterRain().then((data) => alive && setHeadwaterRain(data));
     return () => {
       alive = false;
     };
@@ -279,6 +344,14 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     [cities, basin]
   );
 
+  // Estações de chuva das cabeceiras (modo "Cabeceiras"): não é uma lista fixa de slugs como as
+  // outras bacias, é qualquer cidade marcada como cabeceira no banco (inclui as 7 novas da Defesa
+  // Civil RS somadas às 5 já existentes do SGB/SACE).
+  const cabeceiraCities = useMemo(
+    () => cities.filter((c) => c.active !== false && c.basin_section === 'cabeceira' && hasCoords(c)),
+    [cities]
+  );
+
   // Projeção ajustada ao contorno da bacia e às estações dentro da área disponível
   const projection = useMemo(() => {
     if (!shapes || shapes.length === 0 || size.w < 50 || size.h < 50) return null;
@@ -299,12 +372,20 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
         add(d.lon - pad, d.lat - pad);
         add(d.lon + pad, d.lat + pad);
       }
+    } else if (basin === 'cabeceiras') {
+      // As 12 estações de chuva ficam espalhadas por uma área bem maior que as barragens (da
+      // Serra Gaúcha aos Campos de Cima da Serra), então usa uma folga menor por ponto.
+      const pad = 0.04;
+      for (const c of cabeceiraCities) {
+        add(c.longitude - pad, c.latitude - pad);
+        add(c.longitude + pad, c.latitude + pad);
+      }
     } else {
       for (const f of shapes) for (const poly of f.geometry.coordinates) for (const [lon, lat] of poly[0]) add(lon, lat);
       for (const c of basinCities) add(c.longitude, c.latitude);
     }
-    // No computador o card de dados da estação (ou da barragem selecionada) ocupa a base do mapa
-    const hasInfoCard = basin === 'barragens' || !!infoCard;
+    // No computador o card de dados da estação (ou da barragem/cabeceira selecionada) ocupa a base do mapa
+    const hasInfoCard = basin === 'barragens' || basin === 'cabeceiras' || !!infoCard;
     const cardReserve = hasInfoCard && typeof window !== 'undefined' && window.innerWidth >= 1024 ? LEGEND_GAP + LEGEND_H + CARD_GAP + cardH - 58 : 0; // espaço para a legenda e o card sob o desenho
     const pad = { l: 18, r: 18, t: 104, b: 60 + cardReserve };
     const availW = size.w - pad.l - pad.r;
@@ -322,7 +403,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     // Base do desenho: o card de dados fica logo abaixo dele (com folga para os nomes das estações do sul)
     const drawingBottom = offY + (maxY - minY) * k;
     return { project, kmPerPx, drawingBottom };
-  }, [shapes, basinCities, basin, size.w, size.h, cardH]);
+  }, [shapes, basinCities, cabeceiraCities, basin, size.w, size.h, cardH]);
 
   const basinPaths = useMemo(() => {
     if (!shapes || !projection) return [];
@@ -358,6 +439,16 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     });
   }, [projection, basin, damFlow, selectedDamName]);
   const selectedDam = damMarkers.find((d) => d.on) || null;
+
+  // Marcadores das estações de chuva das cabeceiras (modo "Cabeceiras")
+  const headwaterMarkers = useMemo(() => {
+    if (!projection || basin !== 'cabeceiras') return [];
+    return cabeceiraCities.map((city) => {
+      const rain = headwaterRain.find((h) => h.cityId === city.id) || null;
+      return { city, p: projection.project(city.longitude, city.latitude), rain, on: isSelected(city) };
+    });
+  }, [projection, basin, cabeceiraCities, headwaterRain, selectedCity]);
+  const selectedHeadwater = headwaterMarkers.find((h) => h.on) || null;
 
   // Município da estação selecionada (preenchido com a cor do status)
   const selectedMunKey = norm(selectedCity.municipality || selectedCity.name || '');
@@ -448,7 +539,16 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     { k: 'inundacao', label: 'Inundação' }
   ] as const;
 
-  const effectiveInfoCard = basin === 'barragens' ? (selectedDam ? <DamInfoCard dam={selectedDam.dam} flow={selectedDam.flow} /> : null) : infoCard;
+  const effectiveInfoCard =
+    basin === 'barragens'
+      ? selectedDam
+        ? <DamInfoCard dam={selectedDam.dam} flow={selectedDam.flow} />
+        : null
+      : basin === 'cabeceiras'
+      ? selectedHeadwater
+        ? <HeadwaterInfoCard city={selectedHeadwater.city} rain={selectedHeadwater.rain} />
+        : null
+      : infoCard;
 
   const legendTop =
     effectiveInfoCard && projection && typeof window !== 'undefined' && window.innerWidth >= 1024
@@ -474,6 +574,11 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
           <button type="button" role="tab" aria-selected={basin === 'barragens'} onClick={() => onChangeBasin('barragens')} className={tabClass(basin === 'barragens')}>
             {BASIN_LABELS.barragens}
           </button>
+          {CABECEIRAS_ENABLED && (
+            <button type="button" role="tab" aria-selected={basin === 'cabeceiras'} onClick={() => onChangeBasin('cabeceiras')} className={tabClass(basin === 'cabeceiras')}>
+              {BASIN_LABELS.cabeceiras}
+            </button>
+          )}
         </div>
       </div>
 
@@ -635,6 +740,37 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
               ))}
             </g>
           )}
+
+          {/* Estações de chuva das cabeceiras (modo "Cabeceiras"): clicáveis, selecionam a cidade */}
+          {headwaterMarkers.length > 0 && (
+            <g>
+              {headwaterMarkers.map(({ city, p, rain, on }) => (
+                <g
+                  key={city.id}
+                  className="cursor-pointer select-none"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${city.name}: chuva 24h ${rainFmt(rain?.rain24h ?? null)} mm`}
+                  onClick={() => onSelectCity(city)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectCity(city);
+                    }
+                  }}
+                >
+                  <circle cx={p[0]} cy={p[1]} r={on ? 11 : 8} fill={rainColor(rain?.rain24h ?? null)} fillOpacity={0.22} pointerEvents="none" />
+                  <circle cx={p[0]} cy={p[1]} r={on ? 7 : 5.5} fill={rainColor(rain?.rain24h ?? null)} stroke={on ? 'var(--map-pin-on)' : 'var(--map-halo)'} strokeWidth={on ? 2.4 : 1.8} />
+                  <text x={p[0] + 13} y={p[1] - 2} fontSize={on ? 12 : 10.5} fontWeight={800} fill="var(--map-text)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+                    {city.name}
+                  </text>
+                  <text x={p[0] + 13} y={p[1] + 12} fontSize={9.5} fontWeight={600} fill="var(--map-soft)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+                    {`${rainFmt(rain?.rain24h ?? null)} mm`}
+                  </text>
+                </g>
+              ))}
+            </g>
+          )}
         </svg>
       )}
 
@@ -642,7 +778,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       <div className="absolute inset-x-0 bottom-2 text-center text-[10px] text-[var(--map-faint)] pointer-events-none">© {new Date().getFullYear()} Nível Taquari. Todos os direitos reservados.</div>
 
       {/* Legenda: itens lado a lado e centralizados; no computador fica entre o desenho da bacia e o card de dados */}
-      {projection && basin !== 'barragens' && (
+      {projection && basin !== 'barragens' && basin !== 'cabeceiras' && (
         <div
           className={`absolute left-3 right-3 ${legendTop === undefined ? 'bottom-7' : ''} flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[10px] text-[var(--map-muted)] pointer-events-none`}
           style={legendTop === undefined ? undefined : { top: legendTop }}
@@ -658,6 +794,11 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       {projection && basin === 'barragens' && (
         <div className="absolute left-3 right-3 bottom-7 text-center text-[10px] text-[var(--map-muted)] pointer-events-none">
           Vazão liberada pelo Complexo CERAN, rio das Antas (fonte: ceran.com.br). Leitura horária publicada pela própria operadora das usinas.
+        </div>
+      )}
+      {projection && basin === 'cabeceiras' && (
+        <div className="absolute left-3 right-3 bottom-7 text-center text-[10px] text-[var(--map-muted)] pointer-events-none">
+          Chuva acumulada em 24h nas cabeceiras do Taquari-Antas. Pluviômetro medido (ANA/Defesa Civil RS) quando disponível; estimativa do modelo Open-Meteo nas demais.
         </div>
       )}
     </div>

@@ -147,4 +147,40 @@ export class WeatherCacheService {
       body: { cityId, cachedAt: new Date(this.cachedAt).toISOString(), reading: entry.reading, forecast: entry.forecast, headwaters },
     };
   }
+
+  /**
+   * Resumo de chuva de todas as estações de cabeceira de uma vez (para o mapa e a lista da aba
+   * "Cabeceiras"), a partir do mesmo cache já mantido para /api/weather. Sem custo extra de Supabase.
+   */
+  public static async getHeadwaterSummaries(headwaterCities: DBCity[]): Promise<any[]> {
+    if (this.entries.size === 0) {
+      try {
+        await this.refresh();
+      } catch {
+        // segue com o cache vazio; cada estação sai como indisponível abaixo
+      }
+    } else if (Date.now() - this.cachedAt > STALE_AFTER_MS) {
+      this.refresh().catch(() => undefined);
+    }
+
+    return headwaterCities.map((city) => {
+      const entry = this.entries.get(city.id);
+      const reading = entry?.reading ?? null;
+      const measured = /ana|dcrs/.test(reading?.source ?? '');
+      const f72 = entry ? sumWindow(entry.forecast, 72) : null;
+      return {
+        cityId: city.id,
+        slug: city.slug,
+        name: city.name,
+        latitude: city.latitude,
+        longitude: city.longitude,
+        rain1h: reading?.rain_1h_mm ?? null,
+        rain24h: reading?.rain_24h_mm ?? null,
+        rain72h: reading?.rain_72h_mm ?? null,
+        forecast72h: f72,
+        measured,
+        recordedAt: reading?.recorded_at ?? null,
+      };
+    });
+  }
 }

@@ -288,6 +288,8 @@ export class CacheService {
   private static DAM_FLOW_TTL_MS = 20 * 60 * 1000; // 20 minutos (a CERAN publica leituras novas a cada hora)
   private static damHistoryCache = new Map<string, { data: any[]; cachedAt: number }>();
   private static DAM_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
+  private static weatherHistoryCache = new Map<string, { data: any[]; cachedAt: number }>();
+  private static WEATHER_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
 
   /**
    * Vazão (Defluência, m³/s = turbinada + vertida + remanescente) de cada barragem do rio das Antas,
@@ -366,6 +368,34 @@ export class CacheService {
   }
 
   /**
+   * Histórico horário de chuva de uma cidade (weather_readings), no mesmo padrão de getDamHistory:
+   * usado pela lista "Chuva ao longo do dia" da aba Cabeceiras.
+   */
+  public static async getWeatherHistory(cityId: string, hours = 30): Promise<any[]> {
+    const now = Date.now();
+    const cached = this.weatherHistoryCache.get(cityId);
+    if (cached && now - cached.cachedAt < this.WEATHER_HISTORY_TTL_MS) return cached.data;
+
+    const client = SupabaseService.getClient();
+    const since = new Date(now - hours * 60 * 60 * 1000).toISOString();
+    const { data, error } = await client
+      .from('weather_readings')
+      .select('recorded_at, precipitation_mm, rain_24h_mm, source')
+      .eq('city_id', cityId)
+      .gte('recorded_at', since)
+      .order('recorded_at', { ascending: false });
+
+    if (error) {
+      LoggerService.warn(this.PREFIX, `Histórico de chuva ${cityId} | falha ao ler weather_readings: ${error.message}`);
+      return cached ? cached.data : [];
+    }
+
+    const rows = data || [];
+    this.weatherHistoryCache.set(cityId, { data: rows, cachedAt: now });
+    return rows;
+  }
+
+  /**
    * Invalida todo o cache em memória
    */
   public static invalidate(): void {
@@ -376,5 +406,6 @@ export class CacheService {
     this.floodEventsCache.clear();
     this.damFlowCache = null;
     this.damHistoryCache.clear();
+    this.weatherHistoryCache.clear();
   }
 }

@@ -1,6 +1,6 @@
 import { LoggerService } from '../logs/logger.service.js';
 import { SupabaseService, DBCity } from '../services/supabase.service.js';
-import { fetchAnaRain, AnaRain } from './river.collector.js';
+import { fetchAnaRain, AnaRain, fetchDefesaCivilRain, DefesaCivilRain } from './river.collector.js';
 
 // Com chave (conta gratuita em open-meteo.com), a cota de 10.000/dia fica isolada por conta em vez
 // de compartilhada com outros clientes que usam o mesmo IP de saída do Railway.
@@ -259,7 +259,11 @@ export class WeatherCollector {
    * A chuva medida pela ANA é independente do Open-Meteo e continua sendo gravada.
    * Retorna a data da última leitura válida existente, ou null se a cidade nunca teve leitura.
    */
-  private static async handleOpenMeteoFailure(city: DBCity, ana: AnaRain | undefined): Promise<{ hasReading: boolean; lastSuccessAt: string | null; anaStored: boolean }> {
+  private static async handleOpenMeteoFailure(
+    city: DBCity,
+    ana: AnaRain | undefined,
+    dcrs?: DefesaCivilRain
+  ): Promise<{ hasReading: boolean; lastSuccessAt: string | null; anaStored: boolean }> {
     const client = SupabaseService.getClient();
     let lastSuccessAt: string | null = null;
     let lastId: string | null = null;
@@ -293,29 +297,28 @@ export class WeatherCollector {
     }
 
     let anaStored = false;
-    if (ana) {
-      const rain = {
-        rain_1h_mm: ana.rain1h,
-        rain_6h_mm: ana.rain6h,
-        rain_24h_mm: ana.rain24h,
-        rain_72h_mm: ana.rain72h,
-        ...(ana.rain7d !== null ? { rain_7d_mm: ana.rain7d } : {}),
-      };
+    const source = ana ? 'ana' : dcrs ? 'dcrs' : null;
+    const rain = ana
+      ? { rain_1h_mm: ana.rain1h, rain_6h_mm: ana.rain6h, rain_24h_mm: ana.rain24h, rain_72h_mm: ana.rain72h, ...(ana.rain7d !== null ? { rain_7d_mm: ana.rain7d } : {}) }
+      : dcrs
+      ? { rain_1h_mm: dcrs.rain1h, rain_6h_mm: dcrs.rain6h, rain_24h_mm: dcrs.rain24h, rain_72h_mm: dcrs.rain72h }
+      : null;
+    if (rain) {
       try {
         if (lastId) {
           // Atualiza só os campos de chuva da última leitura; temperatura, solo etc. seguem como estavam
-          const { error } = await client.from('weather_readings').update({ ...rain, source: 'open-meteo+ana' }).eq('id', lastId);
+          const { error } = await client.from('weather_readings').update({ ...rain, source: `open-meteo+${source}` }).eq('id', lastId);
           anaStored = !error;
-          if (error) LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva da ANA: ${error.message}`);
+          if (error) LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva medida (${source}): ${error.message}`);
         } else {
           // Cidade sem nenhuma leitura: grava só a chuva medida, sem inventar os demais campos
           const hour = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-          const { error } = await client.from('weather_readings').insert({ city_id: city.id, recorded_at: hour, ...rain, source: 'ana' });
+          const { error } = await client.from('weather_readings').insert({ city_id: city.id, recorded_at: hour, ...rain, source });
           anaStored = !error;
-          if (error) LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva da ANA: ${error.message}`);
+          if (error) LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva medida (${source}): ${error.message}`);
         }
       } catch (err: any) {
-        LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva da ANA: ${err?.message || err}`);
+        LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva medida (${source}): ${err?.message || err}`);
       }
     }
 
@@ -351,6 +354,25 @@ export class WeatherCollector {
       LoggerService.warn(LOG, `ANA | ${name} | sem chuva medida neste ciclo | ${reason}`);
     }
     LoggerService.info(LOG, `ANA | chuva medida obtida em ${anaRain.size} estação(ões)${anaFailures.size ? `, ${anaFailures.size} sem dado` : ''}`);
+
+    // 1b) Chuva medida pela Defesa Civil RS: cabeceiras sem estação de nível da ANA por perto
+    let defesaCivilRain = new Map<string, DefesaCivilRain>();
+    const defesaCivilFailures = new Map<string, string>();
+    try {
+      defesaCivilRain = await fetchDefesaCivilRain(cities, defesaCivilFailures);
+    } catch (err: any) {
+      LoggerService.warn(LOG, `Defesa Civil RS | falha ao buscar chuva medida: ${err?.message || err}`);
+    }
+    for (const [slug, reason] of defesaCivilFailures) {
+      const name = cities.find((c) => c.slug === slug)?.name ?? slug;
+      LoggerService.warn(LOG, `Defesa Civil RS | ${name} | sem chuva medida neste ciclo | ${reason}`);
+    }
+    if (defesaCivilRain.size > 0 || defesaCivilFailures.size > 0) {
+      LoggerService.info(
+        LOG,
+        `Defesa Civil RS | chuva medida obtida em ${defesaCivilRain.size} estação(ões)${defesaCivilFailures.size ? `, ${defesaCivilFailures.size} sem dado` : ''}`
+      );
+    }
 
     // 2) Open-Meteo, com concorrência controlada
     const counters = { requests: 0 };
@@ -394,14 +416,15 @@ export class WeatherCollector {
         const rain7d = sumPrecipitation(hourly, nowIndex - 167, nowIndex);
 
         const ana = anaRain.get(city.slug);
+        const dcrs = !ana ? defesaCivilRain.get(city.slug) : undefined;
         readingsToUpsert.push({
           city_id: city.id,
           recorded_at: recordedAt,
           precipitation_mm: hourly.precipitation?.[nowIndex] ?? null,
-          rain_1h_mm: ana ? ana.rain1h : rain1h,
-          rain_6h_mm: ana ? ana.rain6h : rain6h,
-          rain_24h_mm: ana ? ana.rain24h : rain24h,
-          rain_72h_mm: ana ? ana.rain72h : rain72h,
+          rain_1h_mm: ana ? ana.rain1h : dcrs ? dcrs.rain1h : rain1h,
+          rain_6h_mm: ana ? ana.rain6h : dcrs ? dcrs.rain6h : rain6h,
+          rain_24h_mm: ana ? ana.rain24h : dcrs ? dcrs.rain24h : rain24h,
+          rain_72h_mm: ana ? ana.rain72h : dcrs ? dcrs.rain72h : rain72h,
           rain_7d_mm: ana?.rain7d ?? rain7d,
           soil_moisture_0_1cm: hourly.soil_moisture_0_to_1cm?.[nowIndex] ?? null,
           soil_moisture_1_3cm: hourly.soil_moisture_1_to_3cm?.[nowIndex] ?? null,
@@ -418,7 +441,7 @@ export class WeatherCollector {
           uv_index: hourly.uv_index?.[nowIndex] ?? null,
           solar_radiation: hourly.shortwave_radiation?.[nowIndex] ?? null,
           visibility_m: hourly.visibility?.[nowIndex] ?? null,
-          source: ana ? 'open-meteo+ana' : 'open-meteo',
+          source: ana ? 'open-meteo+ana' : dcrs ? 'open-meteo+dcrs' : 'open-meteo',
         });
 
         // Próximas horas de previsão de chuva
@@ -467,7 +490,11 @@ export class WeatherCollector {
     let anaOnly = 0;
     await runWithConcurrency(failed, 5, async ({ city, message }) => {
       try {
-        const { hasReading, lastSuccessAt, anaStored } = await WeatherCollector.handleOpenMeteoFailure(city, anaRain.get(city.slug));
+        const { hasReading, lastSuccessAt, anaStored } = await WeatherCollector.handleOpenMeteoFailure(
+          city,
+          anaRain.get(city.slug),
+          defesaCivilRain.get(city.slug)
+        );
         if (anaStored) anaOnly++;
         if (hasReading && lastSuccessAt) {
           keptLast++;

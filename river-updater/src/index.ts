@@ -276,6 +276,48 @@ function startHttpServer() {
       return;
     }
 
+    if (pathname === '/api/headwater-rain') {
+      CacheService.getTelemetryData()
+        .then((telemetry) => {
+          const headwaterCities = (telemetry.cities || []).filter((c: any) => c.basin_section === 'cabeceira');
+          return WeatherCacheService.getHeadwaterSummaries(headwaterCities);
+        })
+        .then((data) => {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=300'
+          });
+          res.end(JSON.stringify(data));
+        })
+        .catch((err) => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
+    if (pathname === '/api/weather-history') {
+      const cityId = parsedUrl.searchParams.get('cityId') || '';
+      if (!cityId) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'cityId é obrigatório' }));
+        return;
+      }
+      CacheService.getWeatherHistory(cityId)
+        .then((data) => {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=300'
+          });
+          res.end(JSON.stringify(data));
+        })
+        .catch((err) => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
     if (pathname === '/api/dam-history') {
       const stationCode = parsedUrl.searchParams.get('stationCode') || '';
       if (!stationCode) {
@@ -425,6 +467,61 @@ function startHttpServer() {
   return server;
 }
 
+// Cadastro único das 7 novas estações de chuva das cabeceiras (Defesa Civil RS), como cidades
+// "só chuva" (sem nível de rio). Roda uma vez quando SEED_HEADWATER_CITIES=1 estiver definida;
+// upsert por slug é seguro para rodar mais de uma vez. Remover depois de usar.
+const HEADWATER_SEED_CITIES = [
+  {
+    name: 'Bom Jesus / Jaquirana', slug: 'bomjesus', river: 'Cabeceiras do Taquari-Antas', municipality: 'Bom Jesus',
+    latitude: -28.7988, longitude: -50.4298
+  },
+  {
+    name: 'São Francisco de Paula / Cambará do Sul', slug: 'saofranciscopaula', river: 'Cabeceiras do Taquari-Antas', municipality: 'São Francisco de Paula',
+    latitude: -29.2649, longitude: -50.3149
+  },
+  {
+    name: 'Muitos Capões / Lagoa Vermelha', slug: 'muitoscapoes', river: 'Cabeceiras do Taquari-Antas', municipality: 'Muitos Capões',
+    latitude: -28.3233, longitude: -51.3368
+  },
+  {
+    name: 'Protásio Alves / Ipê', slug: 'protasioalves', river: 'Rio das Antas', municipality: 'Protásio Alves',
+    latitude: -28.7385, longitude: -51.4259
+  },
+  {
+    name: 'Antônio Prado / Flores da Cunha', slug: 'antonioprado', river: 'Rio das Antas', municipality: 'Antônio Prado',
+    latitude: -28.9399, longitude: -51.1885
+  },
+  {
+    name: 'Guaporé / Anta Gorda', slug: 'guapore', river: 'Rio Guaporé', municipality: 'Guaporé',
+    latitude: -28.911, longitude: -51.9525
+  },
+  {
+    name: 'Cotiporã / Dois Lajeados', slug: 'cotipora', river: 'Rio Carreiro', municipality: 'Cotiporã',
+    latitude: -28.9957, longitude: -51.7547
+  }
+];
+
+async function seedHeadwaterCities(): Promise<void> {
+  if (process.env.SEED_HEADWATER_CITIES !== '1') return;
+  const client = SupabaseService.getClient();
+  const rows = HEADWATER_SEED_CITIES.map((c) => ({
+    ...c,
+    basin: 'taquari',
+    basin_section: 'cabeceira',
+    classification: 'cabeceira',
+    station_type: 'Pluviométrica Defesa Civil RS',
+    source_origin: 'Defesa Civil RS',
+    influence_notes: 'Estação de chuva nas cabeceiras do Taquari-Antas (sem monitoramento de nível de rio).',
+    active: true
+  }));
+  const { data, error } = await client.from('cities').upsert(rows, { onConflict: 'slug' }).select('id, slug, name');
+  if (error) {
+    LoggerService.error('SEED', `Falha ao cadastrar estações de cabeceira: ${error.message}`);
+    return;
+  }
+  LoggerService.info('SEED', `${data?.length ?? 0} estação(ões) de cabeceira cadastrada(s)/atualizada(s): ${(data || []).map((c: any) => c.slug).join(', ')}`);
+}
+
 async function bootstrapWorker() {
   LoggerService.info('WORKER', 'Iniciando processo river-monitor-worker');
   LoggerService.info('WORKER', `Sistema de Monitoramento Hidrológico - Rio Taquari (v${process.env.WORKER_VERSION || '1.0.0'})`);
@@ -441,6 +538,10 @@ async function bootstrapWorker() {
     LoggerService.error('ERROR', 'Verifique as variáveis SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY na Railway.');
   } else {
     LoggerService.info('WORKER', connTest.message);
+  }
+
+  if (connTest.ok) {
+    await seedHeadwaterCities().catch((err) => LoggerService.error('SEED', `Falha inesperada: ${err?.message || err}`));
   }
 
   // 3. Executar ciclo inicial imediato de sincronização (se Supabase OK)

@@ -48,31 +48,48 @@ export const MUTED = 'text-[var(--hm-muted)]';
 export const SECTION_PAD = 'px-5 sm:pr-9 sm:pl-[clamp(24px,5vw,86px)] lg:pl-[86px]';
 
 // Bacias exibidas na página Início: estações (slugs) de montante para jusante.
-// "barragens" não é uma bacia com cidades próprias: é um modo do mapa que mostra as barragens
-// do rio das Antas (acima de Lajeado/Estrela) e a vazão liberada por elas.
-export type BasinKey = 'taquari' | 'guaiba' | 'barragens';
+// A aba "Cabeceiras" está ESCONDIDA no site publicado enquanto não é finalizada: só aparece em modo
+// de desenvolvimento local ou onde VITE_CABECEIRAS_ENABLED=true estiver configurada (ambiente de
+// teste no Railway), sem afetar produção. Mesmo padrão do COTAS_ENABLED em data/floodMaps.ts.
+export const CABECEIRAS_ENABLED: boolean = import.meta.env.DEV || import.meta.env.VITE_CABECEIRAS_ENABLED === 'true';
+
+// 7 estações novas da Defesa Civil RS nas cabeceiras (só chuva, sem nível de rio). Só entram no
+// cálculo de "chuva nas cabeceiras" da página inicial quando CABECEIRAS_ENABLED, pra não mudar os
+// números já exibidos em produção antes da aba nova ser aprovada.
+const NEW_HEADWATER_SLUGS = [
+  'bomjesus', 'saofranciscopaula', 'muitoscapoes', 'protasioalves', 'antonioprado', 'guapore', 'cotipora'
+];
+
+// "barragens" e "cabeceiras" não são bacias com cidades próprias: são modos do mapa — o primeiro
+// mostra as barragens do rio das Antas (acima de Lajeado/Estrela) e a vazão liberada por elas, o
+// segundo mostra todas as estações de chuva das cabeceiras do Taquari-Antas.
+export type BasinKey = 'taquari' | 'guaiba' | 'barragens' | 'cabeceiras';
 export const BASIN_STATIONS: Record<BasinKey, string[]> = {
   taquari: [
     'santatereza', 'linhajosejulio', 'passocarreiro', 'linhacolombo', 'passotainhas',
     'barradofao', 'mucum', 'encantado', 'rocasales', 'lajeado', 'estrela',
-    'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari'
+    'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari',
+    ...(CABECEIRAS_ENABLED ? NEW_HEADWATER_SLUGS : [])
   ],
   guaiba: [
     'donafrancisca', 'cachoeiradosul', 'riopardo', 'feliz', 'saosebastiaodocai',
     'montenegro', 'taquara', 'saoleopoldo', 'gravatai', 'portoalegre'
   ],
-  barragens: []
+  barragens: [],
+  cabeceiras: []
 };
 export const BASIN_LABELS: Record<BasinKey, string> = {
   taquari: 'Bacia do Taquari',
   guaiba: 'Bacia do Guaíba',
-  barragens: 'Barragens'
+  barragens: 'Barragens',
+  cabeceiras: 'Cabeceiras'
 };
 // Cidade exibida ao trocar para a bacia, quando a selecionada é de outra bacia
 export const BASIN_DEFAULT_CITY: Record<BasinKey, string> = {
   taquari: 'lajeado',
   guaiba: 'portoalegre',
-  barragens: 'lajeado'
+  barragens: 'lajeado',
+  cabeceiras: 'lajeado'
 };
 export const basinOfCity = (slug?: string): BasinKey | null =>
   slug && BASIN_STATIONS.guaiba.includes(slug) ? 'guaiba' : slug && BASIN_STATIONS.taquari.includes(slug) ? 'taquari' : null;
