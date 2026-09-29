@@ -82,17 +82,6 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     window.dispatchEvent(new CustomEvent('station-menu-state', { detail: mobileMenuOpen }));
   }, [mobileMenuOpen]);
 
-  // Celular: com o painel aberto, trava o scroll da página por trás — sem isso, ao arrastar o
-  // dedo até o topo/fim da lista, o gesto "encadeia" e continua rolando a página inteira junto
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [mobileMenuOpen]);
-
   // Celular: mede onde termina a barra de botões de bacia, pra a lista (painel lateral) começar
   // logo abaixo dela — nunca sobre os botões — deixando-os sempre visíveis e clicáveis
   const triggerBarRef = useRef<HTMLDivElement>(null);
