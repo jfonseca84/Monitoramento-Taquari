@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { City } from '../types';
 import { ChevronDown, ArrowLeft } from 'lucide-react';
-import { BASIN_LABELS, BASIN_SECTION_TAGS, BASIN_STATIONS, BasinKey, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel, shortRiverName } from './homeTheme';
+import { BASIN_LABELS, BASIN_SECTION_TAGS, BASIN_STATIONS, BasinKey, CABECEIRAS_ENABLED, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel, shortRiverName } from './homeTheme';
 import { ConnectionStatusType } from '../lib/supabase';
 import { DAM_LOCATIONS, DamFlow, damFlowFmt } from '../data/damsData';
 import { HeadwaterRainSummary, rainFmt } from '../data/headwaterRainData';
@@ -40,6 +40,15 @@ const DAM_STATUS_DOT: Record<string, string> = {
   elevada: STATUS_COLORS.atencao,
   muito_elevada: STATUS_COLORS.alerta,
   indisponivel: '#8A9199'
+};
+
+// Rótulos curtos das bacias/modos, pro seletor compacto no celular (a barra é estreita demais
+// pro nome completo de BASIN_LABELS, ex: "Bacia do Taquari" vira só "Taquari")
+const BASIN_SHORT_LABELS: Record<BasinKey, string> = {
+  taquari: 'Taquari',
+  guaiba: 'Guaíba',
+  barragens: 'Barragens',
+  cabeceiras: 'Cabeceiras'
 };
 
 // Cor do indicador de chuva por faixa de mm em 24h, mesma referência do mapa (BasinMap.tsx)
@@ -103,19 +112,20 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   return (
     <aside className={`w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
 
-      {/* MOBILE MENU TRIGGER (oculto no computador) */}
-      <button
-        type="button"
-        onClick={() => {
-          // Abrir este menu recolhe o menu superior
-          if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
-          setMobileMenuOpen((open) => !open);
-        }}
-        aria-expanded={mobileMenuOpen}
-        aria-controls="city-menu-panel"
-        className="lg:hidden w-full flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--hm-line-soft)] cursor-pointer"
-      >
-        <span className="flex items-center gap-2 min-w-0">
+      {/* MOBILE MENU TRIGGER (oculto no computador): identificação da cidade/modo à esquerda,
+          seletor de bacia (lado a lado, não mais empilhado) à direita, na mesma barra */}
+      <div className="lg:hidden w-full flex items-center gap-2 px-4 py-3 border-b border-[var(--hm-line-soft)]">
+        <button
+          type="button"
+          onClick={() => {
+            // Abrir este menu recolhe o menu superior
+            if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
+            setMobileMenuOpen((open) => !open);
+          }}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="city-menu-panel"
+          className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
+        >
           <span
             className="w-[7px] h-[7px] rounded-full shrink-0"
             style={{ backgroundColor: damsActive ? DAM_STATUS_DOT[currentDamFlow?.status ?? 'indisponivel'] : cabeceirasActive ? '#4F9BD0' : dotColor(currentCity) }}
@@ -128,20 +138,29 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               {cotasMenu ? `${cotasMenu.selected} m na régua` : damsActive ? currentDam!.name : currentCity.name}
             </span>
           </span>
-        </span>
-        <span className="flex items-center gap-2 shrink-0">
-          <span className="text-[15px] font-light">
-            {cotasMenu
-              ? ''
-              : damsActive
-              ? `${damFlowFmt(currentDamFlow?.vazaoM3s ?? null)} m³/s`
-              : cabeceirasActive
-              ? `${rainFmt(currentHeadwaterRain?.rain24h ?? null)} mm`
-              : `${formatLevel(currentCity.current_level)} m`}
-          </span>
-          <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform ${mobileMenuOpen ? 'rotate-180' : ''}`} />
-        </span>
-      </button>
+          <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform shrink-0 ${mobileMenuOpen ? 'rotate-180' : ''}`} />
+        </button>
+
+        {!cotasMenu && onChangeBasin && (
+          <div className="flex items-center gap-1 shrink-0 overflow-x-auto no-scrollbar">
+            {(Object.keys(BASIN_LABELS) as BasinKey[])
+              .filter((key) => key !== 'cabeceiras' || CABECEIRAS_ENABLED)
+              .map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={basin === key}
+                  onClick={() => onChangeBasin(key)}
+                  className={`shrink-0 px-2 py-1 rounded-[5px] text-[10px] font-bold whitespace-nowrap cursor-pointer ${
+                    basin === key ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'
+                  }`}
+                >
+                  {BASIN_SHORT_LABELS[key]}
+                </button>
+              ))}
+          </div>
+        )}
+      </div>
 
       {/* Celular: toque fora do menu (na parte da esquerda) fecha */}
       <button
@@ -205,23 +224,6 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               );
             })}
           </>
-        )}
-
-        {/* Seletor de bacia no celular (no computador ele fica sobre o mapa) */}
-        {!cotasMenu && onChangeBasin && (
-          <div className="lg:hidden flex flex-col gap-0.5 m-2 p-0.5 rounded-[6px] bg-[var(--hm-line-soft)] text-xs font-bold">
-            {(Object.keys(BASIN_LABELS) as BasinKey[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={basin === key}
-                onClick={() => onChangeBasin(key)}
-                className={`py-1.5 rounded-[5px] cursor-pointer ${basin === key ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : 'text-[var(--hm-soft)]'}`}
-              >
-                {BASIN_LABELS[key]}
-              </button>
-            ))}
-          </div>
         )}
 
         <div className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} sticky top-0 z-10 shrink-0 pt-3.5 pb-0 px-2 text-center leading-[1.1] bg-[var(--hm-side)] shadow-[0_1px_0_rgba(255,255,255,0.03)]`}>
