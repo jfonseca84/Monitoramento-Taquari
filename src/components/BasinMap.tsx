@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { City } from '../types';
 import { STATUS_COLORS, BASIN_LABELS, BASIN_STATIONS, BasinKey, formatLevel, HOME_FONT, CABECEIRAS_ENABLED } from './homeTheme';
 import { withGeoVersion } from '../data/geoVersion';
-import { Anchor, Activity, Database, Gauge, RefreshCw } from 'lucide-react';
+import { Anchor, Activity, Database, Droplet, Gauge, RefreshCw } from 'lucide-react';
 import { DAM_LOCATIONS, DamLocation, DamFlow, damFlowFmt, damFlowDate, DAM_STATUS_LABELS, fetchDamFlow } from '../data/damsData';
 import { HeadwaterRainSummary, fetchHeadwaterRain, rainFmt, rainDate } from '../data/headwaterRainData';
 
@@ -792,12 +792,20 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
                     }
                   }}
                 >
-                  <circle cx={p[0]} cy={p[1]} r={on ? 10 : 7} fill={DAM_STATUS_COLORS[flow?.status ?? 'indisponivel']} fillOpacity={0.22} pointerEvents="none" />
-                  <rect x={p[0] - (on ? 7 : 5.5)} y={p[1] - (on ? 7 : 5.5)} width={on ? 14 : 11} height={on ? 14 : 11} rx={3} fill={DAM_STATUS_COLORS[flow?.status ?? 'indisponivel']} stroke={on ? 'var(--map-pin-on)' : 'var(--map-halo)'} strokeWidth={on ? 2.4 : 1.8} />
-                  <text x={p[0] + 13} y={p[1] - 2} fontSize={on ? 12 : 10.5} fontWeight={800} fill="var(--map-text)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+                  <circle cx={p[0]} cy={p[1]} r={on ? 13 : 10} fill={DAM_STATUS_COLORS[flow?.status ?? 'indisponivel']} fillOpacity={0.22} pointerEvents="none" />
+                  <g transform={`translate(${p[0] - (on ? 10 : 8)}, ${p[1] - (on ? 10 : 8)})`}>
+                    <Droplet
+                      width={on ? 20 : 16}
+                      height={on ? 20 : 16}
+                      fill={DAM_STATUS_COLORS[flow?.status ?? 'indisponivel']}
+                      stroke={on ? 'var(--map-pin-on)' : 'var(--map-halo)'}
+                      strokeWidth={on ? 2 : 1.6}
+                    />
+                  </g>
+                  <text x={p[0] + 16} y={p[1] - 2} fontSize={on ? 15 : 13} fontWeight={800} fill="var(--map-text)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
                     {dam.name}
                   </text>
-                  <text x={p[0] + 13} y={p[1] + 12} fontSize={9.5} fontWeight={600} fill="var(--map-soft)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+                  <text x={p[0] + 16} y={p[1] + 15} fontSize={on ? 13 : 11.5} fontWeight={700} fill="var(--map-soft)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
                     {`${damFlowFmt(flow?.vazaoM3s ?? null)} m³/s`}
                   </text>
                 </g>
