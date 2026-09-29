@@ -63,6 +63,67 @@ function startHttpServer() {
       return;
     }
 
+    // Endpoint temporário: descobre estações da Rede Hidrometeorológica da Defesa Civil RS
+    // nas cabeceiras do Taquari-Antas, consultando por faixa de código (a API não tem
+    // endpoint de listagem). Só existe enquanto DISCOVERY_SECRET estiver configurada;
+    // sem a variável, o caminho responde 404 como se não existisse. Remover depois de usar.
+    if (pathname === '/internal/discover-defesa-civil-stations') {
+      const secret = process.env.DISCOVERY_SECRET;
+      if (!secret || parsedUrl.searchParams.get('secret') !== secret) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const from = Math.max(1, Number(parsedUrl.searchParams.get('from')) || 1);
+      const to = Math.min(from + 399, Number(parsedUrl.searchParams.get('to')) || from + 399);
+      const codes: string[] = [];
+      for (let i = from; i <= to; i++) codes.push(`DCRS-${String(i).padStart(5, '0')}`);
+
+      const query = `query Discover($codes: [String!]!) {
+        tags_data(station: $codes, clients: ["casa-militar-defesa-civil-rs"]) {
+          qualle_meteorologia {
+            codigo
+            name { general }
+            position { bacia regiao latitude longitude altitude }
+            data { chuva { acumulado { h024 { value } } } }
+          }
+        }
+      }`;
+
+      fetch('https://redehidrometeorologica.defesacivil.rs.gov.br/graphql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables: { codes } }),
+      })
+        .then(async (r) => {
+          const text = await r.text();
+          if (!r.ok) throw new Error(`HTTP ${r.status} - ${text.slice(0, 300)}`);
+          const json = JSON.parse(text);
+          if (json.errors) throw new Error(`GraphQL: ${JSON.stringify(json.errors).slice(0, 300)}`);
+          const stations = json?.data?.tags_data?.qualle_meteorologia || [];
+          // Caixa aproximada cobrindo Campos de Cima da Serra e Serra Gaúcha (cabeceiras do Taquari-Antas)
+          const inHeadwaterBox = (lat: number, lon: number) =>
+            lat <= -27.3 && lat >= -29.6 && lon <= -49.7 && lon >= -51.8;
+          const keywordMatch = (s: string) => /taquari|antas|guapor|serra|planalto/i.test(s || '');
+          const matched = stations.filter((s: any) => {
+            const lat = s?.position?.latitude;
+            const lon = s?.position?.longitude;
+            return (
+              (typeof lat === 'number' && typeof s?.position?.longitude === 'number' && inHeadwaterBox(lat, lon)) ||
+              keywordMatch(s?.position?.bacia) ||
+              keywordMatch(s?.position?.regiao)
+            );
+          });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ queried: codes.length, totalFound: stations.length, matched, all: stations }, null, 2));
+        })
+        .catch((err: any) => {
+          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
     // Endpoint exclusivo de saúde do Worker
     if (pathname === '/health') {
       const healthInfo = HealthService.getHealth();
