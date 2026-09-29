@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { City } from '../types';
 import { ChevronDown, ArrowLeft } from 'lucide-react';
 import { BASIN_LABELS, BASIN_SECTION_TAGS, BASIN_STATIONS, BasinKey, CABECEIRAS_ENABLED, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel, shortRiverName } from './homeTheme';
@@ -82,6 +82,19 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     window.dispatchEvent(new CustomEvent('station-menu-state', { detail: mobileMenuOpen }));
   }, [mobileMenuOpen]);
 
+  // Celular: mede onde termina a barra de botões de bacia, pra a lista (painel lateral) começar
+  // logo abaixo dela — nunca sobre os botões — deixando-os sempre visíveis e clicáveis
+  const triggerBarRef = useRef<HTMLDivElement>(null);
+  const [panelTop, setPanelTop] = useState(112);
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (triggerBarRef.current) setPanelTop(Math.round(triggerBarRef.current.getBoundingClientRect().bottom));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [cotasMenu, basin]);
+
   // Estações da bacia escolhida no mapa, de montante para jusante
   const slugs = BASIN_STATIONS[basin];
   const stations = cities
@@ -105,7 +118,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
 
       {/* MOBILE MENU TRIGGER (oculto no computador): seletor de bacia, um botão ao lado do outro,
           ocupando toda a barra. No modo cotas, mantém o botão único (nome da régua + chevron). */}
-      <div className="lg:hidden w-full flex items-stretch gap-1.5 px-3 py-2 border-b border-[var(--hm-line-soft)]">
+      <div ref={triggerBarRef} className="lg:hidden w-full flex items-stretch gap-1.5 px-3 py-2 border-b border-[var(--hm-line-soft)]">
         {cotasMenu ? (
           <button
             type="button"
@@ -151,25 +164,29 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         )}
       </div>
 
-      {/* Celular: toque fora do menu (na parte da esquerda) fecha */}
+      {/* Celular: toque fora do menu (na parte da esquerda) fecha. Começa abaixo da barra de
+          botões de bacia, pra ela continuar visível e clicável com a lista aberta */}
       <button
         type="button"
         aria-label="Fechar menu de estações"
         tabIndex={mobileMenuOpen ? 0 : -1}
         onClick={() => setMobileMenuOpen(false)}
-        className={`lg:hidden fixed inset-0 z-30 bg-black/25 cursor-default transition-opacity duration-300 ${mobileMenuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+        style={{ top: panelTop }}
+        className={`lg:hidden fixed inset-x-0 bottom-0 z-30 bg-black/25 cursor-default transition-opacity duration-300 ${mobileMenuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
       />
 
-      {/* LISTA DE ESTAÇÕES: no celular abre como painel na lateral DIREITA (a página continua visível à esquerda) */}
+      {/* LISTA DE ESTAÇÕES: no celular abre como painel na lateral DIREITA, começando logo abaixo
+          da barra de botões de bacia (nunca sobre ela, pra dar pra trocar de mapa com o painel aberto) */}
       <nav
         id="city-menu-panel"
         aria-label="Estações da Bacia"
+        style={{ top: panelTop }}
         className={`${
           // Celular/tablet: painel fixo que desliza da direita ao abrir e volta ao fechar (no computador é a coluna da direita)
           mobileMenuOpen
             ? 'max-lg:translate-x-0 max-lg:shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
             : 'max-lg:translate-x-full max-lg:invisible'
-        } max-lg:fixed max-lg:right-0 max-lg:top-14 max-lg:bottom-0 max-lg:w-max max-lg:min-w-[120px] max-lg:max-w-[172px] max-lg:z-40 max-lg:bg-[color-mix(in_srgb,var(--hm-side)_88%,transparent)] max-lg:backdrop-blur-[6px] max-lg:border-l max-lg:border-[var(--hm-line)]/60 max-lg:transition-[translate,visibility,box-shadow] max-lg:duration-300 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar`}
+        } max-lg:fixed max-lg:right-0 max-lg:bottom-0 max-lg:w-max max-lg:min-w-[120px] max-lg:max-w-[172px] max-lg:z-40 max-lg:bg-[color-mix(in_srgb,var(--hm-side)_88%,transparent)] max-lg:backdrop-blur-[6px] max-lg:border-l max-lg:border-[var(--hm-line)]/60 max-lg:transition-[translate,visibility,box-shadow] max-lg:duration-300 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar`}
       >
         {/* MODO COTAS: voltar às cidades + lista de cotas (rola) */}
         {cotasMenu && (
