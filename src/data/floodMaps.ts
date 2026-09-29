@@ -40,9 +40,10 @@ export const FLOOD_MAPS: Record<string, CityFloodMaps> = {
   }
 };
 
-// A aba de cotas está ESCONDIDA no site publicado enquanto não é finalizada: só aparece no ambiente de desenvolvimento local.
-// Para liberar ao público, troque por true (ou remova a condição).
-export const COTAS_ENABLED: boolean = import.meta.env.DEV;
+// A aba de cotas está ESCONDIDA no site publicado enquanto não é finalizada: só aparece em modo de
+// desenvolvimento local ou onde a variável VITE_COTAS_ENABLED=true estiver configurada (ex: ambiente
+// de teste no Railway), sem afetar produção. Para liberar ao público de vez, troque por true.
+export const COTAS_ENABLED: boolean = import.meta.env.DEV || import.meta.env.VITE_COTAS_ENABLED === 'true';
 
 export const hasFloodMaps = (slug?: string): boolean => COTAS_ENABLED && !!slug && !!FLOOD_MAPS[slug];
 
