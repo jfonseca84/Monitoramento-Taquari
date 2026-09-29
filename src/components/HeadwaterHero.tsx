@@ -9,6 +9,29 @@ interface HeadwaterHeroProps {
   selectedCity: City;
 }
 
+// Foto de fundo do céu de tempestade, igual para todas as 12 estações de cabeceira (mesmo efeito
+// Ken Burns/overlay do hero de Lajeado e das barragens, ver DamHero.tsx)
+const HEADWATER_HERO_PHOTO = '/images/hero-cabeceiras.jpg';
+
+const HeroPhoto: React.FC<{ src: string }> = ({ src }) => (
+  <div className="hero-bg absolute inset-0 z-0 pointer-events-none overflow-hidden" aria-hidden>
+    <img src={src} alt="" className="hero-photo-zoom absolute inset-0 w-full h-full object-cover" />
+    <div className="absolute inset-0 bg-[rgb(var(--hero-ov2)/0.66)]" />
+    <div
+      className="absolute inset-0"
+      style={{ background: 'linear-gradient(90deg, rgb(var(--hero-ov)/0.98) 0%, rgb(var(--hero-ov)/0.93) 34%, rgb(var(--hero-ov)/0.71) 70%, rgb(var(--hero-ov)/0.4) 100%)' }}
+    />
+    <div
+      className="absolute inset-x-0 top-0 h-24"
+      style={{ background: 'linear-gradient(180deg, rgb(var(--hero-top)) 0%, rgb(var(--hero-top)/0.7) 35%, rgb(var(--hero-top)/0) 100%)' }}
+    />
+    <div
+      className="absolute inset-x-0 bottom-0 h-16"
+      style={{ background: 'linear-gradient(180deg, rgb(var(--hero-bot)/0) 0%, rgb(var(--hero-bot)/0.9) 100%)' }}
+    />
+  </div>
+);
+
 const HOURS_TO_SHOW = 12;
 const TZ = 'America/Sao_Paulo';
 
@@ -78,7 +101,8 @@ export const HeadwaterHero: React.FC<HeadwaterHeroProps> = ({ selectedCity }) =>
 
   return (
     <div className="flex flex-col">
-      <div className={`relative overflow-hidden ${SURFACE_A}`}>
+      <div className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A}`}>
+        <HeroPhoto src={HEADWATER_HERO_PHOTO} />
         <div className="flex items-center gap-5 sm:gap-7 py-5 sm:py-[26px] px-5 sm:px-9">
           <h1 className="m-0 text-[32px] sm:text-[50px] font-black tracking-[-0.03em] leading-[1.15] truncate notranslate" translate="no">
             {selectedCity.name}
