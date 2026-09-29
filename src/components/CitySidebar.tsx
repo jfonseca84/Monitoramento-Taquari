@@ -82,6 +82,17 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     window.dispatchEvent(new CustomEvent('station-menu-state', { detail: mobileMenuOpen }));
   }, [mobileMenuOpen]);
 
+  // Celular: com o painel aberto, trava o scroll da página por trás — sem isso, ao arrastar o
+  // dedo até o topo/fim da lista, o gesto "encadeia" e continua rolando a página inteira junto
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [mobileMenuOpen]);
+
   // Celular: mede onde termina a barra de botões de bacia, pra a lista (painel lateral) começar
   // logo abaixo dela — nunca sobre os botões — deixando-os sempre visíveis e clicáveis
   const triggerBarRef = useRef<HTMLDivElement>(null);
@@ -186,7 +197,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           mobileMenuOpen
             ? 'max-lg:translate-x-0 max-lg:shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
             : 'max-lg:translate-x-full max-lg:invisible'
-        } max-lg:fixed max-lg:right-0 max-lg:bottom-0 max-lg:w-max max-lg:min-w-[120px] max-lg:max-w-[172px] max-lg:z-40 max-lg:bg-[color-mix(in_srgb,var(--hm-side)_88%,transparent)] max-lg:backdrop-blur-[6px] max-lg:border-l max-lg:border-[var(--hm-line)]/60 max-lg:transition-[translate,visibility,box-shadow] max-lg:duration-300 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar`}
+        } max-lg:fixed max-lg:right-0 max-lg:bottom-0 max-lg:w-max max-lg:min-w-[120px] max-lg:max-w-[172px] max-lg:z-40 max-lg:bg-[color-mix(in_srgb,var(--hm-side)_88%,transparent)] max-lg:backdrop-blur-[6px] max-lg:border-l max-lg:border-[var(--hm-line)]/60 max-lg:transition-[translate,visibility,box-shadow] max-lg:duration-300 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar`}
       >
         {/* MODO COTAS: voltar às cidades + lista de cotas (rola) */}
         {cotasMenu && (
