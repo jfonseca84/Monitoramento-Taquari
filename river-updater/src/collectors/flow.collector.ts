@@ -76,24 +76,29 @@ export class FlowCollector {
     }
 
     const cities = (data || []) as { id: string; name: string; estacao_ana: string }[];
-    const results = await Promise.all(
-      cities.map(async (city): Promise<RiverFlowReading> => {
-        try {
-          const flow = await fetchAnaFlow(city.estacao_ana);
-          return {
-            cityId: city.id,
-            cityName: city.name,
-            vazaoM3s: flow?.vazao ?? null,
-            nivelM: flow?.nivel ?? null,
-            chuvaMm: flow?.chuva ?? null,
-            recordedAt: flow?.recordedAt ?? null
-          };
-        } catch (err: any) {
-          LoggerService.warn(this.PREFIX, `${city.name} (ANA ${city.estacao_ana}) | falha ao buscar vazão: ${err?.message || err}`);
-          return { cityId: city.id, cityName: city.name, vazaoM3s: null, nivelM: null, chuvaMm: null, recordedAt: null };
-        }
-      })
-    );
+
+    // Busca uma estação de cada vez (não em paralelo): disparar todas juntas contra a mesma API
+    // da ANA gera picos de requisição que ela derruba/limita em momentos de alta demanda (como
+    // durante uma enchente, quando várias fontes consultam a ANA ao mesmo tempo) — resultado:
+    // algumas estações vinham com vazão null num ciclo só por causa disso, não por falta do dado.
+    const results: RiverFlowReading[] = [];
+    for (const city of cities) {
+      try {
+        const flow = await fetchAnaFlow(city.estacao_ana);
+        results.push({
+          cityId: city.id,
+          cityName: city.name,
+          vazaoM3s: flow?.vazao ?? null,
+          nivelM: flow?.nivel ?? null,
+          chuvaMm: flow?.chuva ?? null,
+          recordedAt: flow?.recordedAt ?? null
+        });
+      } catch (err: any) {
+        LoggerService.warn(this.PREFIX, `${city.name} (ANA ${city.estacao_ana}) | falha ao buscar vazão: ${err?.message || err}`);
+        results.push({ cityId: city.id, cityName: city.name, vazaoM3s: null, nivelM: null, chuvaMm: null, recordedAt: null });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
     return results;
   }
 
