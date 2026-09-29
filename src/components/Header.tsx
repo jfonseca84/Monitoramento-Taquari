@@ -29,26 +29,31 @@ const NAV_ITEMS = [
 ];
 const ENABLED_NAV_ITEMS = ['inicio', 'historico', 'contato', 'sobre'];
 
-// Descrição abaixo do nome do site no cabeçalho (fixa; site_subtitle segue valendo no título da aba, rodapé e Sobre)
-const LOGO_TAGLINE = 'O VALE BEM INFORMADO';
-// Título exibido no cabeçalho (celular e desktop, quando não há logo em imagem cadastrada)
-const HEADER_TITLE = 'Nível Rio Taquari';
+// Logo completa (nome do site + traço + "O Vale Bem Informado"), enviada pelo usuário. O texto do
+// nome do site vem em branco na imagem original — inútil no cabeçalho de fundo branco do modo claro
+// — então há uma segunda versão com esse texto em cor escura (#1B222B, mesma do título antigo) só
+// pro modo claro; a original (texto branco) fica pro modo escuro.
+const LOGO_ALT = 'Nível Rio Taquari — O Vale Bem Informado';
+const LOGO_LIGHT_IMG = '/images/logo-full-light.png';
+const LOGO_DARK_IMG = '/images/logo-full-dark.png';
 
-// Imagem da tagline (traço + "O Vale Bem Informado"), no lugar do texto: substitui o antigo
-// truque de justificar letra a letra pra ocupar a largura do título.
-const LOGO_TAGLINE_IMG = '/images/logo-tagline.png';
+const Logo: React.FC<{ className?: string }> = ({ className }) => (
+  <>
+    <img src={LOGO_LIGHT_IMG} alt={LOGO_ALT} className={`${className} dark:hidden`} />
+    <img src={LOGO_DARK_IMG} alt={LOGO_ALT} className={`${className} hidden dark:block`} />
+  </>
+);
 
-// Título do cabeçalho no celular: nome do site em texto, tagline como imagem (traço + "O Vale Bem Informado")
+// Título do cabeçalho no celular: logo única (nome do site + traço + tagline)
 const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label="Ir para a página inicial"
-      className="lg:hidden absolute left-1/2 -translate-x-1/2 max-[350px]:left-3 max-[350px]:translate-x-0 top-0 h-14 flex flex-col items-center max-[350px]:items-start justify-center leading-[1.05] cursor-pointer whitespace-nowrap"
+      className="lg:hidden absolute left-1/2 -translate-x-1/2 max-[350px]:left-3 max-[350px]:translate-x-0 top-0 h-14 flex items-center justify-center cursor-pointer"
     >
-      <span className="text-[clamp(13px,4.6vw,20px)] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase">{HEADER_TITLE}</span>
-      <img src={LOGO_TAGLINE_IMG} alt={LOGO_TAGLINE} className="h-[13px] w-auto mt-0.5" />
+      <Logo className="h-8 w-auto" />
     </button>
   );
 };
@@ -80,13 +85,9 @@ export const Header: React.FC<HeaderProps> = ({
       <button
         type="button"
         onClick={() => setActiveTab('inicio')}
-        className="max-lg:hidden flex flex-col leading-[1.05] min-w-[70px] flex-1 md:flex-none md:shrink-0 text-left cursor-pointer lg:pl-[clamp(12px,3.5vw,64px)] lg:justify-self-start"
+        className="max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:pl-[clamp(12px,3.5vw,64px)] lg:justify-self-start"
       >
-        {/* Título fixo do portal: não depende de logo enviada pelo admin (opção removida) */}
-        <span className="text-[17px] font-extrabold tracking-[-0.01em] text-[#1B222B] dark:text-white uppercase whitespace-nowrap">
-          {HEADER_TITLE}
-        </span>
-        <img src={LOGO_TAGLINE_IMG} alt={LOGO_TAGLINE} className="h-[13px] w-auto mt-0.5" />
+        <Logo className="h-9 w-auto" />
       </button>
 
       {/* CELULAR/TABLET: título no centro do cabeçalho (em telas muito estreitas, encostado à esquerda para não bater nos ícones) */}
