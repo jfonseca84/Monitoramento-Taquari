@@ -87,12 +87,25 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   }, [mobileMenuOpen]);
 
   // Celular: mede onde termina a barra de botões de bacia, pra a lista (painel lateral) começar
-  // logo abaixo dela — nunca sobre os botões — deixando-os sempre visíveis e clicáveis
-  const triggerBarRef = useRef<HTMLDivElement>(null);
+  // logo abaixo dela — nunca sobre os botões — deixando-os sempre visíveis e clicáveis.
+  // Importante: usa a ALTURA da barra (independe da rolagem), não a posição dela na tela
+  // (getBoundingClientRect().bottom) — essa posição muda com o scroll, e o celular dispara um
+  // "resize" quando a barra de endereço recolhe durante a rolagem, recalculando o painel com um
+  // valor errado (a barra de bacia já rolou pra fora da tela) e jogando o menu pra fora da viewport.
+  const HEADER_HEIGHT = 56; // <header> fica sticky no topo com essa altura (Header.tsx: h-14)
+  const triggerBarRef = useRef<HTMLDivElement>(null); // barra do modo cotas, sempre visível
+  const basinBarRef = useRef<HTMLDivElement>(null); // seletor de bacia, no fluxo normal, só aparece com o painel aberto
   const [panelTop, setPanelTop] = useState(112);
+  const [basinBarH, setBasinBarH] = useState(0);
   useLayoutEffect(() => {
     const measure = () => {
-      if (triggerBarRef.current) setPanelTop(Math.round(triggerBarRef.current.getBoundingClientRect().bottom));
+      // Mede a ALTURA da barra acima da lista (não a posição dela na tela — essa muda com o
+      // scroll, e o celular dispara "resize" quando a barra de endereço recolhe durante a
+      // rolagem, o que recalcularia o painel com um valor errado e o jogaria pra fora da tela)
+      const bar = cotasMenu ? triggerBarRef.current : basinBarRef.current;
+      const barH = bar ? Math.round(bar.getBoundingClientRect().height) : 0;
+      if (!cotasMenu) setBasinBarH(barH);
+      setPanelTop(HEADER_HEIGHT + barH);
     };
     measure();
     window.addEventListener('resize', measure);
@@ -147,12 +160,14 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         className={`lg:hidden fixed inset-x-0 bottom-0 z-30 bg-black/25 cursor-default transition-opacity duration-300 ${mobileMenuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
       />
 
+
       {/* LISTA DE ESTAÇÕES: no celular abre como painel na lateral DIREITA, começando logo abaixo
-          da barra de botões de bacia (nunca sobre ela, pra dar pra trocar de mapa com o painel aberto) */}
+          da barra de bacia (nunca sobre ela). Entra com um pequeno atraso em relação à barra, pra
+          dar a sensação de sequência: primeiro a barra desce, depois a lista entra da direita */}
       <nav
         id="city-menu-panel"
         aria-label="Estações da Bacia"
-        style={{ top: panelTop }}
+        style={{ top: panelTop, transitionDelay: mobileMenuOpen ? '120ms' : '0ms' }}
         className={`${
           // Celular/tablet: painel fixo que desliza da direita ao abrir e volta ao fechar (no computador é a coluna da direita)
           mobileMenuOpen
@@ -344,10 +359,10 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   return (
     <aside className={`w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
 
-      {/* MOBILE MENU TRIGGER (oculto no computador): seletor de bacia, um botão ao lado do outro,
-          ocupando toda a barra. No modo cotas, mantém o botão único (nome da régua + chevron). */}
-      <div ref={triggerBarRef} className="lg:hidden w-full flex items-stretch gap-1.5 px-3 py-2 border-b border-[var(--hm-line-soft)]">
-        {cotasMenu ? (
+      {/* MOBILE MENU TRIGGER (oculto no computador), só no modo cotas: botão único (nome da régua
+          + chevron), sempre visível pra indicar a régua atual e abrir/fechar o painel. */}
+      {cotasMenu && (
+        <div ref={triggerBarRef} className="lg:hidden w-full flex items-stretch gap-1.5 px-3 py-2 border-b border-[var(--hm-line-soft)]">
           <button
             type="button"
             onClick={() => {
@@ -365,32 +380,38 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
             </span>
             <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform shrink-0 ${mobileMenuOpen ? 'rotate-180' : ''}`} />
           </button>
-        ) : (
-          onChangeBasin && (
-            <>
-              {(Object.keys(BASIN_LABELS) as BasinKey[])
-                .filter((key) => key !== 'cabeceiras' || CABECEIRAS_ENABLED)
-                .map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={basin === key}
-                    onClick={() => {
-                      onChangeBasin(key);
-                      if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
-                      setMobileMenuOpen(true);
-                    }}
-                    className={`flex-1 min-w-0 px-1 py-1.5 rounded-[6px] text-[10px] leading-[1.15] font-bold text-center cursor-pointer ${
-                      basin === key ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'
-                    }`}
-                  >
-                    {BASIN_LABELS[key]}
-                  </button>
-                ))}
-            </>
-          )
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* SELETOR DE BACIA (celular, fora do modo cotas): fica no FLUXO normal da página (empurra o
+          conteúdo abaixo, como o resto do site — nunca sobrepõe o título da cidade) e só aparece
+          (crescendo de altura 0) ao abrir o painel pelo botão "Estações" do menu inferior. */}
+      {!cotasMenu && onChangeBasin && (
+        <div
+          aria-hidden={!mobileMenuOpen}
+          style={{ maxHeight: mobileMenuOpen ? basinBarH || 999 : 0, transition: 'max-height 300ms ease-out' }}
+          className="lg:hidden w-full overflow-hidden"
+        >
+          <div ref={basinBarRef} className="w-full flex items-stretch gap-1.5 px-3 py-2 border-b border-[var(--hm-line-soft)]">
+            {(Object.keys(BASIN_LABELS) as BasinKey[])
+              .filter((key) => key !== 'cabeceiras' || CABECEIRAS_ENABLED)
+              .map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={basin === key}
+                  tabIndex={mobileMenuOpen ? 0 : -1}
+                  onClick={() => onChangeBasin(key)}
+                  className={`flex-1 min-w-0 px-1 py-1.5 rounded-[6px] text-[10px] leading-[1.15] font-bold text-center cursor-pointer ${
+                    basin === key ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'
+                  }`}
+                >
+                  {BASIN_LABELS[key]}
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
 
       {isDesktop ? stationPanel : createPortal(stationPanel, document.body)}
 

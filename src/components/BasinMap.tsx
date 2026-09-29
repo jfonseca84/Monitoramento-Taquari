@@ -442,7 +442,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     // No computador o card de dados da estação (ou da barragem/cabeceira selecionada) ocupa a base do mapa
     const hasInfoCard = basin === 'barragens' || basin === 'cabeceiras' || !!infoCard;
     const cardReserve = hasInfoCard && typeof window !== 'undefined' && window.innerWidth >= 1024 ? LEGEND_GAP + LEGEND_H + CARD_GAP + cardH - 58 : 0; // espaço para a legenda e o card sob o desenho
-    const pad = { l: 18, r: 18, t: 104, b: 60 + cardReserve };
+    const pad = { l: 18, r: 18, t: 104, b: 82 + cardReserve };
     const availW = size.w - pad.l - pad.r;
     const availH = size.h - pad.t - pad.b;
     const k = Math.min(availW / (maxX - minX), availH / (maxY - minY));
@@ -571,7 +571,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
         tries.push({ anchor: 'middle', x: px, ...yy(py - r - 3 - h), box: { x: px - ww / 2, y: py - r - 3 - h, w: ww, h } });
         tries.push({ anchor: 'middle', x: px, ...yy(py + r + 3), box: { x: px - ww / 2, y: py + r + 3, w: ww, h } });
       }
-      const fits = (b: Box) => b.x >= 3 && b.x + b.w <= size.w - 3 && b.y >= 52 && b.y + b.h <= size.h - 30;
+      const fits = (b: Box) => b.x >= 3 && b.x + b.w <= size.w - 3 && b.y >= 52 && b.y + b.h <= size.h - 56;
       const pick = tries.find((t) => fits(t.box) && !overlaps(t.box, boxes)) || (on ? tries.find((t) => fits(t.box)) : undefined);
       if (!pick) continue;
       boxes.push(pick.box);
