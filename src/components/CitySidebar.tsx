@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { City } from '../types';
 import { ChevronDown, ArrowLeft } from 'lucide-react';
 import { BASIN_LABELS, BASIN_SECTION_TAGS, BASIN_STATIONS, BasinKey, CABECEIRAS_ENABLED, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel, shortRiverName } from './homeTheme';
@@ -51,6 +52,9 @@ const rainDot = (mm: number | null): string => {
   return STATUS_COLORS.normal;
 };
 
+// Breakpoint "lg" do Tailwind (1024px): abaixo dele a lista vira painel/gaveta no celular
+const DESKTOP_QUERY = '(min-width: 1024px)';
+
 export const CitySidebar: React.FC<CitySidebarProps> = ({
   cities,
   selectedCity,
@@ -95,6 +99,19 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     return () => window.removeEventListener('resize', measure);
   }, [cotasMenu, basin]);
 
+  // No celular, o painel/gaveta de estações é retirado do fluxo do React (portal pro <body>) e
+  // renderizado fora da árvore de componentes: alguns wrappers do layout (ex.: EditableComponent,
+  // usado no editor visual) aplicam "container-type" via classe "@container", que por spec cria
+  // um containing block novo pra descendentes "position: fixed" — sem o portal, o painel deixava
+  // de ficar fixo na tela de verdade e "rolava junto" com a página por trás dele.
+  const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia(DESKTOP_QUERY).matches);
+  useEffect(() => {
+    const mql = window.matchMedia(DESKTOP_QUERY);
+    const onChange = () => setIsDesktop(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+
   // Estações da bacia escolhida no mapa, de montante para jusante
   const slugs = BASIN_STATIONS[basin];
   const stations = cities
@@ -113,57 +130,12 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   const cabeceiraCities = cabeceirasActive ? cities.filter((c) => c.active !== false && c.basin_section === 'cabeceira') : [];
   const currentHeadwaterRain = cabeceirasActive ? headwaterRain.find((h) => h.cityId === currentCity.id) || null : null;
 
-  return (
-    <aside className={`w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
-
-      {/* MOBILE MENU TRIGGER (oculto no computador): seletor de bacia, um botão ao lado do outro,
-          ocupando toda a barra. No modo cotas, mantém o botão único (nome da régua + chevron). */}
-      <div ref={triggerBarRef} className="lg:hidden w-full flex items-stretch gap-1.5 px-3 py-2 border-b border-[var(--hm-line-soft)]">
-        {cotasMenu ? (
-          <button
-            type="button"
-            onClick={() => {
-              if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
-              setMobileMenuOpen((open) => !open);
-            }}
-            aria-expanded={mobileMenuOpen}
-            aria-controls="city-menu-panel"
-            className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
-          >
-            <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: dotColor(currentCity) }} />
-            <span className="flex flex-col items-start min-w-0">
-              <span className="text-[10px] uppercase tracking-wider font-bold text-[var(--hm-muted)]">Cotas de inundação</span>
-              <span className="text-sm font-extrabold truncate notranslate" translate="no">{cotasMenu.selected} m na régua</span>
-            </span>
-            <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform shrink-0 ${mobileMenuOpen ? 'rotate-180' : ''}`} />
-          </button>
-        ) : (
-          onChangeBasin && (
-            <>
-              {(Object.keys(BASIN_LABELS) as BasinKey[])
-                .filter((key) => key !== 'cabeceiras' || CABECEIRAS_ENABLED)
-                .map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={basin === key}
-                    onClick={() => {
-                      onChangeBasin(key);
-                      if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
-                      setMobileMenuOpen(true);
-                    }}
-                    className={`flex-1 min-w-0 px-1 py-1.5 rounded-[6px] text-[10px] leading-[1.15] font-bold text-center cursor-pointer ${
-                      basin === key ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'
-                    }`}
-                  >
-                    {BASIN_LABELS[key]}
-                  </button>
-                ))}
-            </>
-          )
-        )}
-      </div>
-
+  // Painel/gaveta de estações (toque-fora-fecha + lista). No computador é a coluna normal da
+  // direita (renderizada no lugar); no celular vira uma gaveta "fixed" — indo por portal direto
+  // pro <body> pra garantir que "fixed" seja relativo à tela mesmo dentro de ancestrais com
+  // "container-type"/transform que quebrariam esse posicionamento.
+  const stationPanel = (
+    <>
       {/* Celular: toque fora do menu (na parte da esquerda) fecha. Começa abaixo da barra de
           botões de bacia, pra ela continuar visível e clicável com a lista aberta */}
       <button
@@ -186,7 +158,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           mobileMenuOpen
             ? 'max-lg:translate-x-0 max-lg:shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
             : 'max-lg:translate-x-full max-lg:invisible'
-        } max-lg:fixed max-lg:right-0 max-lg:bottom-0 max-lg:w-max max-lg:min-w-[120px] max-lg:max-w-[172px] max-lg:z-40 max-lg:bg-[color-mix(in_srgb,var(--hm-side)_88%,transparent)] max-lg:backdrop-blur-[6px] max-lg:border-l max-lg:border-[var(--hm-line)]/60 max-lg:transition-[translate,visibility,box-shadow] max-lg:duration-300 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar`}
+        } max-lg:fixed max-lg:right-0 max-lg:bottom-0 max-lg:w-max max-lg:min-w-[120px] max-lg:max-w-[172px] max-lg:z-40 max-lg:bg-[color-mix(in_srgb,var(--hm-side)_88%,transparent)] max-lg:backdrop-blur-[6px] max-lg:border-l max-lg:border-[var(--hm-line)]/60 max-lg:transition-[translate,visibility,box-shadow] max-lg:duration-300 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar bg-[var(--hm-side)]`}
       >
         {/* MODO COTAS: voltar às cidades + lista de cotas (rola) */}
         {cotasMenu && (
@@ -366,6 +338,61 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           );
         })}
       </nav>
+    </>
+  );
+
+  return (
+    <aside className={`w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
+
+      {/* MOBILE MENU TRIGGER (oculto no computador): seletor de bacia, um botão ao lado do outro,
+          ocupando toda a barra. No modo cotas, mantém o botão único (nome da régua + chevron). */}
+      <div ref={triggerBarRef} className="lg:hidden w-full flex items-stretch gap-1.5 px-3 py-2 border-b border-[var(--hm-line-soft)]">
+        {cotasMenu ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
+              setMobileMenuOpen((open) => !open);
+            }}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="city-menu-panel"
+            className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
+          >
+            <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: dotColor(currentCity) }} />
+            <span className="flex flex-col items-start min-w-0">
+              <span className="text-[10px] uppercase tracking-wider font-bold text-[var(--hm-muted)]">Cotas de inundação</span>
+              <span className="text-sm font-extrabold truncate notranslate" translate="no">{cotasMenu.selected} m na régua</span>
+            </span>
+            <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform shrink-0 ${mobileMenuOpen ? 'rotate-180' : ''}`} />
+          </button>
+        ) : (
+          onChangeBasin && (
+            <>
+              {(Object.keys(BASIN_LABELS) as BasinKey[])
+                .filter((key) => key !== 'cabeceiras' || CABECEIRAS_ENABLED)
+                .map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={basin === key}
+                    onClick={() => {
+                      onChangeBasin(key);
+                      if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
+                      setMobileMenuOpen(true);
+                    }}
+                    className={`flex-1 min-w-0 px-1 py-1.5 rounded-[6px] text-[10px] leading-[1.15] font-bold text-center cursor-pointer ${
+                      basin === key ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'
+                    }`}
+                  >
+                    {BASIN_LABELS[key]}
+                  </button>
+                ))}
+            </>
+          )
+        )}
+      </div>
+
+      {isDesktop ? stationPanel : createPortal(stationPanel, document.body)}
 
     </aside>
   );
