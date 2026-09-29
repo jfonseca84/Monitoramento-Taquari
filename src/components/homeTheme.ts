@@ -61,9 +61,10 @@ export const CABECEIRAS_ENABLED: boolean = import.meta.env.DEV || import.meta.en
 // nunca na lista/mapa de "Bacia do Taquari", que é só de estações com nível de rio.
 export type BasinKey = 'taquari' | 'guaiba' | 'barragens' | 'cabeceiras';
 export const BASIN_STATIONS: Record<BasinKey, string[]> = {
+  // Ordem montante -> jusante, seguindo o mesmo grafo de fluxo do mapa (BasinMap.tsx FLOW_EDGES)
   taquari: [
-    'santatereza', 'linhajosejulio', 'passocarreiro', 'linhacolombo', 'passotainhas',
-    'barradofao', 'mucum', 'encantado', 'rocasales', 'lajeado', 'estrela',
+    'passotainhas', 'linhajosejulio', 'santatereza', 'passocarreiro', 'mucum', 'encantado',
+    'linhacolombo', 'rocasales', 'barradofao', 'lajeado', 'estrela',
     'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari'
   ],
   guaiba: [
