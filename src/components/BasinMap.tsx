@@ -742,19 +742,28 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
             </g>
           )}
 
-          {/* Estações de chuva das cabeceiras (modo "Cabeceiras"): pino de mapa (cabeça + rabicho
-              apontando pro ponto exato), com o mm dentro da cabeça — formato próprio do site,
-              diferente do círculo simples de referências externas */}
+          {/* Estações de chuva das cabeceiras (modo "Cabeceiras"): pastilha (tag) com um selo colorido
+              à esquerda e o mm dentro, ligada ao ponto exato por uma haste + seta — não é um círculo
+              nem um pino cheio, é o formato de "etiqueta" já usado em referências de nível de rio,
+              mas com a paleta e o selo do próprio site */}
           {headwaterMarkers.length > 0 && (
             <g>
               {headwaterMarkers.map(({ city, p, rain, on }) => {
                 const color = rainColor(rain?.rain24h ?? null);
                 const hasValue = typeof rain?.rain24h === 'number';
-                const R = on ? 21 : 17;
-                const cx = p[0];
-                const cy = p[1] - R - 6;
-                const tailHalf = R * 0.55;
-                const tailTopY = cy + R * 0.86;
+                const text = hasValue ? `${rainFmt(rain!.rain24h)} mm` : 'N/D';
+                const badgeR = on ? 8 : 6.5;
+                const fontSize = on ? 12 : 10.5;
+                const pillH = on ? 24 : 20;
+                const textW = text.length * (on ? 7.3 : 6.4);
+                const pillW = badgeR * 2 + 10 + textW + 10;
+                const poleH = on ? 24 : 20;
+                const pillCX = p[0];
+                const pillCY = p[1] - poleH - pillH / 2;
+                const pillX = pillCX - pillW / 2;
+                const pillY = pillCY - pillH / 2;
+                const badgeCX = pillX + badgeR + 4;
+                const textCX = badgeCX + badgeR + 4 + textW / 2;
                 return (
                   <g
                     key={city.id}
@@ -770,13 +779,23 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
                       }
                     }}
                   >
-                    <path d={`M ${cx - tailHalf},${tailTopY} L ${p[0]},${p[1]} L ${cx + tailHalf},${tailTopY} Z`} fill={color} />
-                    <circle cx={cx} cy={cy} r={R} fill={color} stroke="var(--map-halo)" strokeWidth={on ? 2.6 : 2} />
-                    <text x={cx} y={cy - 1} textAnchor="middle" fontSize={on ? 13 : 11} fontWeight={800} fill="#fff">
-                      {hasValue ? rainFmt(rain!.rain24h) : 'N/D'}
-                    </text>
-                    <text x={cx} y={cy + 11} textAnchor="middle" fontSize={7.5} fontWeight={700} fill="#fff" opacity={0.9}>
-                      mm
+                    {/* Haste + seta até o ponto exato no mapa */}
+                    <line x1={pillCX} y1={pillCY + pillH / 2} x2={p[0]} y2={p[1] - 7} stroke="var(--map-text)" strokeWidth={1.6} />
+                    <path d={`M ${p[0] - 4},${p[1] - 8} L ${p[0]},${p[1]} L ${p[0] + 4},${p[1] - 8} Z`} fill="var(--map-text)" />
+                    {/* Pastilha */}
+                    <rect
+                      x={pillX}
+                      y={pillY}
+                      width={pillW}
+                      height={pillH}
+                      rx={pillH / 2}
+                      fill="var(--map-card-bg)"
+                      stroke={on ? color : 'var(--map-card-line)'}
+                      strokeWidth={on ? 2.4 : 1.6}
+                    />
+                    <circle cx={badgeCX} cy={pillCY} r={badgeR} fill={color} />
+                    <text x={textCX} y={pillCY + fontSize * 0.36} textAnchor="middle" fontSize={fontSize} fontWeight={800} fill="var(--map-text)">
+                      {text}
                     </text>
                     <text
                       x={p[0]}
