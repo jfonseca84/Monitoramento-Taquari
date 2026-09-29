@@ -277,6 +277,22 @@ function startHttpServer() {
       return;
     }
 
+    if (pathname === '/api/river-flow') {
+      CacheService.getRiverFlow()
+        .then((data) => {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=600'
+          });
+          res.end(JSON.stringify(data));
+        })
+        .catch((err) => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
     if (pathname === '/api/headwater-rain') {
       CacheService.getTelemetryData()
         .then((telemetry) => {

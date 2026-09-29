@@ -5,6 +5,7 @@ import { fetchCityHistory } from '../lib/supabase';
 import { getCityThresholds } from '../data/cityThresholds';
 import { Layers } from 'lucide-react';
 import { hasFloodMaps } from '../data/floodMaps';
+import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlowData';
 import { CitySearchHeader } from './CitySearchHeader';
 import {
   STATUS_COLORS,
@@ -94,6 +95,18 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   const [maxToday, setMaxToday] = useState<number | null>(null);
   // Última medição gravada em river_levels (hora real da leitura exibida)
   const [latestReading, setLatestReading] = useState<LatestReading | null>(null);
+  // Vazão real do rio (ANA), quando a cidade tem código de estação cadastrado (hoje só Lajeado)
+  const [riverFlow, setRiverFlow] = useState<RiverFlowReading[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    fetchRiverFlow().then((data) => {
+      if (isMounted) setRiverFlow(data);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -218,6 +231,16 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         <div className={`text-[15px] [@media(min-width:640px)_and_(min-height:821px)]:-mt-3 ${MUTED}`}>
           {readingLabel}
         </div>
+
+        {(() => {
+          const flow = riverFlow.find((f) => f.cityId === selectedCity.id && typeof f.vazaoM3s === 'number');
+          if (!flow) return null;
+          return (
+            <div className={`text-[15px] ${MUTED}`}>
+              Vazão do rio (ANA): <strong className="font-extrabold text-[var(--hm-text)]">{riverFlowFmt(flow.vazaoM3s)} m³/s</strong>
+            </div>
+          );
+        })()}
       </section>
 
       {/* c) COTAS DE REFERÊNCIA */}

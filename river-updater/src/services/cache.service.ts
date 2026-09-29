@@ -395,6 +395,30 @@ export class CacheService {
     return rows;
   }
 
+  private static riverFlowCache: { data: any[]; cachedAt: number } | null = null;
+  private static RIVER_FLOW_TTL_MS = 15 * 60 * 1000; // 15 minutos (a ANA publica leitura nova a cada 15 min)
+
+  /**
+   * Vazão real do rio (m³/s) direto da telemetria da ANA, pra toda cidade com estacao_ana
+   * cadastrada (hoje só Lajeado). Independente do pipeline de nível: só lê e cacheia, não
+   * escreve em cities/river_levels.
+   */
+  public static async getRiverFlow(): Promise<any[]> {
+    const now = Date.now();
+    if (this.riverFlowCache && now - this.riverFlowCache.cachedAt < this.RIVER_FLOW_TTL_MS) {
+      return this.riverFlowCache.data;
+    }
+    try {
+      const { FlowCollector } = await import('../collectors/flow.collector.js');
+      const results = await FlowCollector.collectAll();
+      this.riverFlowCache = { data: results, cachedAt: now };
+      return results;
+    } catch (err: any) {
+      LoggerService.warn(this.PREFIX, `getRiverFlow | falha: ${err?.message || err}`);
+      return this.riverFlowCache ? this.riverFlowCache.data : [];
+    }
+  }
+
   /**
    * Invalida todo o cache em memória
    */
@@ -407,5 +431,6 @@ export class CacheService {
     this.damFlowCache = null;
     this.damHistoryCache.clear();
     this.weatherHistoryCache.clear();
+    this.riverFlowCache = null;
   }
 }
