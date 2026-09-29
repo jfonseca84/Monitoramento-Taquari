@@ -356,6 +356,14 @@ const DEFESA_CIVIL_STATION_CODES: Record<string, string> = {
   cotipora: 'DCRS-00057'
 };
 
+// Todas as 12 cabeceiras do Taquari-Antas (5 já existentes do SGB/SACE + 7 novas da Defesa Civil
+// RS). `cities.basin_section` não existe de fato no banco (é só um campo do frontend, mesclado com
+// initialData.ts por slug) — por isso a lista fica hardcoded aqui, igual aos mapas de código acima.
+export const HEADWATER_SLUGS = [
+  'santatereza', 'linhajosejulio', 'passocarreiro', 'linhacolombo', 'passotainhas',
+  ...Object.keys(DEFESA_CIVIL_STATION_CODES)
+];
+
 const DEFESA_CIVIL_CLIENT = 'casa-militar-defesa-civil-rs';
 const DEFESA_CIVIL_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 

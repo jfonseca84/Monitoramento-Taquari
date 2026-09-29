@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { LoggerService } from './logs/logger.service.js';
 import { SupabaseService } from './services/supabase.service.js';
 import { CronService } from './scheduler/cron.service.js';
+import { HEADWATER_SLUGS } from './collectors/river.collector.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
 import { CacheService } from './services/cache.service.js';
 import { WeatherCacheService } from './services/weather-cache.service.js';
@@ -279,7 +280,7 @@ function startHttpServer() {
     if (pathname === '/api/headwater-rain') {
       CacheService.getTelemetryData()
         .then((telemetry) => {
-          const headwaterCities = (telemetry.cities || []).filter((c: any) => c.basin_section === 'cabeceira');
+          const headwaterCities = (telemetry.cities || []).filter((c: any) => HEADWATER_SLUGS.includes(c.slug));
           return WeatherCacheService.getHeadwaterSummaries(headwaterCities);
         })
         .then((data) => {
@@ -504,14 +505,11 @@ const HEADWATER_SEED_CITIES = [
 async function seedHeadwaterCities(): Promise<void> {
   if (process.env.SEED_HEADWATER_CITIES !== '1') return;
   const client = SupabaseService.getClient();
-  const rows = HEADWATER_SEED_CITIES.map((c) => ({
+  // A tabela `cities` real não tem basin/basin_section/classification/station_type/source_origin/
+  // municipality — esses campos só existem no lado do frontend (mesclados com initialData.ts por
+  // slug). Aqui só gravamos as colunas que realmente existem no schema (ver 003_complete_production_schema.sql).
+  const rows = HEADWATER_SEED_CITIES.map(({ municipality, ...c }) => ({
     ...c,
-    basin: 'taquari',
-    basin_section: 'cabeceira',
-    classification: 'cabeceira',
-    station_type: 'Pluviométrica Defesa Civil RS',
-    source_origin: 'Defesa Civil RS',
-    influence_notes: 'Estação de chuva nas cabeceiras do Taquari-Antas (sem monitoramento de nível de rio).',
     active: true
   }));
   const { data, error } = await client.from('cities').upsert(rows, { onConflict: 'slug' }).select('id, slug, name');
