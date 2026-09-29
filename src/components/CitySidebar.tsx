@@ -42,15 +42,6 @@ const DAM_STATUS_DOT: Record<string, string> = {
   indisponivel: '#8A9199'
 };
 
-// Rótulos curtos das bacias/modos, pro seletor compacto no celular (a barra é estreita demais
-// pro nome completo de BASIN_LABELS, ex: "Bacia do Taquari" vira só "Taquari")
-const BASIN_SHORT_LABELS: Record<BasinKey, string> = {
-  taquari: 'Taquari',
-  guaiba: 'Guaíba',
-  barragens: 'Barragens',
-  cabeceiras: 'Cabeceiras'
-};
-
 // Cor do indicador de chuva por faixa de mm em 24h, mesma referência do mapa (BasinMap.tsx)
 const rainDot = (mm: number | null): string => {
   if (mm === null) return '#8A9199';
@@ -112,76 +103,69 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   return (
     <aside className={`w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
 
-      {/* MOBILE MENU TRIGGER (oculto no computador): identificação da cidade/modo à esquerda,
-          seletor de bacia (lado a lado, não mais empilhado) à direita, na mesma barra */}
-      <div className="lg:hidden w-full flex items-center gap-2 px-4 py-3 border-b border-[var(--hm-line-soft)]">
-        <button
-          type="button"
-          onClick={() => {
-            // Abrir este menu recolhe o menu superior
-            if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
-            setMobileMenuOpen((open) => !open);
-          }}
-          aria-expanded={mobileMenuOpen}
-          aria-controls="city-menu-panel"
-          className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
+      {/* Envolve a barra do celular + a lista: "relative" faz a lista (dropdown) se ancorar
+          logo abaixo da barra. No computador vira "contents" (não interfere no layout da coluna). */}
+      <div className="lg:contents relative">
+
+        {/* MOBILE MENU TRIGGER (oculto no computador): seletor de bacia, um botão ao lado do outro,
+            ocupando toda a barra. No modo cotas, mantém o botão único (nome da régua + chevron). */}
+        <div className="lg:hidden w-full flex items-stretch gap-1.5 px-3 py-2 border-b border-[var(--hm-line-soft)]">
+          {cotasMenu ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
+                setMobileMenuOpen((open) => !open);
+              }}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="city-menu-panel"
+              className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
+            >
+              <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: dotColor(currentCity) }} />
+              <span className="flex flex-col items-start min-w-0">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-[var(--hm-muted)]">Cotas de inundação</span>
+                <span className="text-sm font-extrabold truncate notranslate" translate="no">{cotasMenu.selected} m na régua</span>
+              </span>
+              <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform shrink-0 ${mobileMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+          ) : (
+            onChangeBasin && (
+              <>
+                {(Object.keys(BASIN_LABELS) as BasinKey[])
+                  .filter((key) => key !== 'cabeceiras' || CABECEIRAS_ENABLED)
+                  .map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={basin === key}
+                      onClick={() => {
+                        onChangeBasin(key);
+                        if (!mobileMenuOpen) window.dispatchEvent(new Event('close-overlay-menus'));
+                        setMobileMenuOpen(true);
+                      }}
+                      className={`flex-1 min-w-0 px-1 py-1.5 rounded-[6px] text-[10px] leading-[1.15] font-bold text-center cursor-pointer ${
+                        basin === key ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'
+                      }`}
+                    >
+                      {BASIN_LABELS[key]}
+                    </button>
+                  ))}
+              </>
+            )
+          )}
+        </div>
+
+        {/* LISTA DE ESTAÇÕES: no celular abre como dropdown logo ABAIXO da barra de botões
+            (não mais um painel lateral sobre a tela); no computador é a coluna da direita */}
+        <nav
+          id="city-menu-panel"
+          aria-label="Estações da Bacia"
+          className={`${
+            mobileMenuOpen
+              ? 'max-lg:opacity-100 max-lg:translate-y-0'
+              : 'max-lg:opacity-0 max-lg:-translate-y-1 max-lg:invisible max-lg:pointer-events-none'
+          } max-lg:absolute max-lg:left-0 max-lg:right-0 max-lg:top-full max-lg:z-40 max-lg:max-h-[70vh] max-lg:bg-[var(--hm-side)] max-lg:shadow-[0_14px_28px_rgba(0,0,0,0.45)] max-lg:border-b max-lg:border-[var(--hm-line)]/60 max-lg:transition-[opacity,translate,visibility] max-lg:duration-200 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar`}
         >
-          <span
-            className="w-[7px] h-[7px] rounded-full shrink-0"
-            style={{ backgroundColor: damsActive ? DAM_STATUS_DOT[currentDamFlow?.status ?? 'indisponivel'] : cabeceirasActive ? '#4F9BD0' : dotColor(currentCity) }}
-          />
-          <span className="flex flex-col items-start min-w-0">
-            <span className="text-[10px] uppercase tracking-wider font-bold text-[var(--hm-muted)]">
-              {cotasMenu ? 'Cotas de inundação' : damsActive ? 'Barragens' : cabeceirasActive ? 'Cabeceiras' : 'Estações da Bacia'}
-            </span>
-            <span className="text-sm font-extrabold truncate notranslate" translate="no">
-              {cotasMenu ? `${cotasMenu.selected} m na régua` : damsActive ? currentDam!.name : currentCity.name}
-            </span>
-          </span>
-          <ChevronDown className={`w-4 h-4 text-[var(--hm-muted)] transition-transform shrink-0 ${mobileMenuOpen ? 'rotate-180' : ''}`} />
-        </button>
-
-        {!cotasMenu && onChangeBasin && (
-          <div className="flex items-center gap-1 shrink-0 overflow-x-auto no-scrollbar">
-            {(Object.keys(BASIN_LABELS) as BasinKey[])
-              .filter((key) => key !== 'cabeceiras' || CABECEIRAS_ENABLED)
-              .map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={basin === key}
-                  onClick={() => onChangeBasin(key)}
-                  className={`shrink-0 px-2 py-1 rounded-[5px] text-[10px] font-bold whitespace-nowrap cursor-pointer ${
-                    basin === key ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'
-                  }`}
-                >
-                  {BASIN_SHORT_LABELS[key]}
-                </button>
-              ))}
-          </div>
-        )}
-      </div>
-
-      {/* Celular: toque fora do menu (na parte da esquerda) fecha */}
-      <button
-        type="button"
-        aria-label="Fechar menu de estações"
-        tabIndex={mobileMenuOpen ? 0 : -1}
-        onClick={() => setMobileMenuOpen(false)}
-        className={`lg:hidden fixed inset-0 z-30 bg-black/25 cursor-default transition-opacity duration-300 ${mobileMenuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
-      />
-
-      {/* LISTA DE ESTAÇÕES: no celular abre como painel na lateral DIREITA (a página continua visível à esquerda) */}
-      <nav
-        id="city-menu-panel"
-        aria-label="Estações da Bacia"
-        className={`${
-          // Celular/tablet: painel fixo que desliza da direita ao abrir e volta ao fechar (no computador é a coluna da direita)
-          mobileMenuOpen
-            ? 'max-lg:translate-x-0 max-lg:shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
-            : 'max-lg:translate-x-full max-lg:invisible'
-        } max-lg:fixed max-lg:right-0 max-lg:top-14 max-lg:bottom-0 max-lg:w-max max-lg:min-w-[120px] max-lg:max-w-[172px] max-lg:z-40 max-lg:bg-[color-mix(in_srgb,var(--hm-side)_88%,transparent)] max-lg:backdrop-blur-[6px] max-lg:border-l max-lg:border-[var(--hm-line)]/60 max-lg:transition-[translate,visibility,box-shadow] max-lg:duration-300 max-lg:ease-out flex flex-col flex-1 min-h-0 overflow-y-auto no-scrollbar`}
-      >
         {/* MODO COTAS: voltar às cidades + lista de cotas (rola) */}
         {cotasMenu && (
           <>
@@ -360,6 +344,16 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           );
         })}
       </nav>
+      </div>
+
+      {/* Celular: toque fora do menu fecha */}
+      <button
+        type="button"
+        aria-label="Fechar menu de estações"
+        tabIndex={mobileMenuOpen ? 0 : -1}
+        onClick={() => setMobileMenuOpen(false)}
+        className={`lg:hidden fixed inset-0 z-30 bg-black/25 cursor-default transition-opacity duration-300 ${mobileMenuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+      />
 
     </aside>
   );
