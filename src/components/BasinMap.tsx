@@ -374,8 +374,9 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       }
     } else if (basin === 'cabeceiras') {
       // As 12 estações de chuva ficam espalhadas por uma área bem maior que as barragens (da
-      // Serra Gaúcha aos Campos de Cima da Serra), então usa uma folga menor por ponto.
-      const pad = 0.04;
+      // Serra Gaúcha aos Campos de Cima da Serra); os círculos com o valor em mm são maiores que
+      // os pontinhos de estação comuns, por isso a folga por ponto também é maior.
+      const pad = 0.07;
       for (const c of cabeceiraCities) {
         add(c.longitude - pad, c.latitude - pad);
         add(c.longitude + pad, c.latitude + pad);
@@ -741,34 +742,53 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
             </g>
           )}
 
-          {/* Estações de chuva das cabeceiras (modo "Cabeceiras"): clicáveis, selecionam a cidade */}
+          {/* Estações de chuva das cabeceiras (modo "Cabeceiras"): círculo com o valor em mm dentro,
+              igual ao padrão de referência (mapa de pluviômetros), em vez de um pontinho + rótulo */}
           {headwaterMarkers.length > 0 && (
             <g>
-              {headwaterMarkers.map(({ city, p, rain, on }) => (
-                <g
-                  key={city.id}
-                  className="cursor-pointer select-none"
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${city.name}: chuva 24h ${rainFmt(rain?.rain24h ?? null)} mm`}
-                  onClick={() => onSelectCity(city)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onSelectCity(city);
-                    }
-                  }}
-                >
-                  <circle cx={p[0]} cy={p[1]} r={on ? 11 : 8} fill={rainColor(rain?.rain24h ?? null)} fillOpacity={0.22} pointerEvents="none" />
-                  <circle cx={p[0]} cy={p[1]} r={on ? 7 : 5.5} fill={rainColor(rain?.rain24h ?? null)} stroke={on ? 'var(--map-pin-on)' : 'var(--map-halo)'} strokeWidth={on ? 2.4 : 1.8} />
-                  <text x={p[0] + 13} y={p[1] - 2} fontSize={on ? 12 : 10.5} fontWeight={800} fill="var(--map-text)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
-                    {city.name}
-                  </text>
-                  <text x={p[0] + 13} y={p[1] + 12} fontSize={9.5} fontWeight={600} fill="var(--map-soft)" stroke="var(--map-halo)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
-                    {`${rainFmt(rain?.rain24h ?? null)} mm`}
-                  </text>
-                </g>
-              ))}
+              {headwaterMarkers.map(({ city, p, rain, on }) => {
+                const color = rainColor(rain?.rain24h ?? null);
+                const hasValue = typeof rain?.rain24h === 'number';
+                const r = on ? 29 : 24;
+                return (
+                  <g
+                    key={city.id}
+                    className="cursor-pointer select-none"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${city.name}: chuva 24h ${rainFmt(rain?.rain24h ?? null)} mm`}
+                    onClick={() => onSelectCity(city)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectCity(city);
+                      }
+                    }}
+                  >
+                    <circle cx={p[0]} cy={p[1]} r={r} fill="var(--map-card-bg)" stroke={color} strokeWidth={on ? 4 : 3} />
+                    <text x={p[0]} y={p[1] - 1} textAnchor="middle" fontSize={on ? 15 : 13} fontWeight={800} fill={color}>
+                      {hasValue ? rainFmt(rain!.rain24h) : 'N/D'}
+                    </text>
+                    <text x={p[0]} y={p[1] + 13} textAnchor="middle" fontSize={9} fontWeight={700} fill={color} opacity={0.85}>
+                      mm
+                    </text>
+                    <text
+                      x={p[0]}
+                      y={p[1] + r + 14}
+                      textAnchor="middle"
+                      fontSize={on ? 12 : 10.5}
+                      fontWeight={800}
+                      fill="var(--map-text)"
+                      stroke="var(--map-halo)"
+                      strokeWidth={3}
+                      paintOrder="stroke"
+                      strokeLinejoin="round"
+                    >
+                      {city.name}
+                    </text>
+                  </g>
+                );
+              })}
             </g>
           )}
         </svg>
