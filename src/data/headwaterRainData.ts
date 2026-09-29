@@ -36,6 +36,7 @@ export function fetchHeadwaterRain(): Promise<HeadwaterRainSummary[]> {
 export interface WeatherHistoryRow {
   recorded_at: string;
   precipitation_mm: number | null;
+  rain_1h_mm: number | null;
   rain_24h_mm: number | null;
   source: string | null;
 }

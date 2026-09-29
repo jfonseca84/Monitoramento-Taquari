@@ -380,7 +380,7 @@ export class CacheService {
     const since = new Date(now - hours * 60 * 60 * 1000).toISOString();
     const { data, error } = await client
       .from('weather_readings')
-      .select('recorded_at, precipitation_mm, rain_24h_mm, source')
+      .select('recorded_at, precipitation_mm, rain_1h_mm, rain_24h_mm, source')
       .eq('city_id', cityId)
       .gte('recorded_at', since)
       .order('recorded_at', { ascending: false });

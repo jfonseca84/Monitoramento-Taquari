@@ -94,7 +94,10 @@ export const HeadwaterHero: React.FC<HeadwaterHeroProps> = ({ selectedCity }) =>
     const time = d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
     const sameDay = d.toLocaleDateString('en-CA', { timeZone: TZ }) === todayKey;
     const label = sameDay ? time : `${d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${time}`;
-    return { key: r.recorded_at, label, mm: r.precipitation_mm };
+    // Prefere rain_1h_mm (medido pela Defesa Civil RS/ANA quando disponível, senão o modelo) em vez
+    // de precipitation_mm (sempre a estimativa crua do Open-Meteo) — senão o valor de cada hora
+    // não bate com o total medido de 24h mostrado acima, mesmo vindo da mesma estação/horário.
+    return { key: r.recorded_at, label, mm: r.rain_1h_mm ?? r.precipitation_mm };
   });
   const maxMm = Math.max(1, ...hourlyRows.map((r) => r.mm ?? 0));
   const toPct = (v: number) => Math.max(0, Math.min(100, (v / maxMm) * 100));
