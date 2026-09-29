@@ -63,6 +63,7 @@ export const TermsContent: React.FC = () => (
       items={[
         'Não é permitido tentar sobrecarregar, invadir ou comprometer o funcionamento do site ou de seus sistemas.',
         'Não é permitido copiar, reproduzir ou redistribuir o conteúdo do site de forma que sugira ser fonte oficial ou substitua a atribuição às fontes originais (SGB/ANA).',
+        'Os dados de nível e vazão dos rios são de interesse público e podem ser consultados livremente por pessoas. Já o código-fonte, a arquitetura de coleta e a forma como os dados são obtidos e combinados são de propriedade do mantenedor do site — não é permitido raspar (scraping), reproduzir a arquitetura, treinar modelos de inteligência artificial com o conteúdo do site, ou criar serviços concorrentes a partir dessa engenharia, sem autorização prévia por escrito.',
         'O site pode restringir o acesso de quem descumprir estes termos.'
       ]}
     />

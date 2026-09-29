@@ -11,6 +11,25 @@ export interface TelemetryPayload {
   expiresAt: string;
 }
 
+// A API pública não deve expor o domínio real de onde raspamos cada leitura (nivelguaiba.com.br,
+// niveldosrios.guerreirosdohumaita.com.br) — isso equivale a publicar o "como replicar" da nossa
+// coleta. Troca pelo nome da fonte oficial por trás do dado, sem mudar o que fica salvo no banco
+// (a lógica de PREFERRED_SOURCE em river.collector.ts continua usando o valor real, internamente).
+const SOURCE_LABELS: Record<string, string> = {
+  'nivelguaiba.com.br': 'SGB/CPRM',
+  'niveldosrios.guerreirosdohumaita.com.br': 'Rede de Sensores Automáticos',
+  'telemetria.ana.gov.br': 'ANA',
+  'ana.gov.br': 'ANA',
+  'ceran.com.br': 'CERAN'
+};
+function publicSourceLabel(origin: string | null | undefined): string | null {
+  if (!origin) return origin ?? null;
+  for (const [domain, label] of Object.entries(SOURCE_LABELS)) {
+    if (origin.includes(domain)) return label;
+  }
+  return 'Fonte oficial';
+}
+
 export class CacheService {
   private static PREFIX = 'CacheService';
   private static telemetryCache: TelemetryPayload | null = null;
@@ -72,7 +91,9 @@ export class CacheService {
           current_level: latest?.level ?? city.current_level ?? 0,
           rate_of_change: latest?.rate_of_change ?? city.rate_of_change ?? 0,
           trend: latest?.trend ?? city.trend ?? 'estavel',
-          last_updated: latest?.recorded_at || city.updated_at || city.last_updated
+          last_updated: latest?.recorded_at || city.updated_at || city.last_updated,
+          source_origin: publicSourceLabel(city.source_origin),
+          estacao_ana: undefined // código interno da ANA: não expor na API pública
         };
       });
 
@@ -128,7 +149,10 @@ export class CacheService {
     }
     const { data } = await query.order('recorded_at', { ascending: false }).limit(limit);
 
-    const result = (data || []).slice().reverse();
+    const result = (data || [])
+      .slice()
+      .reverse()
+      .map((row: any) => ({ ...row, source_origin: publicSourceLabel(row.source_origin), station_id: undefined }));
     this.historyCache.set(key, { data: result, cachedAt: now });
     return result;
   }

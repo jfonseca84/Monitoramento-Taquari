@@ -45,6 +45,32 @@ const MIME_TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+// Rate limit simples por IP nas rotas /api/*: não impede acesso normal (um visitante real nunca
+// chega perto do limite), mas encarece bastante raspagem automatizada em massa. Em memória — reseta
+// a cada deploy/restart, o que é aceitável pro objetivo (desencorajar scraping, não é autenticação).
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 120; // por IP, por minuto, somando todas as rotas /api/*
+const rateLimitHits = new Map<string, { count: number; windowStart: number }>();
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const entry = rateLimitHits.get(ip);
+  if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
+    rateLimitHits.set(ip, { count: 1, windowStart: now });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > RATE_LIMIT_MAX;
+}
+
+// Evita que o Map cresça sem limite com IPs que não voltam mais
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of rateLimitHits) {
+    if (now - entry.windowStart > RATE_LIMIT_WINDOW_MS * 5) rateLimitHits.delete(ip);
+  }
+}, 5 * 60_000);
+
 function startHttpServer() {
   const distDir = path.resolve(process.cwd(), 'dist');
   const publicDir = path.resolve(process.cwd(), 'public');
@@ -62,6 +88,15 @@ function startHttpServer() {
       res.writeHead(204);
       res.end();
       return;
+    }
+
+    if (pathname.startsWith('/api/')) {
+      const ip = (req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+      if (isRateLimited(ip)) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60' });
+        res.end(JSON.stringify({ error: 'Muitas requisições. Tente novamente em instantes.' }));
+        return;
+      }
     }
 
     // Endpoint exclusivo de saúde do Worker
