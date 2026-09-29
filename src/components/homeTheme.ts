@@ -53,23 +53,18 @@ export const SECTION_PAD = 'px-5 sm:pr-9 sm:pl-[clamp(24px,5vw,86px)] lg:pl-[86p
 // teste no Railway), sem afetar produção. Mesmo padrão do COTAS_ENABLED em data/floodMaps.ts.
 export const CABECEIRAS_ENABLED: boolean = import.meta.env.DEV || import.meta.env.VITE_CABECEIRAS_ENABLED === 'true';
 
-// 7 estações novas da Defesa Civil RS nas cabeceiras (só chuva, sem nível de rio). Só entram no
-// cálculo de "chuva nas cabeceiras" da página inicial quando CABECEIRAS_ENABLED, pra não mudar os
-// números já exibidos em produção antes da aba nova ser aprovada.
-const NEW_HEADWATER_SLUGS = [
-  'bomjesus', 'saofranciscopaula', 'muitoscapoes', 'protasioalves', 'antonioprado', 'guapore', 'cotipora'
-];
-
 // "barragens" e "cabeceiras" não são bacias com cidades próprias: são modos do mapa — o primeiro
 // mostra as barragens do rio das Antas (acima de Lajeado/Estrela) e a vazão liberada por elas, o
 // segundo mostra todas as estações de chuva das cabeceiras do Taquari-Antas.
+// As 7 estações novas da Defesa Civil RS (só chuva, sem nível de rio) NÃO entram aqui: elas
+// aparecem somente em "Cabeceiras" (filtradas por basin_section === 'cabeceira' no mapa/menu),
+// nunca na lista/mapa de "Bacia do Taquari", que é só de estações com nível de rio.
 export type BasinKey = 'taquari' | 'guaiba' | 'barragens' | 'cabeceiras';
 export const BASIN_STATIONS: Record<BasinKey, string[]> = {
   taquari: [
     'santatereza', 'linhajosejulio', 'passocarreiro', 'linhacolombo', 'passotainhas',
     'barradofao', 'mucum', 'encantado', 'rocasales', 'lajeado', 'estrela',
-    'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari',
-    ...(CABECEIRAS_ENABLED ? NEW_HEADWATER_SLUGS : [])
+    'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari'
   ],
   guaiba: [
     'donafrancisca', 'cachoeiradosul', 'riopardo', 'feliz', 'saosebastiaodocai',
