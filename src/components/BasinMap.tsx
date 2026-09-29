@@ -286,6 +286,59 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
   const setSelectedDamName = onSelectDamName ?? setInternalSelectedDamName;
   const [headwaterRain, setHeadwaterRain] = useState<HeadwaterRainSummary[]>([]);
 
+  // Zoom (roda do mouse/pinça) e arraste (clique e arraste) no desenho do mapa. `zoom`/`pan` são
+  // aplicados como transform num <g> que envolve todo o conteúdo do SVG; o valor inicial (1, 0,0)
+  // é o enquadramento já calculado por `projection` (ajustado à bacia/estações).
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const dragRef = useRef<{ startX: number; startY: number; panX: number; panY: number; moved: boolean } | null>(null);
+  const ZOOM_MIN = 1;
+  const ZOOM_MAX = 6;
+
+  // Trocar de bacia/modo (ou de estação, no mobile) volta ao enquadramento original
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [basin]);
+
+  // Zoom com a roda do mouse, ancorado no cursor. Precisa de um listener nativo (passive: false)
+  // porque o onWheel do React não consegue bloquear o scroll da página de forma confiável.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      setZoom((prevZoom) => {
+        const nextZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, prevZoom * (e.deltaY > 0 ? 0.9 : 1.1)));
+        const ratio = nextZoom / prevZoom;
+        setPan((prevPan) => ({ x: mx - (mx - prevPan.x) * ratio, y: my - (my - prevPan.y) * ratio }));
+        return nextZoom;
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const handleMapPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (zoom <= ZOOM_MIN) return; // sem zoom, não tem o que arrastar
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    dragRef.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y, moved: false };
+  };
+  const handleMapPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
+    if (d.moved) setPan({ x: d.panX + dx, y: d.panY + dy });
+  };
+  const handleMapPointerUp = () => {
+    dragRef.current = null;
+  };
+
   // Vazão das barragens: só busca quando o modo "Barragens" está ativo
   useEffect(() => {
     if (basin !== 'barragens') return;
@@ -560,7 +613,13 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
     <div
       ref={containerRef}
       id="mapa-estacoes"
-      className="relative w-full h-full min-h-[420px] bg-[var(--map-bg)] text-[var(--map-text)] overflow-hidden font-[family-name:Figtree,system-ui,sans-serif]"
+      className={`relative w-full h-full min-h-[420px] bg-[var(--map-bg)] text-[var(--map-text)] overflow-hidden font-[family-name:Figtree,system-ui,sans-serif] ${
+        zoom > ZOOM_MIN ? (dragRef.current ? 'cursor-grabbing' : 'cursor-grab') : ''
+      }`}
+      onPointerDown={handleMapPointerDown}
+      onPointerMove={handleMapPointerMove}
+      onPointerUp={handleMapPointerUp}
+      onPointerLeave={handleMapPointerUp}
     >
       {/* SELETOR DE BACIA: bacias lado a lado; "Barragens" numa linha abaixo, à parte */}
       <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1" role="tablist" aria-label="Bacia exibida">
@@ -595,6 +654,9 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
 
       {projection && (
         <svg width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} className="block" role="img" aria-label={config.aria}>
+          {/* Zoom (roda do mouse) e arraste aplicados aqui: todo o conteúdo do mapa mora dentro
+              deste <g>, os elementos fixos da tela (legenda, seletor de bacia) ficam fora do SVG */}
+          <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
           {/* Desenho da bacia: contorno claro e bem visível, preenchimento sólido em azul-acinzentado */}
           <g>
             {basinPaths.map((b) => (
@@ -797,25 +859,14 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
                     <text x={textCX} y={pillCY + fontSize * 0.36} textAnchor="middle" fontSize={fontSize} fontWeight={800} fill="var(--map-text)">
                       {text}
                     </text>
-                    <text
-                      x={p[0]}
-                      y={p[1] + 15}
-                      textAnchor="middle"
-                      fontSize={on ? 12 : 10.5}
-                      fontWeight={800}
-                      fill="var(--map-text)"
-                      stroke="var(--map-halo)"
-                      strokeWidth={3}
-                      paintOrder="stroke"
-                      strokeLinejoin="round"
-                    >
-                      {city.name}
-                    </text>
+                    {/* Sem o nome da estação aqui: já aparece na lista lateral; no mapa cheio de
+                        pontos, o nome só ia se sobrepor. Fica só a pastilha com o valor. */}
                   </g>
                 );
               })}
             </g>
           )}
+          </g>
         </svg>
       )}
 
