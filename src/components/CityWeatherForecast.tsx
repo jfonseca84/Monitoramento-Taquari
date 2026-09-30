@@ -352,7 +352,13 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     const rainy = PERIODS.filter((_, i) => totalPer >= 0.5 && perMm[i] >= totalPer * 0.25).map((p) => p.name);
     const timing = rainy.length ? `, com chuva prevista ${rainy.join(' e ')}` : '';
 
-    if (worst < 5) return `Sem chuva significativa prevista para ${when} (${mm(v)} em ${cityName}).${cab !== null ? ` Nas cabeceiras, a previsão é de ${mm(c)} nas próximas 72h.` : ''} Sem risco de alagamento ou de enchente por chuva nesse período.`;
+    // No dia de hoje, "v" soma só a partir de agora (o que já choveu antes não entra aqui) — por
+    // isso, quando for hoje, o texto fala do "restante do dia" e não do dia inteiro, pra não parecer
+    // que negou uma chuva que já caiu mais cedo no mesmo dia.
+    if (worst < 5) {
+      const whenNoRain = day.dateKey === todayKey ? 'o restante do dia' : when;
+      return `Sem chuva significativa prevista para ${whenNoRain} (${mm(v)} em ${cityName}).${cab !== null ? ` Nas cabeceiras, a previsão é de ${mm(c)} nas próximas 72h.` : ''} Sem risco de alagamento ou de enchente por chuva nesse período.`;
+    }
 
     const where =
       c >= 10 && v < 10
