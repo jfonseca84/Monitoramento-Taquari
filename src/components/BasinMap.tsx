@@ -626,17 +626,17 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1" role="tablist" aria-label="Bacia exibida">
         <div className="flex items-center gap-0.5 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm">
           {(['taquari', 'guaiba'] as BasinKey[]).map((key) => (
-            <button key={key} type="button" role="tab" aria-selected={basin === key} onClick={() => onChangeBasin(key)} className={tabClass(basin === key)}>
+            <button key={key} type="button" role="tab" aria-selected={basin === key} onClick={(e) => { onChangeBasin(key); e.currentTarget.blur(); }} className={tabClass(basin === key)}>
               {BASIN_LABELS[key]}
             </button>
           ))}
         </div>
         <div className="flex items-center gap-0.5 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm">
-          <button type="button" role="tab" aria-selected={basin === 'barragens'} onClick={() => onChangeBasin('barragens')} className={tabClass(basin === 'barragens')}>
+          <button type="button" role="tab" aria-selected={basin === 'barragens'} onClick={(e) => { onChangeBasin('barragens'); e.currentTarget.blur(); }} className={tabClass(basin === 'barragens')}>
             {BASIN_LABELS.barragens}
           </button>
           {CABECEIRAS_ENABLED && (
-            <button type="button" role="tab" aria-selected={basin === 'cabeceiras'} onClick={() => onChangeBasin('cabeceiras')} className={tabClass(basin === 'cabeceiras')}>
+            <button type="button" role="tab" aria-selected={basin === 'cabeceiras'} onClick={(e) => { onChangeBasin('cabeceiras'); e.currentTarget.blur(); }} className={tabClass(basin === 'cabeceiras')}>
               {BASIN_LABELS.cabeceiras}
             </button>
           )}

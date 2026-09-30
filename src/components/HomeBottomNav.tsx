@@ -32,8 +32,14 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({ activeTab, onNavig
       label: 'Estações',
       Icon: MapPin,
       on: stationsOpen,
-      // Abre o menu de estações (painel da direita) que já existe na página
-      onClick: () => window.dispatchEvent(new Event('toggle-station-menu'))
+      // Abre o menu de estações (painel da direita) que já existe na página. Sobe a página ao
+      // topo antes: o painel é fixo na tela (independe da rolagem), mas se o usuário abrir com a
+      // página rolada lá embaixo, o restante da tela (atrás do painel) fica com o conteúdo de
+      // onde ele estava — parecendo que "não abriu nada" no lugar certo.
+      onClick: () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.dispatchEvent(new Event('toggle-station-menu'));
+      }
     },
     { id: 'dados', label: 'Dados', Icon: BarChart3, on: activeTab === 'historico' && !stationsOpen, onClick: () => onNavigate('historico') },
     { id: 'sobre', label: 'Sobre', Icon: Info, on: false, onClick: () => onNavigate('sobre') },

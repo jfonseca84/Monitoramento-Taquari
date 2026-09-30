@@ -54,9 +54,18 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>('inicio');
   const ENABLED_TABS = ['inicio', 'historico', 'contato', 'sobre'];
 
+  // Sobe ao topo da página; usada ao trocar de aba e também ao clicar em "Início" já estando nela
+  // (nesse caso o React não dispara o efeito de troca de aba, porque o valor não muda).
+  const scrollToTop = () => {
+    if (typeof window === 'undefined') return;
+    window.scrollTo({ top: 0 });
+    document.querySelectorAll<HTMLElement>('[data-main-scroll]').forEach((el) => { el.scrollTop = 0; });
+  };
   const handleTabChange = (tab: string) => {
     if (!ENABLED_TABS.includes(tab)) return;
+    const samePage = tab === activeTab;
     setActiveTab(tab);
+    if (samePage) scrollToTop(); // já estava nessa aba: o efeito abaixo não dispara sozinho
     if (typeof window !== 'undefined') {
       if (tab === 'defesa-civil') {
         try {
@@ -71,9 +80,7 @@ export default function App() {
   };
   // Ao trocar de página (Sobre, Histórico...), ela sempre abre no início. Trocar de CIDADE não passa por aqui: a posição é mantida.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    window.scrollTo({ top: 0 });
-    document.querySelectorAll<HTMLElement>('[data-main-scroll]').forEach((el) => { el.scrollTop = 0; });
+    scrollToTop();
   }, [activeTab]);
   const [cities, setCities] = useState<City[]>([]);
   const [selectedCity, setSelectedCity] = useState<City | null>(null);
