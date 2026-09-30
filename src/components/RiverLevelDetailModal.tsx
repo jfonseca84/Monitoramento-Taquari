@@ -123,11 +123,9 @@ export const RiverLevelDetailModal: React.FC<RiverLevelDetailModalProps> = ({
     { id: 'all', label: 'TODO PERÍODO' }
   ];
 
-  // Source URL
+  // Source URL: o link em si continua indo pra fonte real, mas o texto exibido não expõe o
+  // domínio de terceiros (mesma linha do rodapé: fontes oficiais genéricas, sem apontar pra quem raspar).
   const sourceUrl = selectedCity.camera_url || `https://nivelguaiba.com.br/${selectedCity.slug}`;
-  const sourceName = sourceUrl.includes('niveluruguay')
-    ? 'niveluruguay.com.br'
-    : 'nivelguaiba.com.br';
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 md:p-4 overflow-y-auto">
@@ -410,7 +408,7 @@ export const RiverLevelDetailModal: React.FC<RiverLevelDetailModalProps> = ({
             className="text-cyan-400 hover:text-cyan-300 hover:underline flex items-center gap-1.5 transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            <span>Ver fonte no {sourceName}</span>
+            <span>Ver fonte oficial</span>
           </a>
 
           {onNavigateToMap && (

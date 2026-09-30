@@ -230,7 +230,7 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
                   FONTES OFICIAIS
                 </h4>
                 <p className="text-xs leading-[1.6] text-[var(--hm-soft)]">
-                  Defesa Civil Estadual, Prefeituras Municipais, Rede de Sensores Automáticos do CPRM/ANA | SGB Bacia Rio Taquari | Projeto Guerreiros do Humaitá Nível dos Rios | Nível Guaíba.
+                  Defesa Civil Estadual, Prefeituras Municipais, Rede de Sensores Automáticos do CPRM/ANA | SGB Bacia Rio Taquari.
                 </p>
               </div>
             </div>
