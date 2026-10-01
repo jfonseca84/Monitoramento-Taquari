@@ -11,6 +11,14 @@ interface FloodEventRow {
   peakAt: string;
   peakLevel: number;
   ongoing: boolean;
+  durationFormatted?: string;
+  durationDays?: number;
+  avgLevel?: number;
+  totalElevation?: number;
+  accumulatedRainMm?: number;
+  accumulatedRainPeriod?: string;
+  maxRain24hMm?: number;
+  maxRain24hDate?: string;
 }
 
 // Converte um episódio detectado pelo /api/flood-events (dados reais do river_levels: o nível
@@ -37,7 +45,15 @@ const floodEventRowToEvent = (row: FloodEventRow, city: City): HistoricalFloodEv
     shortPeak: fmt(row.peakAt),
     startDateTime: fmt(row.startAt),
     endDateTime: row.ongoing ? 'Em andamento' : fmt(row.endAt),
-    description: `Detectado automaticamente pelo monitoramento em tempo real do site (ultrapassou a cota de inundação de ${city.flood_level} m).`
+    durationFormatted: row.durationFormatted,
+    durationDays: row.durationDays,
+    avgLevel: row.avgLevel,
+    totalElevation: row.totalElevation,
+    accumulatedRainMm: row.accumulatedRainMm,
+    accumulatedRainPeriod: row.accumulatedRainPeriod,
+    maxRain24hMm: row.maxRain24hMm,
+    maxRain24hDate: row.maxRain24hDate,
+    description: `Detectado automaticamente pelo monitoramento em tempo real do site (ultrapassou a cota de inundação de ${city.flood_level} m). Duração, nível médio e elevação vêm das leituras reais do nível durante o evento${row.accumulatedRainMm !== undefined ? '; a chuva, da medição por pluviômetro nas cabeceiras' : ''}. Vazão e volume não são medidos pelo sistema e por isso não aparecem aqui.`
   };
 };
 

@@ -235,6 +235,16 @@ const ANA_RAIN_STATION_CODES: Record<string, string> = {
   santatereza: '86472600'
 };
 
+// Estações de CABECEIRA da bacia do Taquari (onde a chuva de uma cheia cai primeiro, antes do rio
+// subir lá embaixo). Usadas para reconstituir a chuva real de um evento já ocorrido.
+export const TAQUARI_HEADWATER_CODES: string[] = [
+  ANA_RAIN_STATION_CODES.santatereza,
+  ANA_RAIN_STATION_CODES.linhajosejulio,
+  ANA_RAIN_STATION_CODES.passocarreiro,
+  ANA_RAIN_STATION_CODES.linhacolombo,
+  ANA_RAIN_STATION_CODES.passotainhas
+];
+
 export interface AnaRain {
   rain1h: number;
   rain6h: number;
@@ -447,6 +457,72 @@ export async function fetchDefesaCivilRain(catalogCities: DBCity[] = [], failure
     for (const [slug] of wanted) failures?.set(slug, err?.message || String(err));
   }
   return out;
+}
+
+export interface AnaRainWindow {
+  totalMm: number;
+  max24hMm: number;
+  max24hStartMs: number;
+  samples: number;
+}
+
+/**
+ * Chuva MEDIDA (pluviômetro da ANA) de UMA estação num intervalo de datas já encerrado (ex.: o período
+ * de uma cheia passada). Diferente de fetchAnaRain (que olha as últimas N horas a partir de agora),
+ * esta função aceita qualquer [fromMs, toMs] e devolve o total do período e o maior acumulado em
+ * qualquer janela de 24h dentro dele. Usada só para preencher o histórico de enchentes com dados
+ * reais medidos — nunca estimados.
+ */
+export async function fetchAnaRainWindow(stationCode: string, fromMs: number, toMs: number): Promise<AnaRainWindow | null> {
+  const brDate = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  // Um dia de folga de cada lado: a API da ANA recorta por dia civil, não por hora exata
+  const dataInicio = brDate(fromMs - 24 * 60 * 60 * 1000);
+  const dataFim = brDate(toMs + 24 * 60 * 60 * 1000);
+  const apiUrl = `https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${stationCode}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
+
+  try {
+    const xml = await fetchAnaRainText(apiUrl);
+    const samples: { ms: number; mm: number }[] = [];
+    for (const block of xml.matchAll(/<DadosHidrometereologicos[^>]*>([\s\S]*?)<\/DadosHidrometereologicos>/g)) {
+      const dt = /<DataHora>\s*([^<]*?)\s*<\/DataHora>/.exec(block[1])?.[1];
+      const chuva = /<Chuva>\s*([^<]*?)\s*<\/Chuva>/.exec(block[1])?.[1];
+      if (!dt || !chuva) continue;
+      const mm = Number(chuva);
+      const ms = new Date(dt.replace(' ', 'T') + '-03:00').getTime();
+      if (isNaN(mm) || isNaN(ms) || mm < 0 || ms < fromMs || ms > toMs) continue;
+      samples.push({ ms, mm });
+    }
+    if (samples.length === 0) return null;
+    samples.sort((a, b) => a.ms - b.ms);
+
+    const totalMm = samples.reduce((acc, s) => acc + s.mm, 0);
+
+    // Maior chuva em qualquer janela de 24h dentro do período (soma com janela deslizante)
+    let max24hMm = 0;
+    let max24hStartMs = samples[0].ms;
+    let left = 0;
+    let windowSum = 0;
+    for (let right = 0; right < samples.length; right++) {
+      windowSum += samples[right].mm;
+      while (samples[right].ms - samples[left].ms > 24 * 60 * 60 * 1000) {
+        windowSum -= samples[left].mm;
+        left++;
+      }
+      if (windowSum > max24hMm) {
+        max24hMm = windowSum;
+        max24hStartMs = samples[left].ms;
+      }
+    }
+
+    return {
+      totalMm: Number(totalMm.toFixed(1)),
+      max24hMm: Number(max24hMm.toFixed(1)),
+      max24hStartMs,
+      samples: samples.length
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchFromANA(catalogCities: DBCity[] = []): Promise<RawStationPayload[]> {

@@ -1,6 +1,7 @@
 import { SupabaseService } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { DAM_STATIONS, fetchCeranDamRows, parseCeranDate } from '../collectors/dam.collector.js';
+import { TAQUARI_HEADWATER_CODES, fetchAnaRainWindow } from '../collectors/river.collector.js';
 
 export interface TelemetryPayload {
   cities: any[];
@@ -243,7 +244,7 @@ export class CacheService {
 
     const { data: city, error: cityErr } = await client
       .from('cities')
-      .select('id, flood_level')
+      .select('id, flood_level, basin')
       .eq('id', cityId)
       .single();
     if (cityErr || !city) throw new Error(cityErr?.message || 'Cidade não encontrada');
@@ -273,14 +274,19 @@ export class CacheService {
 
     // Agrupa leituras próximas no tempo em episódios; um espaçamento maior que FLOOD_EVENT_GAP_MS
     // indica que o nível caiu abaixo da cota entre elas e depois subiu de novo (outra cheia).
+    // sumLevel/count acumulam só enquanto o evento está aberto, para o nível médio real do episódio
+    // (média das leituras medidas acima da cota, sem estimar nada fora desse intervalo).
     const events: Array<{
       startAt: string;
       endAt: string;
       peakAt: string;
       peakLevel: number;
+      startLevel: number;
+      sumLevel: number;
+      count: number;
       ongoing: boolean;
     }> = [];
-    let current: { startAt: string; endAt: string; peakAt: string; peakLevel: number } | null = null;
+    let current: { startAt: string; endAt: string; peakAt: string; peakLevel: number; startLevel: number; sumLevel: number; count: number } | null = null;
     let prevMs = -Infinity;
 
     for (const row of rows) {
@@ -288,9 +294,11 @@ export class CacheService {
       const ms = new Date(row.recorded_at).getTime();
       if (!current || ms - prevMs > this.FLOOD_EVENT_GAP_MS) {
         if (current) events.push({ ...current, ongoing: false });
-        current = { startAt: row.recorded_at, endAt: row.recorded_at, peakAt: row.recorded_at, peakLevel: level };
+        current = { startAt: row.recorded_at, endAt: row.recorded_at, peakAt: row.recorded_at, peakLevel: level, startLevel: level, sumLevel: level, count: 1 };
       } else {
         current.endAt = row.recorded_at;
+        current.sumLevel += level;
+        current.count += 1;
         if (level > current.peakLevel) {
           current.peakLevel = level;
           current.peakAt = row.recorded_at;
@@ -304,8 +312,54 @@ export class CacheService {
       events.push({ ...current, ongoing });
     }
 
-    this.floodEventsCache.set(cityId, { data: events, cachedAt: now });
-    return events;
+    // Duração, nível médio e elevação total: tudo calculado em cima das leituras reais do próprio
+    // evento (início = quando cruzou a cota, fim = última leitura acima dela, ou agora, se em curso).
+    const enriched = events.map((e) => {
+      const startMs = new Date(e.startAt).getTime();
+      const endMs = e.ongoing ? Date.now() : new Date(e.endAt).getTime();
+      const durationMs = Math.max(0, endMs - startMs);
+      const durationDays = Number((durationMs / 86400000).toFixed(2));
+      const days = Math.floor(durationMs / 86400000);
+      const hours = Math.floor((durationMs % 86400000) / 3600000);
+      const durationFormatted = days > 0 ? `${days}d ${hours}h` : `${hours}h`;
+      return {
+        ...e,
+        durationFormatted,
+        durationDays,
+        avgLevel: Number((e.sumLevel / e.count).toFixed(2)),
+        totalElevation: Number((e.peakLevel - e.startLevel).toFixed(2))
+      };
+    });
+
+    // Chuva medida nas cabeceiras do Vale do Taquari durante cada evento (só para a bacia do Taquari;
+    // é onde há pluviômetros da ANA hoje). Dado real medido, não estimado — fica ausente quando a ANA
+    // não responde, em vez de inventar um número.
+    const withRain = await Promise.all(
+      enriched.map(async (e) => {
+        if (city.basin !== 'taquari') return e;
+        const fromMs = new Date(e.startAt).getTime();
+        const toMs = e.ongoing ? Date.now() : new Date(e.endAt).getTime();
+        const windows = (
+          await Promise.all(TAQUARI_HEADWATER_CODES.map((code) => fetchAnaRainWindow(code, fromMs, toMs)))
+        ).filter((w): w is NonNullable<typeof w> => w !== null && w.samples > 0);
+        if (windows.length === 0) return e;
+        const accumulatedRainMm = Number((windows.reduce((a, w) => a + w.totalMm, 0) / windows.length).toFixed(1));
+        const maxRain24hMm = Number((windows.reduce((a, w) => a + w.max24hMm, 0) / windows.length).toFixed(1));
+        // Data da janela de 24h mais chuvosa: usa a da estação onde ela foi maior, só como referência
+        const busiest = windows.reduce((best, w) => (w.max24hMm > best.max24hMm ? w : best), windows[0]);
+        const fmtDay = (ms: number) => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        return {
+          ...e,
+          accumulatedRainMm,
+          accumulatedRainPeriod: `medida nas cabeceiras do Vale do Taquari (${windows.length}/${TAQUARI_HEADWATER_CODES.length} estações), durante o evento`,
+          maxRain24hMm,
+          maxRain24hDate: `${fmtDay(busiest.max24hStartMs)} – ${fmtDay(busiest.max24hStartMs + 24 * 60 * 60 * 1000)}`
+        };
+      })
+    );
+
+    this.floodEventsCache.set(cityId, { data: withRain, cachedAt: now });
+    return withRain;
   }
 
   private static damFlowCache: { data: any[]; cachedAt: number } | null = null;
