@@ -327,7 +327,10 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     const worst = Math.max(v, c);
     const cityName = selectedCity?.name ?? 'a cidade';
     const when = day.dateKey === todayKey ? 'hoje' : idx === 1 ? 'amanhã' : `${day.dayLabel.toLowerCase()} (${day.dateLabel})`;
-    const span = idx === 0 ? 'hoje e nos três próximos dias' : 'os próximos dias';
+    // Nunca usar "hoje" aqui: esse trecho fala da previsão agregada de 72h nas cabeceiras, que pode estar
+    // concentrada num dia mais à frente — dizer "hoje" quando v (a chuva de HOJE no Vale) é baixa
+    // contradiz o resto da frase e os ícones dos dias seguintes (ver v/c abaixo, calculado por dia).
+    const span = 'os próximos dias';
 
     // Em que parte do dia a chuva do Vale está prevista (só as horas que ainda vão acontecer, se for hoje)
     const PERIODS = [
@@ -362,21 +365,28 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
 
     const where =
       c >= 10 && v < 10
-        ? `Chuva prevista para ${span}, podendo chegar a ${mm(c)} em 72h nas cabeceiras. No Vale, ${when} tem pouco volume previsto (${mm(v)})${timing}. Essa água chega ao rio depois, então o nível em ${cityName} pode subir com atraso de horas ou dias.`
+        ? `Chuva prevista para ${span} nas cabeceiras, podendo chegar a ${mm(c)} em 72h. No Vale, ${when} não deve chover de forma relevante (${mm(v)} em ${cityName})${timing}. Se a chuva das cabeceiras se confirmar, o nível em ${cityName} só deve reagir depois, com atraso de horas ou dias.`
         : v >= 10 && c < 10
           ? `Chuva prevista para ${when} no Vale: ${mm(v)} em ${cityName}${timing}${cab !== null ? `, com pouco volume nas cabeceiras (${mm(c)} em 72h)` : ''}. O efeito tende a ser local e mais rápido.`
           : v < 10 && c < 10
             ? `Chuva fraca prevista para ${when}: ${mm(v)} no Vale${timing}.${cab !== null ? ` Nas cabeceiras, a previsão é de ${mm(c)} nas próximas 72h.` : ''}`
             : `Chuva prevista para ${span}, podendo chegar a ${mm(c)} em 72h nas cabeceiras e ${mm(v)} no Vale ${when}${timing}. As duas regiões contribuem, e o rio pode subir de forma mais forte.`;
 
+    // Regra de enchente: 3 faixas, calibradas pela cheia real de 29/09/2026 (pico de 23,32 m em
+    // Lajeado/Estrela, bem acima da cota de 19 m), cuja chuva nas cabeceiras ficou em ~110-155 mm/72h
+    // — por isso o corte de "nível alto" fica perto desse valor, não muito acima dele.
+    //
+    // De propósito a gente NÃO cria um modelo de previsão de enchente aqui: enchente depende de vários
+    // fatores (solo, vazão já escoando, chuva que ainda vai cair) que não dá pra reduzir a uma fórmula
+    // só com o que o modelo de chuva prevê. Por isso mesmo na faixa mais alta o texto não afirma que
+    // "vai dar enchente" — só diz que esse volume já esteve presente numa cheia real e pede atenção.
+    const soilSaturated = soil?.label === 'Saturado';
     const risk =
-      worst < 15
-        ? 'Volume baixo: no máximo poças e acúmulo pontual de água; enchente é improvável.'
-        : worst < 40
-          ? 'Volume moderado: podem ocorrer alagamentos pontuais em áreas baixas e o rio pode subir; enchente de pequeno porte só se o solo já estiver encharcado.'
-          : worst < 80
-            ? 'Volume alto: há possibilidade de alagamentos e de enchente de pequeno a médio porte, principalmente com solo saturado.'
-            : 'Volume muito alto: risco de enchente de médio a grande porte. Acompanhe os níveis e os avisos da Defesa Civil.';
+      worst < 50
+        ? 'Volume baixo: sem risco de enchente para o Vale.'
+        : worst < 100
+          ? `Volume moderado: pode haver alagamento pontual em áreas baixas; risco de enchente segue baixo${soilSaturated ? ', mas o solo já está saturado e tende a escoar mais rápido para o rio' : ', a não ser que o solo já esteja saturado'}.`
+          : `Volume alto: nessa faixa (acima de 100 mm em 72h) já houve enchente relevante na bacia antes${soilSaturated ? ', e o solo já está saturado' : ''}. Não é uma previsão de enchente, mas vale acompanhar os níveis e os avisos oficiais.`;
 
     return `${where} ${risk} Estimativa do modelo, que pode mudar a cada atualização.`;
   };

@@ -227,6 +227,9 @@ export class CacheService {
   // Gap entre duas leituras acima da cota que ainda conta como a MESMA cheia (o rio não teve tempo
   // de descer abaixo da cota entre elas, mesmo sem uma leitura registrada nesse intervalo exato).
   private static FLOOD_EVENT_GAP_MS = 40 * 60 * 1000; // 40 minutos
+  // No máximo essa quantidade de chamadas à ANA (chuva + vazão, somando todos os eventos da cidade) em
+  // andamento ao mesmo tempo, pra não competir com o resto do worker (níveis, clima) pela mesma API.
+  private static FLOOD_ANA_CONCURRENCY = 3;
 
   /**
    * Detecta automaticamente os eventos de cheia de uma cidade a partir do próprio histórico salvo
@@ -337,50 +340,70 @@ export class CacheService {
       };
     });
 
-    // Chuva medida nas cabeceiras do Vale do Taquari durante cada evento (só para a bacia do Taquari;
-    // é onde há pluviômetros da ANA hoje). Dado real medido, não estimado — fica ausente quando a ANA
+    // Chuva medida nas cabeceiras do Vale do Taquari (bacia do Taquari) e vazão/volume reais (cidade
+    // com estacao_ana) durante cada evento. Dado real medido, não estimado — fica ausente quando a ANA
     // não responde, em vez de inventar um número.
-    const withRain = await Promise.all(
-      enriched.map(async (e) => {
+    //
+    // Todas essas chamadas à ANA (até 5 pluviômetros + 1 estação de vazão, por evento) passam por uma
+    // fila com no máximo FLOOD_ANA_CONCURRENCY em andamento ao mesmo tempo: a ANA já recebe muita coisa
+    // do resto do worker (níveis, clima, vazão em tempo real) e, numa cidade com vários eventos, disparar
+    // tudo de uma vez só gerava timeout bem na cheia mais recente — a mais importante de todas.
+    const windowsByEvent = new Map<number, { rain: Awaited<ReturnType<typeof fetchAnaRainWindow>>[]; flow: Awaited<ReturnType<typeof fetchAnaFlowWindow>> | null }>();
+    enriched.forEach((_, idx) => windowsByEvent.set(idx, { rain: [], flow: null }));
+
+    type AnaJob = { eventIdx: number; kind: 'rain'; code: string } | { eventIdx: number; kind: 'flow' };
+    const jobs: AnaJob[] = [];
+    enriched.forEach((e, eventIdx) => {
+      if (cityBasin === 'taquari') {
+        for (const code of TAQUARI_HEADWATER_CODES) jobs.push({ eventIdx, kind: 'rain', code });
+      }
+      if (city.estacao_ana) jobs.push({ eventIdx, kind: 'flow' });
+    });
+
+    let next = 0;
+    const runners = Array.from({ length: Math.min(this.FLOOD_ANA_CONCURRENCY, jobs.length) }, async () => {
+      while (next < jobs.length) {
+        const job = jobs[next++];
+        const e = enriched[job.eventIdx];
         const fromMs = new Date(e.startAt).getTime();
         const toMs = e.ongoing ? Date.now() : new Date(e.endAt).getTime();
-        let out = { ...e } as typeof e & Record<string, any>;
-
-        if (cityBasin === 'taquari') {
-          const windows = (
-            await Promise.all(TAQUARI_HEADWATER_CODES.map((code) => fetchAnaRainWindow(code, fromMs, toMs)))
-          ).filter((w): w is NonNullable<typeof w> => w !== null && w.samples > 0);
-          if (windows.length > 0) {
-            const accumulatedRainMm = Number((windows.reduce((a, w) => a + w.totalMm, 0) / windows.length).toFixed(1));
-            const maxRain24hMm = Number((windows.reduce((a, w) => a + w.max24hMm, 0) / windows.length).toFixed(1));
-            // Data da janela de 24h mais chuvosa: usa a da estação onde ela foi maior, só como referência
-            const busiest = windows.reduce((best, w) => (w.max24hMm > best.max24hMm ? w : best), windows[0]);
-            const fmtDay = (ms: number) => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-            out = {
-              ...out,
-              accumulatedRainMm,
-              accumulatedRainPeriod: `medida nas cabeceiras do Vale do Taquari (${windows.length}/${TAQUARI_HEADWATER_CODES.length} estações), durante o evento`,
-              maxRain24hMm,
-              maxRain24hDate: `${fmtDay(busiest.max24hStartMs)} – ${fmtDay(busiest.max24hStartMs + 24 * 60 * 60 * 1000)}`
-            };
-          }
+        const bucket = windowsByEvent.get(job.eventIdx)!;
+        if (job.kind === 'rain') {
+          const w = await fetchAnaRainWindow(job.code, fromMs, toMs);
+          if (w) bucket.rain.push(w);
+        } else {
+          bucket.flow = await fetchAnaFlowWindow(city.estacao_ana as string, fromMs, toMs);
         }
+      }
+    });
+    await Promise.all(runners);
 
-        // Vazão e volume: só pra cidade com estação de vazão própria da ANA cadastrada (cities.estacao_ana)
-        if (city.estacao_ana) {
-          const flow = await fetchAnaFlowWindow(city.estacao_ana, fromMs, toMs);
-          if (flow) {
-            out = {
-              ...out,
-              avgFlowM3s: flow.avgM3s,
-              volumeDischargedBillionM3: flow.volumeBillionM3
-            };
-          }
-        }
+    const withRain = enriched.map((e, idx) => {
+      let out = { ...e } as typeof e & Record<string, any>;
+      const { rain, flow } = windowsByEvent.get(idx)!;
+      const windows = rain.filter((w): w is NonNullable<typeof w> => w !== null && w.samples > 0);
 
-        return out;
-      })
-    );
+      if (windows.length > 0) {
+        const accumulatedRainMm = Number((windows.reduce((a, w) => a + w.totalMm, 0) / windows.length).toFixed(1));
+        const maxRain24hMm = Number((windows.reduce((a, w) => a + w.max24hMm, 0) / windows.length).toFixed(1));
+        // Data da janela de 24h mais chuvosa: usa a da estação onde ela foi maior, só como referência
+        const busiest = windows.reduce((best, w) => (w.max24hMm > best.max24hMm ? w : best), windows[0]);
+        const fmtDay = (ms: number) => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        out = {
+          ...out,
+          accumulatedRainMm,
+          accumulatedRainPeriod: `medida nas cabeceiras do Vale do Taquari (${windows.length}/${TAQUARI_HEADWATER_CODES.length} estações), durante o evento`,
+          maxRain24hMm,
+          maxRain24hDate: `${fmtDay(busiest.max24hStartMs)} – ${fmtDay(busiest.max24hStartMs + 24 * 60 * 60 * 1000)}`
+        };
+      }
+
+      if (flow) {
+        out = { ...out, avgFlowM3s: flow.avgM3s, volumeDischargedBillionM3: flow.volumeBillionM3 };
+      }
+
+      return out;
+    });
 
     this.floodEventsCache.set(cityId, { data: withRain, cachedAt: now });
     return withRain;
