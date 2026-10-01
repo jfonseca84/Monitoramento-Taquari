@@ -1,7 +1,8 @@
 import { SupabaseService } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { DAM_STATIONS, fetchCeranDamRows, parseCeranDate } from '../collectors/dam.collector.js';
-import { TAQUARI_HEADWATER_CODES, fetchAnaRainWindow } from '../collectors/river.collector.js';
+import { TAQUARI_HEADWATER_CODES, fetchAnaRainWindow, OFFICIAL_CATALOG_CITIES } from '../collectors/river.collector.js';
+import { fetchAnaFlowWindow } from '../collectors/flow.collector.js';
 
 export interface TelemetryPayload {
   cities: any[];
@@ -244,10 +245,15 @@ export class CacheService {
 
     const { data: city, error: cityErr } = await client
       .from('cities')
-      .select('id, flood_level, basin')
+      .select('id, slug, flood_level, basin, estacao_ana')
       .eq('id', cityId)
       .single();
     if (cityErr || !city) throw new Error(cityErr?.message || 'Cidade não encontrada');
+
+    // A coluna `cities.basin` do banco real vem NULL pra maioria das cidades (só o catálogo oficial do
+    // worker, usado pra popular a tabela, tem o valor certo por slug) — por isso a bacia é resolvida
+    // pelo catálogo primeiro, com a coluna do banco como último recurso.
+    const cityBasin = OFFICIAL_CATALOG_CITIES.find((c) => c.slug === city.slug)?.basin ?? city.basin;
 
     const floodLevel = Number(city.flood_level);
     if (!isFinite(floodLevel) || floodLevel <= 0) {
@@ -336,25 +342,43 @@ export class CacheService {
     // não responde, em vez de inventar um número.
     const withRain = await Promise.all(
       enriched.map(async (e) => {
-        if (city.basin !== 'taquari') return e;
         const fromMs = new Date(e.startAt).getTime();
         const toMs = e.ongoing ? Date.now() : new Date(e.endAt).getTime();
-        const windows = (
-          await Promise.all(TAQUARI_HEADWATER_CODES.map((code) => fetchAnaRainWindow(code, fromMs, toMs)))
-        ).filter((w): w is NonNullable<typeof w> => w !== null && w.samples > 0);
-        if (windows.length === 0) return e;
-        const accumulatedRainMm = Number((windows.reduce((a, w) => a + w.totalMm, 0) / windows.length).toFixed(1));
-        const maxRain24hMm = Number((windows.reduce((a, w) => a + w.max24hMm, 0) / windows.length).toFixed(1));
-        // Data da janela de 24h mais chuvosa: usa a da estação onde ela foi maior, só como referência
-        const busiest = windows.reduce((best, w) => (w.max24hMm > best.max24hMm ? w : best), windows[0]);
-        const fmtDay = (ms: number) => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-        return {
-          ...e,
-          accumulatedRainMm,
-          accumulatedRainPeriod: `medida nas cabeceiras do Vale do Taquari (${windows.length}/${TAQUARI_HEADWATER_CODES.length} estações), durante o evento`,
-          maxRain24hMm,
-          maxRain24hDate: `${fmtDay(busiest.max24hStartMs)} – ${fmtDay(busiest.max24hStartMs + 24 * 60 * 60 * 1000)}`
-        };
+        let out = { ...e } as typeof e & Record<string, any>;
+
+        if (cityBasin === 'taquari') {
+          const windows = (
+            await Promise.all(TAQUARI_HEADWATER_CODES.map((code) => fetchAnaRainWindow(code, fromMs, toMs)))
+          ).filter((w): w is NonNullable<typeof w> => w !== null && w.samples > 0);
+          if (windows.length > 0) {
+            const accumulatedRainMm = Number((windows.reduce((a, w) => a + w.totalMm, 0) / windows.length).toFixed(1));
+            const maxRain24hMm = Number((windows.reduce((a, w) => a + w.max24hMm, 0) / windows.length).toFixed(1));
+            // Data da janela de 24h mais chuvosa: usa a da estação onde ela foi maior, só como referência
+            const busiest = windows.reduce((best, w) => (w.max24hMm > best.max24hMm ? w : best), windows[0]);
+            const fmtDay = (ms: number) => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+            out = {
+              ...out,
+              accumulatedRainMm,
+              accumulatedRainPeriod: `medida nas cabeceiras do Vale do Taquari (${windows.length}/${TAQUARI_HEADWATER_CODES.length} estações), durante o evento`,
+              maxRain24hMm,
+              maxRain24hDate: `${fmtDay(busiest.max24hStartMs)} – ${fmtDay(busiest.max24hStartMs + 24 * 60 * 60 * 1000)}`
+            };
+          }
+        }
+
+        // Vazão e volume: só pra cidade com estação de vazão própria da ANA cadastrada (cities.estacao_ana)
+        if (city.estacao_ana) {
+          const flow = await fetchAnaFlowWindow(city.estacao_ana, fromMs, toMs);
+          if (flow) {
+            out = {
+              ...out,
+              avgFlowM3s: flow.avgM3s,
+              volumeDischargedBillionM3: flow.volumeBillionM3
+            };
+          }
+        }
+
+        return out;
       })
     );
 

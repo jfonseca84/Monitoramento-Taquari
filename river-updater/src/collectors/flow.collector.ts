@@ -57,6 +57,61 @@ export async function fetchAnaFlow(codEstacao: string): Promise<{ vazao: number 
   };
 }
 
+export interface AnaFlowWindow {
+  avgM3s: number;
+  volumeBillionM3: number;
+  samples: number;
+}
+
+/**
+ * Vazão MEDIDA pela ANA (curva-chave oficial) de UMA estação num intervalo de datas já encerrado
+ * (ex.: o período de uma cheia passada). Igual a fetchAnaRainWindow (river.collector.ts), mas pra
+ * vazão: devolve a média e o volume escoado no período, integrando por trapézios entre leituras
+ * sucessivas — nunca estimado, só o que a ANA mediu de fato.
+ */
+export async function fetchAnaFlowWindow(stationCode: string, fromMs: number, toMs: number): Promise<AnaFlowWindow | null> {
+  const brDate = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const dataInicio = brDate(fromMs - 24 * 60 * 60 * 1000);
+  const dataFim = brDate(toMs + 24 * 60 * 60 * 1000);
+  const url = `https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${stationCode}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
+
+  try {
+    const response = await fetchWithRetry(url, {}, 2, 800, 15000);
+    const xml = await response.text();
+    const samples: { ms: number; vazao: number }[] = [];
+    for (const block of xml.matchAll(/<DadosHidrometereologicos[^>]*>([\s\S]*?)<\/DadosHidrometereologicos>/g)) {
+      const dt = /<DataHora>\s*([^<]*?)\s*<\/DataHora>/.exec(block[1])?.[1];
+      const vazaoStr = /<Vazao>\s*([^<]*?)\s*<\/Vazao>/.exec(block[1])?.[1];
+      if (!dt || !vazaoStr) continue;
+      const vazao = Number(vazaoStr);
+      const ms = new Date(dt.replace(' ', 'T') + '-03:00').getTime();
+      if (isNaN(vazao) || isNaN(ms) || vazao < 0 || ms < fromMs || ms > toMs) continue;
+      samples.push({ ms, vazao });
+    }
+    if (samples.length < 2) return null;
+    samples.sort((a, b) => a.ms - b.ms);
+
+    // Integração por trapézios: volume (m³) = soma, entre leituras seguidas, da vazão média × o
+    // tempo (s) entre elas. A média do período sai do próprio volume (mais correto que uma média
+    // simples quando o intervalo entre leituras varia por causa de alguma falha pontual da ANA).
+    let volumeM3 = 0;
+    for (let i = 1; i < samples.length; i++) {
+      const dtSeconds = (samples[i].ms - samples[i - 1].ms) / 1000;
+      volumeM3 += ((samples[i].vazao + samples[i - 1].vazao) / 2) * dtSeconds;
+    }
+    const durationSeconds = (samples[samples.length - 1].ms - samples[0].ms) / 1000;
+    if (durationSeconds <= 0) return null;
+
+    return {
+      avgM3s: Number((volumeM3 / durationSeconds).toFixed(1)),
+      volumeBillionM3: Number((volumeM3 / 1e9).toFixed(3)),
+      samples: samples.length
+    };
+  } catch {
+    return null;
+  }
+}
+
 export class FlowCollector {
   private static PREFIX = 'FlowCollector';
 

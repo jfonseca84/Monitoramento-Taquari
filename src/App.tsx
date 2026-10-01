@@ -66,6 +66,10 @@ export default function App() {
     const samePage = tab === activeTab;
     setActiveTab(tab);
     if (samePage) scrollToTop(); // já estava nessa aba: o efeito abaixo não dispara sozinho
+    // "Início" sempre volta pro mapa de bacia (Taquari/Guaíba) de verdade: Barragens e Cabeceiras são
+    // sub-telas de tela cheia dentro da própria aba Início, então clicar em Início com uma delas aberta
+    // não muda de aba (activeTab já era 'inicio') e, sem isso, nada acontecia além de rolar a página.
+    if (tab === 'inicio' && (basin === 'barragens' || basin === 'cabeceiras')) setBasin('taquari');
     if (typeof window !== 'undefined') {
       if (tab === 'defesa-civil') {
         try {

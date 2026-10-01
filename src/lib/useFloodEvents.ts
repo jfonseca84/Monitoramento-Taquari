@@ -19,6 +19,8 @@ interface FloodEventRow {
   accumulatedRainPeriod?: string;
   maxRain24hMm?: number;
   maxRain24hDate?: string;
+  avgFlowM3s?: number;
+  volumeDischargedBillionM3?: number;
 }
 
 // Converte um episódio detectado pelo /api/flood-events (dados reais do river_levels: o nível
@@ -53,7 +55,19 @@ const floodEventRowToEvent = (row: FloodEventRow, city: City): HistoricalFloodEv
     accumulatedRainPeriod: row.accumulatedRainPeriod,
     maxRain24hMm: row.maxRain24hMm,
     maxRain24hDate: row.maxRain24hDate,
-    description: `Detectado automaticamente pelo monitoramento em tempo real do site (ultrapassou a cota de inundação de ${city.flood_level} m). Duração, nível médio e elevação vêm das leituras reais do nível durante o evento${row.accumulatedRainMm !== undefined ? '; a chuva, da medição por pluviômetro nas cabeceiras' : ''}. Vazão e volume não são medidos pelo sistema e por isso não aparecem aqui.`
+    avgFlowM3s: row.avgFlowM3s,
+    volumeDischargedBillionM3: row.volumeDischargedBillionM3,
+    description: (() => {
+      const parts: string[] = ['Duração, nível médio e elevação vêm das leituras reais do nível durante o evento'];
+      if (row.accumulatedRainMm !== undefined) parts.push('a chuva, da medição por pluviômetro nas cabeceiras');
+      if (row.avgFlowM3s !== undefined) parts.push('a vazão e o volume, da curva-chave oficial da ANA/CPRM na própria estação');
+      const medidos = parts.join('; ') + '.';
+      const faltando =
+        row.avgFlowM3s === undefined
+          ? ' Vazão e volume não aparecem aqui: esta cidade não tem estação de vazão própria cadastrada.'
+          : '';
+      return `Detectado automaticamente pelo monitoramento em tempo real do site (ultrapassou a cota de inundação de ${city.flood_level} m). ${medidos}${faltando}`;
+    })()
   };
 };
 
