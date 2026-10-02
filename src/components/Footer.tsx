@@ -131,8 +131,8 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
     return (
       <div key={key} className="shrink-0 px-1.5" style={{ flexBasis: `${100 / LOGOS_PER_VIEW}%` }}>
         <div className={`${boxClass} bg-[var(--hm-a)] select-none`}>
-          <span className="text-xs font-bold tracking-[0.08em] uppercase text-[var(--hm-muted)]">
-            {sponsor?.name ? sponsor.name.substring(0, 10) : 'LOGO'}
+          <span className={`text-xs font-bold tracking-[0.08em] text-[var(--hm-muted)] text-center px-2 ${sponsor?.name ? 'uppercase' : ''}`}>
+            {sponsor?.name ? sponsor.name.substring(0, 10) : 'Sua logo aqui'}
           </span>
         </div>
       </div>
