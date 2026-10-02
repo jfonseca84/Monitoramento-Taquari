@@ -266,12 +266,28 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   };
   const rain72hForecast = sumForecastWindow(72);
   const hasForecastRain = rain72hForecast !== null;
+
+  // Previsão de 72h mostrada no site = a MESMA do cartão "Modelos": o modelo acompanhado (se a avaliação já indicou
+  // um) ou a média de europeu, alemão e americano. Sem dados de modelos, volta ao valor combinado do Open-Meteo.
+  const MODEL_IDS = ['ecmwf_ifs025', 'icon_global', 'gfs_global'];
+  const refFromModels = (src: Record<string, { mm72: number | null }> | null | undefined): number | null => {
+    if (!src) return null;
+    const best = modelsData?.ranking?.best;
+    if (best && typeof src[best]?.mm72 === 'number') return src[best].mm72 as number;
+    const v = MODEL_IDS.map((id) => src[id]?.mm72).filter((x): x is number => typeof x === 'number');
+    return v.length ? Number((v.reduce((a, b) => a + b, 0) / v.length).toFixed(1)) : null;
+  };
+  const valeRef72 = refFromModels(modelsData?.models);
+  const headRef72 = refFromModels(modelsData?.headwaters);
+  const rain72hShown = valeRef72 ?? rain72hForecast;
+  const headF72Shown = headRef72 ?? headRain?.f72 ?? null;
+  const forecastBasis = valeRef72 !== null ? (modelsData?.ranking?.best ? 'modelo acompanhado' : 'média dos modelos europeu, alemão e americano') : 'modelo combinado do Open-Meteo';
   const hasRainData = hasMeasuredRain || hasForecastRain;
 
   const accumulated = [
     { label: 'Últimas 24h', value: typeof rain24h === 'number' ? rain24h : null, Icon: History },
     { label: 'Últimas 72h', value: typeof rain72h === 'number' ? rain72h : null, Icon: CalendarDays },
-    { label: 'Próx. 72h (previsão)', value: rain72hForecast, Icon: Clock }
+    { label: 'Próx. 72h (previsão)', value: rain72hShown, Icon: Clock }
   ];
 
   const CARD = 'rounded-2xl border border-[var(--hm-line)] bg-[var(--hm-a)]';
@@ -312,16 +328,16 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     </div>
   );
   const chips = [
-    headwaters.length > 0 && headRain && (headRain.r24 !== null || headRain.r72 !== null || headRain.f72 !== null) && (
+    headwaters.length > 0 && headRain && (headRain.r24 !== null || headRain.r72 !== null || headF72Shown !== null) && (
       <Chip
         key="chuva"
         Icon={Mountain}
         label={headRain.measured > 0 ? 'Chuva medida nas cabeceiras (24h)' : 'Chuva estimada nas cabeceiras (24h)'}
-        title={headRain.measured > 0 ? `Média de ${headRain.measured} pluviômetro(s) da ANA; previsão: modelo Open-Meteo` : 'Estimativa do modelo Open-Meteo (sem pluviômetro nas cabeceiras)'}
+        title={headRain.measured > 0 ? `Média de ${headRain.measured} pluviômetro(s) da ANA; previsão: ${forecastBasis}` : 'Estimativa do modelo Open-Meteo (sem pluviômetro nas cabeceiras)'}
         value={headRain.r24 !== null ? <>{fmtMm(headRain.r24)}<span className="text-xs font-normal text-[var(--hm-muted)] ml-1">mm</span></> : '--'}
         mobileLabel="Chuva 24h"
-        sub={`72h: ${headRain.r72 !== null ? fmtMm(headRain.r72) : '--'} mm · prev. 72h: ${headRain.f72 !== null ? fmtMm(headRain.f72) : '--'} mm`}
-        mobileSub={`72h: ${headRain.r72 !== null ? fmtMm(headRain.r72) : '--'} · prev.: ${headRain.f72 !== null ? fmtMm(headRain.f72) : '--'}`}
+        sub={`72h: ${headRain.r72 !== null ? fmtMm(headRain.r72) : '--'} mm · prev. 72h: ${headF72Shown !== null ? fmtMm(headF72Shown) : '--'} mm`}
+        mobileSub={`72h: ${headRain.r72 !== null ? fmtMm(headRain.r72) : '--'} · prev.: ${headF72Shown !== null ? fmtMm(headF72Shown) : '--'}`}
       />
     ),
     soil && <Chip key="solo" Icon={Sprout} label="Solo (umidade)" mobileLabel="Solo" value={soil.label} sub={soil.pct} />,
@@ -386,8 +402,8 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
       valeDayMm: day.rainSumMm,
       periods: rainy,
       maxHourMm,
-      headF72: headwaters.length > 0 ? headRain?.f72 ?? null : null,
-      valeF72: rain72hForecast,
+      headF72: headwaters.length > 0 ? headF72Shown : null,
+      valeF72: rain72hShown,
       valeR24: typeof rain24h === 'number' ? rain24h : null,
       headR24: headRain?.r24 ?? null,
       headMeasured: (headRain?.measured ?? 0) > 0,
@@ -593,7 +609,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
                   {accumulated.map(({ label, value, Icon }, i) => (
                     <div
                       key={label}
-                      title={label}
+                      title={label.includes('previsão') ? `${label}: ${forecastBasis}` : label}
                       className={`min-w-0 flex-1 flex flex-col items-center justify-center text-center px-1 ${i > 0 ? 'border-l border-[var(--hm-line)]' : ''} sm:flex-none sm:flex-row sm:items-center sm:text-left sm:gap-2 sm:shrink-0 sm:border-l sm:border-[var(--hm-line)] sm:pl-4 sm:pr-0`}
                     >
                       <span className="hidden sm:flex w-8 h-8 rounded-full bg-[var(--hm-chip)] items-center justify-center shrink-0">
