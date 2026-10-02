@@ -267,27 +267,12 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   const rain72hForecast = sumForecastWindow(72);
   const hasForecastRain = rain72hForecast !== null;
 
-  // Previsão de 72h mostrada no site = a MESMA do cartão "Modelos": o modelo acompanhado (se a avaliação já indicou
-  // um) ou a média de europeu, alemão e americano. Sem dados de modelos, volta ao valor combinado do Open-Meteo.
-  const MODEL_IDS = ['ecmwf_ifs025', 'icon_global', 'gfs_global'];
-  const refFromModels = (src: Record<string, { mm72: number | null }> | null | undefined): number | null => {
-    if (!src) return null;
-    const best = modelsData?.ranking?.best;
-    if (best && typeof src[best]?.mm72 === 'number') return src[best].mm72 as number;
-    const v = MODEL_IDS.map((id) => src[id]?.mm72).filter((x): x is number => typeof x === 'number');
-    return v.length ? Number((v.reduce((a, b) => a + b, 0) / v.length).toFixed(1)) : null;
-  };
-  const valeRef72 = refFromModels(modelsData?.models);
-  const headRef72 = refFromModels(modelsData?.headwaters);
-  const rain72hShown = valeRef72 ?? rain72hForecast;
-  const headF72Shown = headRef72 ?? headRain?.f72 ?? null;
-  const forecastBasis = valeRef72 !== null ? (modelsData?.ranking?.best ? 'modelo acompanhado' : 'média dos modelos europeu, alemão e americano') : 'modelo combinado do Open-Meteo';
   const hasRainData = hasMeasuredRain || hasForecastRain;
 
   const accumulated = [
     { label: 'Últimas 24h', value: typeof rain24h === 'number' ? rain24h : null, Icon: History },
     { label: 'Últimas 72h', value: typeof rain72h === 'number' ? rain72h : null, Icon: CalendarDays },
-    { label: 'Próx. 72h (previsão)', value: rain72hShown, Icon: Clock }
+    { label: 'Próx. 72h (previsão)', value: rain72hForecast, Icon: Clock }
   ];
 
   const CARD = 'rounded-2xl border border-[var(--hm-line)] bg-[var(--hm-a)]';
@@ -328,16 +313,16 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     </div>
   );
   const chips = [
-    headwaters.length > 0 && headRain && (headRain.r24 !== null || headRain.r72 !== null || headF72Shown !== null) && (
+    headwaters.length > 0 && headRain && (headRain.r24 !== null || headRain.r72 !== null || headRain.f72 !== null) && (
       <Chip
         key="chuva"
         Icon={Mountain}
         label={headRain.measured > 0 ? 'Chuva medida nas cabeceiras (24h)' : 'Chuva estimada nas cabeceiras (24h)'}
-        title={headRain.measured > 0 ? `Média de ${headRain.measured} pluviômetro(s) da ANA; previsão: ${forecastBasis}` : 'Estimativa do modelo Open-Meteo (sem pluviômetro nas cabeceiras)'}
+        title={headRain.measured > 0 ? `Média de ${headRain.measured} pluviômetro(s) da ANA; previsão: modelo Open-Meteo` : 'Estimativa do modelo Open-Meteo (sem pluviômetro nas cabeceiras)'}
         value={headRain.r24 !== null ? <>{fmtMm(headRain.r24)}<span className="text-xs font-normal text-[var(--hm-muted)] ml-1">mm</span></> : '--'}
         mobileLabel="Chuva 24h"
-        sub={`72h: ${headRain.r72 !== null ? fmtMm(headRain.r72) : '--'} mm · prev. 72h: ${headF72Shown !== null ? fmtMm(headF72Shown) : '--'} mm`}
-        mobileSub={`72h: ${headRain.r72 !== null ? fmtMm(headRain.r72) : '--'} · prev.: ${headF72Shown !== null ? fmtMm(headF72Shown) : '--'}`}
+        sub={`72h: ${headRain.r72 !== null ? fmtMm(headRain.r72) : '--'} mm · prev. 72h: ${headRain.f72 !== null ? fmtMm(headRain.f72) : '--'} mm`}
+        mobileSub={`72h: ${headRain.r72 !== null ? fmtMm(headRain.r72) : '--'} · prev.: ${headRain.f72 !== null ? fmtMm(headRain.f72) : '--'}`}
       />
     ),
     soil && <Chip key="solo" Icon={Sprout} label="Solo (umidade)" mobileLabel="Solo" value={soil.label} sub={soil.pct} />,
@@ -402,8 +387,8 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
       valeDayMm: day.rainSumMm,
       periods: rainy,
       maxHourMm,
-      headF72: headwaters.length > 0 ? headF72Shown : null,
-      valeF72: rain72hShown,
+      headF72: headwaters.length > 0 ? headRain?.f72 ?? null : null,
+      valeF72: rain72hForecast,
       valeR24: typeof rain24h === 'number' ? rain24h : null,
       headR24: headRain?.r24 ?? null,
       headMeasured: (headRain?.measured ?? 0) > 0,
@@ -544,26 +529,6 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
         </div>
       )}
 
-      {!loading && days.length > 0 && modelsInput && (
-        <div className="relative flex items-stretch gap-2">
-          <div className="min-w-0 flex-1 flex flex-col justify-center px-1">
-            <div className="text-[11px] font-semibold sm:text-xs">Modelos de previsão (72h)</div>
-            <div className="text-[11px] text-[var(--hm-muted)]">{modelsInput.region === 'nas cabeceiras' ? 'Cabeceiras' : 'Vale'}</div>
-          </div>
-          {MODEL_COLS.map((c) => {
-            const v = modelsInput[c.key];
-            const followed = modelsInput.best === c.key;
-            return (
-              <div key={c.key} className={`min-w-[88px] flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 ${followed ? 'border-[var(--hm-accent)]' : 'border-[var(--hm-line)]'} bg-[var(--hm-a)]`}>
-                <div className="text-[11px] text-[var(--hm-muted)]">{c.label}</div>
-                <div className="text-base font-extrabold leading-tight">{v !== null ? <>{fmtMm(v)}<span className="text-xs font-normal text-[var(--hm-muted)] ml-1">mm</span></> : '--'}</div>
-                {followed && <div className="text-[10px] text-[var(--hm-accent)]">acompanhado</div>}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
       {!loading && days.length > 0 && chips.length > 0 && (
         <>
           {/* Celular: linha horizontal separa os blocos; título acima, sem cartão */}
@@ -596,9 +561,9 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
                 <Droplet className="w-4 h-4 text-[var(--hm-accent)] shrink-0" strokeWidth={1.8} />
                 <span className="text-sm font-semibold">Histórico de chuva acumulada</span>
               </div>
-              <div className="relative flex sm:flex-nowrap items-center sm:gap-x-4 sm:rounded-2xl sm:border sm:border-[var(--hm-line)] sm:bg-[var(--hm-a)] sm:overflow-hidden sm:py-3 sm:px-4">
+              <div className="relative flex flex-wrap 2xl:flex-nowrap items-center sm:gap-x-4 sm:rounded-2xl sm:border sm:border-[var(--hm-line)] sm:bg-[var(--hm-a)] sm:overflow-hidden sm:py-3 sm:px-4">
                 {/* Telas maiores: título dentro do cartão, ao lado dos valores */}
-                <div className="hidden sm:flex items-center gap-2.5 flex-1 min-w-0">
+                <div className="hidden sm:flex items-center gap-2.5 flex-1 min-w-[150px]">
                   <span className="w-8 h-8 rounded-full bg-[var(--hm-chip)] flex items-center justify-center shrink-0">
                     <Droplet className="w-4 h-4 text-[var(--hm-accent)]" strokeWidth={1.8} />
                   </span>
@@ -609,7 +574,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
                   {accumulated.map(({ label, value, Icon }, i) => (
                     <div
                       key={label}
-                      title={label.includes('previsão') ? `${label}: ${forecastBasis}` : label}
+                      title={label}
                       className={`min-w-0 flex-1 flex flex-col items-center justify-center text-center px-1 ${i > 0 ? 'border-l border-[var(--hm-line)]' : ''} sm:flex-none sm:flex-row sm:items-center sm:text-left sm:gap-2 sm:shrink-0 sm:border-l sm:border-[var(--hm-line)] sm:pl-4 sm:pr-0`}
                     >
                       <span className="hidden sm:flex w-8 h-8 rounded-full bg-[var(--hm-chip)] items-center justify-center shrink-0">
@@ -628,6 +593,30 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
                     </div>
                   ))}
                 </div>
+                {/* Modelos (europeu, alemão, americano): previsão de 72h de cada um, ao lado da prevista */}
+                {modelsInput && (
+                  <div className="flex w-full items-stretch max-2xl:mt-2 max-2xl:border-t max-2xl:border-[var(--hm-line)] max-2xl:pt-2 2xl:contents">
+                    {MODEL_COLS.map((c, k) => {
+                      const v = modelsInput[c.key];
+                      const followed = modelsInput.best === c.key;
+                      return (
+                        <div
+                          key={c.key}
+                          title={`${c.label}: previsão de 72h ${modelsInput.region}${followed ? ' (modelo acompanhado)' : ''}`}
+                          className={`min-w-0 flex-1 flex flex-col items-center justify-center text-center px-1 ${k > 0 ? 'border-l border-[var(--hm-line)]' : ''} 2xl:flex-none 2xl:items-start 2xl:text-left 2xl:border-l 2xl:border-[var(--hm-line)] 2xl:pl-4 2xl:pr-0`}
+                        >
+                          <div className="text-[11px] sm:text-[13px] text-[var(--hm-muted)] whitespace-nowrap leading-tight">
+                            {c.label}{followed && <span className="text-[var(--hm-accent)]"> ✓</span>}
+                          </div>
+                          <div className="whitespace-nowrap leading-tight">
+                            <span className="text-[17px] sm:text-lg font-extrabold tracking-[-0.02em]">{v !== null ? fmtMm(v) : '--'}</span>
+                            {v !== null && <span className="text-xs text-[var(--hm-muted)] ml-1">mm</span>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </>
           )}
