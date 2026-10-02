@@ -587,6 +587,22 @@ const HEADWATER_SEED_CITIES = [
   {
     name: 'Cotiporã / Dois Lajeados', slug: 'cotipora', river: 'Rio Carreiro', municipality: 'Cotiporã',
     latitude: -28.9957, longitude: -51.7547
+  },
+  {
+    name: 'Caraá / Serra do Sinos', slug: 'caraa', river: 'Rio dos Sinos', municipality: 'Caraá',
+    latitude: -29.787, longitude: -50.431
+  },
+  {
+    name: 'Rolante', slug: 'rolante', river: 'Rio Rolante (Bacia do Sinos)', municipality: 'Rolante',
+    latitude: -29.646, longitude: -50.58
+  },
+  {
+    name: 'Canela / Alto Caí', slug: 'canela', river: 'Rio Caí', municipality: 'Canela',
+    latitude: -29.365, longitude: -50.811
+  },
+  {
+    name: 'Caxias do Sul / Alto Caí', slug: 'caxiasdosul', river: 'Rio Caí', municipality: 'Caxias do Sul',
+    latitude: -29.1681, longitude: -51.1794
   }
 ];
 

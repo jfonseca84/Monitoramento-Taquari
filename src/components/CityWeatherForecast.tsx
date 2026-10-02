@@ -135,8 +135,8 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   // Estações de cabeceira da bacia da cidade selecionada (a chuva lá em cima chega depois à cidade)
   const basinKey = basinOfCity(selectedCity?.slug);
   const headwaters = useMemo(() => {
-    const own = cities.filter((c) => basinKey && basinOfCity(c.slug) === basinKey && c.basin_section === 'cabeceira');
-    // Bacia do Guaíba não tem cabeceiras próprias: a chuva que a alimenta vem das cabeceiras do Taquari-Antas
+    const own = cities.filter((c) => c.basin_section === 'cabeceira' && basinKey && (basinOfCity(c.slug) === basinKey || (basinKey === 'guaiba' && c.basin === 'guaiba')));
+    // Sem cabeceiras próprias, usa as do Taquari-Antas (a chuva de lá também chega ao Guaíba)
     return own.length || !basinKey ? own : cities.filter((c) => basinOfCity(c.slug) === 'taquari' && c.basin_section === 'cabeceira');
   }, [cities, basinKey]);
   const headKey = headwaters.map((c) => c.id).join(',');
@@ -280,7 +280,8 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
 
   // Indicadores complementares para o rio: chuva nas cabeceiras, solo e reação do rio nas cabeceiras
   const soil = soilLevel(reading?.soil_moisture_9_27cm ?? reading?.soil_moisture_3_9cm);
-  const headRate = avg(headwaters.map((c) => c.rate_of_change));
+  // Só estações com nível de rio entram na reação do rio (as de só chuva têm taxa fixa em 0)
+  const headRate = avg(headwaters.filter((c) => c.source_origin !== 'Open-Meteo' && c.source_origin !== 'Defesa Civil RS').map((c) => c.rate_of_change));
   const river =
     headRate === null
       ? null
