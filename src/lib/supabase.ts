@@ -1024,6 +1024,27 @@ export interface WeatherBundle {
   forecast: WeatherForecastRow[];
   headwaters: { stations: number; measured: number; r24: number | null; r72: number | null; f72: number | null } | null;
 }
+// Previsão por modelo (europeu, alemão, americano), servida pelo worker (/api/weather-models)
+export interface WeatherModelsBundle {
+  cityId: string;
+  updatedAt: string;
+  models: Record<string, { mm72: number | null; days: { date: string; mm: number }[] }>;
+  headwaters: Record<string, { mm72: number | null }> | null;
+  stations: number;
+  ranking: { evaluatedPairs: number; evaluatedDays: number; windowDays: number; mae: Record<string, number | null>; best: string | null } | null;
+}
+/** null se o endpoint não existir, ainda não tiver dados ou falhar: o site simplesmente não mostra os modelos. */
+export async function fetchWeatherModels(cityId: string, headwaterIds: string[] = []): Promise<WeatherModelsBundle | null> {
+  if (!cityId) return null;
+  try {
+    const res = await fetch(`/api/weather-models?city=${encodeURIComponent(cityId)}${headwaterIds.length ? `&hw=${headwaterIds.map(encodeURIComponent).join(',')}` : ''}`);
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
+    const data = await res.json();
+    return data && data.cityId && data.models ? (data as WeatherModelsBundle) : null;
+  } catch {
+    return null;
+  }
+}
 const WEATHER_BUNDLE_MEMO_MS = 60_000;
 const weatherBundleMemo = new Map<string, { at: number; promise: Promise<WeatherBundle | null> }>();
 

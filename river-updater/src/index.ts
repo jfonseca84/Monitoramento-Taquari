@@ -10,6 +10,7 @@ import { HEADWATER_SLUGS } from './collectors/river.collector.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
 import { CacheService } from './services/cache.service.js';
 import { WeatherCacheService } from './services/weather-cache.service.js';
+import { WeatherModelsService } from './services/weather-models.service.js';
 import { NewsCollector } from './collectors/news.collector.js';
 
 // Carrega variáveis de ambiente locais sem sobrescrever as variáveis injetadas na Railway
@@ -181,6 +182,20 @@ function startHttpServer() {
           res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
         });
+      return;
+    }
+
+    // Previsão por modelo (europeu, alemão, americano), do resumo em memória renovado pelo coletor de modelos
+    if (pathname === '/api/weather-models') {
+      const { status, body } = WeatherModelsService.getBody(
+        parsedUrl.searchParams.get('city') || '',
+        (parsedUrl.searchParams.get('hw') || '').split(',').filter(Boolean)
+      );
+      res.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': status === 200 ? 'public, max-age=60, s-maxage=300, stale-while-revalidate=600' : 'no-store'
+      });
+      res.end(JSON.stringify(body));
       return;
     }
 

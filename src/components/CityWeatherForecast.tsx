@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { City } from '../types';
-import { fetchWeatherForecast, fetchLatestWeatherReading, fetchWeatherBundle, WeatherForecastRow, WeatherReadingRow } from '../lib/supabase';
+import { fetchWeatherForecast, fetchLatestWeatherReading, fetchWeatherBundle, fetchWeatherModels, WeatherModelsBundle, WeatherForecastRow, WeatherReadingRow } from '../lib/supabase';
 import { Loader2, CloudRain, CloudDrizzle, Cloud, CloudSun, CloudMoon, Sun, Moon, Droplet, History, CalendarDays, Clock, Mountain, Sprout, TrendingUp, TrendingDown, Minus, LucideIcon } from 'lucide-react';
 import { SECTION_PAD, basinOfCity } from './homeTheme';
+import { buildForecastOutlook, trendOfRate, ModelsInput } from '../lib/forecastOutlook';
 
 interface CityWeatherForecastProps {
   selectedCity: City;
@@ -129,6 +130,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   const [loading, setLoading] = useState(true);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [headRain, setHeadRain] = useState<HeadwaterRain | null>(null);
+  const [modelsData, setModelsData] = useState<WeatherModelsBundle | null>(null);
 
   // Estações de cabeceira da bacia da cidade selecionada (a chuva lá em cima chega depois à cidade)
   const basinKey = basinOfCity(selectedCity?.slug);
@@ -177,6 +179,16 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     }
     return () => { cancelled = true; };
   }, [headKey]);
+
+  // Previsão por modelo (europeu, alemão, americano) da cidade e das cabeceiras; sem dado, o bloco some
+  useEffect(() => {
+    let cancelled = false;
+    setModelsData(null);
+    if (selectedCity?.id) {
+      fetchWeatherModels(selectedCity.id, headwaters.map((c) => c.id)).then((d) => { if (!cancelled) setModelsData(d); });
+    }
+    return () => { cancelled = true; };
+  }, [selectedCity?.id, headKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -316,23 +328,32 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     river && headRate !== null && <Chip key="rio" Icon={river.Icon} label="Rio nas cabeceiras" mobileLabel="Rio" value={river.label} sub={fmtRate(headRate)} />
   ].filter(Boolean);
 
-  // Texto de leitura da previsão do DIA SELECIONADO (regras simples; é uma estimativa do modelo, não um alerta).
-  // O Vale usa a chuva prevista para aquele dia; as cabeceiras só têm o total das próximas 72h, então entram só nos 3 primeiros dias.
+  // Modelos: usa a região com mais chuva prevista (cabeceiras x Vale), pela média dos modelos
+  const MODEL_COLS = [
+    { key: 'ecmwf' as const, id: 'ecmwf_ifs025', label: 'Europeu' },
+    { key: 'icon' as const, id: 'icon_global', label: 'Alemão' },
+    { key: 'gfs' as const, id: 'gfs_global', label: 'Americano' }
+  ];
+  const modelsInput: ModelsInput | null = (() => {
+    if (!modelsData) return null;
+    const pick = (src: Record<string, { mm72: number | null }> | null | undefined) => {
+      const v = MODEL_COLS.map((c) => src?.[c.id]?.mm72 ?? null);
+      return v.some((x) => x !== null) ? v : null;
+    };
+    const vale = pick(modelsData.models);
+    const head = pick(modelsData.headwaters);
+    const meanOf = (v: (number | null)[] | null) => { const n = (v ?? []).filter((x): x is number => x !== null); return n.length ? n.reduce((a, b) => a + b, 0) / n.length : -1; };
+    const useHead = !!head && meanOf(head) >= meanOf(vale);
+    const v = useHead ? head : vale;
+    if (!v) return null;
+    const bestKey = MODEL_COLS.find((c) => c.id === modelsData.ranking?.best)?.key ?? null;
+    return { region: useHead ? 'nas cabeceiras' : 'no Vale', ecmwf: v[0], icon: v[1], gfs: v[2], best: bestKey };
+  })();
+
+  // Texto de leitura da previsão do DIA SELECIONADO: a lógica fica em lib/forecastOutlook.ts (regras
+  // conservadoras: começa pelo dia, separa chuva prevista de observada, nunca converte chuva em enchente).
   const buildOutlook = (day: DayForecast | undefined, idx: number): string | null => {
     if (!day) return null;
-    const cab = headwaters.length > 0 && idx <= 2 ? headRain?.f72 ?? null : null;
-    const v = day.rainSumMm;
-    const c = cab ?? 0;
-    const mm = (x: number) => `${fmtMm(x)} mm`;
-    const worst = Math.max(v, c);
-    const cityName = selectedCity?.name ?? 'a cidade';
-    const when = day.dateKey === todayKey ? 'hoje' : idx === 1 ? 'amanhã' : `${day.dayLabel.toLowerCase()} (${day.dateLabel})`;
-    // Nunca usar "hoje" aqui: esse trecho fala da previsão agregada de 72h nas cabeceiras, que pode estar
-    // concentrada num dia mais à frente — dizer "hoje" quando v (a chuva de HOJE no Vale) é baixa
-    // contradiz o resto da frase e os ícones dos dias seguintes (ver v/c abaixo, calculado por dia).
-    const span = 'os próximos dias';
-
-    // Em que parte do dia a chuva do Vale está prevista (só as horas que ainda vão acontecer, se for hoje)
     const PERIODS = [
       { name: 'de madrugada', from: 0, to: 6 },
       { name: 'pela manhã', from: 6, to: 12 },
@@ -342,53 +363,39 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
       { name: 'no fim da noite', from: 22, to: 24 }
     ];
     const perMm = PERIODS.map(() => 0);
+    let maxHourMm: number | null = null;
     for (const r of rows) {
       const t = new Date(r.forecast_for);
       if (isNaN(t.getTime()) || typeof r.precipitation_mm !== 'number') continue;
       if (t.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) !== day.dateKey) continue;
       if (day.dateKey === todayKey && t.getTime() < nowMs - 60 * 60 * 1000) continue;
+      maxHourMm = Math.max(maxHourMm ?? 0, r.precipitation_mm);
       const h = Number(t.toLocaleString('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false })) % 24;
-      const i = PERIODS.findIndex((p) => h >= p.from && h < p.to);
-      if (i >= 0) perMm[i] += r.precipitation_mm;
+      const pi = PERIODS.findIndex((p) => h >= p.from && h < p.to);
+      if (pi >= 0) perMm[pi] += r.precipitation_mm;
     }
     const totalPer = perMm.reduce((x, y) => x + y, 0);
-    const rainy = PERIODS.filter((_, i) => totalPer >= 0.5 && perMm[i] >= totalPer * 0.25).map((p) => p.name);
-    const timing = rainy.length ? `, com chuva prevista ${rainy.join(' e ')}` : '';
-
-    // No dia de hoje, "v" soma só a partir de agora (o que já choveu antes não entra aqui) — por
-    // isso, quando for hoje, o texto fala do "restante do dia" e não do dia inteiro, pra não parecer
-    // que negou uma chuva que já caiu mais cedo no mesmo dia.
-    if (worst < 5) {
-      const whenNoRain = day.dateKey === todayKey ? 'o restante do dia' : when;
-      return `Sem chuva significativa prevista para ${whenNoRain} (${mm(v)} em ${cityName}).${cab !== null ? ` Nas cabeceiras, a previsão é de ${mm(c)} nas próximas 72h.` : ''} Sem risco de alagamento ou de enchente por chuva nesse período.`;
-    }
-
-    const where =
-      c >= 10 && v < 10
-        ? `Chuva prevista para ${span} nas cabeceiras, podendo chegar a ${mm(c)} em 72h. No Vale, ${when} não deve chover de forma relevante (${mm(v)} em ${cityName})${timing}. Se a chuva das cabeceiras se confirmar, o nível em ${cityName} só deve reagir depois, com atraso de horas ou dias.`
-        : v >= 10 && c < 10
-          ? `Chuva prevista para ${when} no Vale: ${mm(v)} em ${cityName}${timing}${cab !== null ? `, com pouco volume nas cabeceiras (${mm(c)} em 72h)` : ''}. O efeito tende a ser local e mais rápido.`
-          : v < 10 && c < 10
-            ? `Chuva fraca prevista para ${when}: ${mm(v)} no Vale${timing}.${cab !== null ? ` Nas cabeceiras, a previsão é de ${mm(c)} nas próximas 72h.` : ''}`
-            : `Chuva prevista para ${span}, podendo chegar a ${mm(c)} em 72h nas cabeceiras e ${mm(v)} no Vale ${when}${timing}. As duas regiões contribuem, e o rio pode subir de forma mais forte.`;
-
-    // Regra de enchente: 3 faixas, calibradas pela cheia real de 29/09/2026 (pico de 23,32 m em
-    // Lajeado/Estrela, bem acima da cota de 19 m), cuja chuva nas cabeceiras ficou em ~110-155 mm/72h
-    // — por isso o corte de "nível alto" fica perto desse valor, não muito acima dele.
-    //
-    // De propósito a gente NÃO cria um modelo de previsão de enchente aqui: enchente depende de vários
-    // fatores (solo, vazão já escoando, chuva que ainda vai cair) que não dá pra reduzir a uma fórmula
-    // só com o que o modelo de chuva prevê. Por isso mesmo na faixa mais alta o texto não afirma que
-    // "vai dar enchente" — só diz que esse volume já esteve presente numa cheia real e pede atenção.
-    const soilSaturated = soil?.label === 'Saturado';
-    const risk =
-      worst < 50
-        ? 'Volume baixo: sem risco de enchente para o Vale.'
-        : worst < 100
-          ? `Volume moderado: pode haver alagamento pontual em áreas baixas; risco de enchente segue baixo${soilSaturated ? ', mas o solo já está saturado e tende a escoar mais rápido para o rio' : ', a não ser que o solo já esteja saturado'}.`
-          : `Volume alto: nessa faixa (acima de 100 mm em 72h) já houve enchente relevante na bacia antes${soilSaturated ? ', e o solo já está saturado' : ''}. Não é uma previsão de enchente, mas vale acompanhar os níveis e os avisos oficiais.`;
-
-    return `${where} ${risk} Estimativa do modelo, que pode mudar a cada atualização.`;
+    const rainy = PERIODS.filter((_, k) => totalPer >= 0.5 && perMm[k] >= totalPer * 0.25).map((p) => p.name);
+    const isToday = day.dateKey === todayKey;
+    return buildForecastOutlook({
+      cityName: selectedCity?.name ?? 'a cidade',
+      dayWhen: isToday ? 'hoje' : idx === 1 ? 'amanhã' : `${day.dayLabel.toLowerCase()} (${day.dateLabel})`,
+      isToday,
+      dayIdx: idx,
+      dayCondition: dayCondition(day).label,
+      valeDayMm: day.rainSumMm,
+      periods: rainy,
+      maxHourMm,
+      headF72: headwaters.length > 0 ? headRain?.f72 ?? null : null,
+      valeF72: rain72hForecast,
+      valeR24: typeof rain24h === 'number' ? rain24h : null,
+      headR24: headRain?.r24 ?? null,
+      headMeasured: (headRain?.measured ?? 0) > 0,
+      cityTrend: selectedCity?.trend ?? trendOfRate(selectedCity?.rate_of_change),
+      headTrend: trendOfRate(headRate),
+      soilSaturated: soil ? soil.label === 'Saturado' : null,
+      models: modelsInput
+    });
   };
 
   // Resumo do topo: dia selecionado (hoje = agora; demais dias = máxima/mínima)
@@ -515,7 +522,29 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
             <span className="w-[3px] shrink-0 rounded-full bg-[var(--hm-text)]" />
             <div className="text-[17px] font-extrabold leading-tight">Leitura da previsão</div>
           </div>
-          <p className="mt-2 text-[13px] leading-relaxed text-[var(--hm-soft)]">{outlook}</p>
+          <div className="mt-2 flex flex-col gap-2 text-[13px] leading-relaxed text-[var(--hm-soft)]">
+            {outlook.split('\n\n').map((p, k) => <p key={k}>{p}</p>)}
+          </div>
+        </div>
+      )}
+
+      {!loading && days.length > 0 && modelsInput && (
+        <div className="relative flex items-stretch gap-2">
+          <div className="min-w-0 flex-1 flex flex-col justify-center px-1">
+            <div className="text-[11px] font-semibold sm:text-xs">Modelos de previsão (72h)</div>
+            <div className="text-[11px] text-[var(--hm-muted)]">{modelsInput.region === 'nas cabeceiras' ? 'Cabeceiras' : 'Vale'}</div>
+          </div>
+          {MODEL_COLS.map((c) => {
+            const v = modelsInput[c.key];
+            const followed = modelsInput.best === c.key;
+            return (
+              <div key={c.key} className={`min-w-[88px] flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 ${followed ? 'border-[var(--hm-accent)]' : 'border-[var(--hm-line)]'} bg-[var(--hm-a)]`}>
+                <div className="text-[11px] text-[var(--hm-muted)]">{c.label}</div>
+                <div className="text-base font-extrabold leading-tight">{v !== null ? <>{fmtMm(v)}<span className="text-xs font-normal text-[var(--hm-muted)] ml-1">mm</span></> : '--'}</div>
+                {followed && <div className="text-[10px] text-[var(--hm-accent)]">acompanhado</div>}
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -1,5 +1,6 @@
 import { LoggerService } from '../logs/logger.service.js';
 import { SupabaseService, DBCity } from '../services/supabase.service.js';
+import { WeatherModelsService, CitySeries, ModelId } from '../services/weather-models.service.js';
 
 // Previsão de chuva por modelo (europeu, alemão e americano), por cidade. Coletor INDEPENDENTE do de clima:
 // não toca em weather_readings nem em weather_forecasts; se falhar, o site continua como está.
@@ -78,6 +79,7 @@ export class WeatherModelsCollector {
     const rows: any[] = [];
     let citiesProcessed = 0;
     let failedBatches = 0;
+    const seriesByCity = new Map<string, CitySeries>();
 
     LoggerService.info(LOG, `Ciclo iniciado: ${eligible.length} cidades, modelos ${WEATHER_MODELS.join(', ')}`);
 
@@ -95,12 +97,14 @@ export class WeatherModelsCollector {
         const hourly = locations[idx]?.hourly;
         if (!hourly || !Array.isArray(hourly.time)) return;
         let cityRows = 0;
+        const citySeries: CitySeries = new Map();
         for (const model of WEATHER_MODELS) {
           const series: (number | null)[] | undefined = hourly[`precipitation_${model}`];
           if (!Array.isArray(series)) {
             LoggerService.warn(LOG, `${city.name} | modelo ${model} ausente na resposta`);
             continue;
           }
+          const pts: { t: number; mm: number }[] = [];
           for (let h = 0; h < hourly.time.length; h++) {
             const t = new Date(hourly.time[h]).getTime();
             if (isNaN(t) || t < nowMs || t > nowMs + HOURS_AHEAD * 3600000) continue;
@@ -108,10 +112,15 @@ export class WeatherModelsCollector {
             // Nulo = o modelo não cobre essa hora; não grava (nunca preenche com zero)
             if (typeof v !== 'number' || isNaN(v)) continue;
             rows.push({ city_id: city.id, model, forecast_for: new Date(t).toISOString(), issued_at: issuedAt, precipitation_mm: v });
+            pts.push({ t, mm: v });
             cityRows++;
           }
+          citySeries.set(model as ModelId, pts);
         }
-        if (cityRows > 0) citiesProcessed++;
+        if (cityRows > 0) {
+          citiesProcessed++;
+          seriesByCity.set(city.id, citySeries);
+        }
       });
     }
 
@@ -123,6 +132,14 @@ export class WeatherModelsCollector {
     }
     // Horas previstas que já passaram há mais de 2 dias
     await SupabaseService.deleteOldWeatherModelForecasts(new Date(nowMs - 2 * 24 * 3600000).toISOString());
+
+    // Resumo em memória (endpoint /api/weather-models), snapshots com antecedência e avaliação dos modelos.
+    // Falha aqui nunca afeta a gravação acima.
+    try {
+      await WeatherModelsService.update(cities, seriesByCity, issuedAt);
+    } catch (err: any) {
+      LoggerService.warn(LOG, `Resumo/avaliação dos modelos falhou: ${err?.message || err}`);
+    }
 
     LoggerService.info(LOG, `Ciclo concluído: ${citiesProcessed}/${eligible.length} cidades, ${stored}/${rows.length} pontos gravados, ${failedBatches} lote(s) com falha`);
     return { citiesProcessed, rows: stored, failedBatches };
