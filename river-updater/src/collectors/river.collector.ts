@@ -823,6 +823,8 @@ export class RiverCollector {
         stationId: string;
         currentLevel: number;
         previousLevel: number | null;
+        /** Idade do último nível gravado da cidade (ms); null se desconhecida */
+        previousAgeMs: number | null;
         delta: number | null;
         recordedAt: string;
         rateInMeters: number;
@@ -922,6 +924,8 @@ export class RiverCollector {
 
           const previousLevel = typeof targetCity.current_level === 'number' && !isNaN(targetCity.current_level) ? targetCity.current_level : null;
           const delta = previousLevel !== null ? Number((currentLevel - previousLevel).toFixed(2)) : null;
+          const updatedMs = targetCity.updated_at ? new Date(targetCity.updated_at).getTime() : NaN;
+          const previousAgeMs = isNaN(updatedMs) ? null : Math.max(0, Date.now() - updatedMs);
 
           candidates.push({
             targetCity,
@@ -929,13 +933,16 @@ export class RiverCollector {
             stationId,
             currentLevel,
             previousLevel,
+            previousAgeMs,
             delta,
             recordedAt,
             rateInMeters,
             trend,
             statusLevel,
             sourceOrigin,
-            basin: targetCity.basin || 'taquari'
+            // Bacia do catálogo oficial (cities.basin vem vazio no banco: antes tudo caía em 'taquari' e estações
+            // de bacias diferentes "confirmavam" o salto umas das outras)
+            basin: OFFICIAL_CATALOG_CITIES.find((c) => c.slug === targetCity.slug)?.basin || targetCity.basin || 'taquari'
           });
         } catch (stErr: any) {
           errorsCount++;
@@ -951,6 +958,9 @@ export class RiverCollector {
       // chegar da fonte, mas dá para não aceitá-lo sem essa confirmação cruzada.
       const SUDDEN_JUMP_THRESHOLD_M = 2.0; // acima disso, exige confirmação de outra estação da bacia
       const COROBORATION_FRACTION = 0.3; // a "confirmação" precisa ser de pelo menos 30% do salto suspeito
+      // O filtro compara com o último nível gravado. Se esse nível é antigo (a cidade ficou sem atualizar), ele não é
+      // mais referência confiável: uma leitura rejeitada contra um valor falso de dias atrás nunca seria aceita.
+      const JUMP_BASELINE_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 
       const isCorroborated = (candidate: Candidate): boolean => {
         const minCorobDelta = Math.abs(candidate.delta!) * COROBORATION_FRACTION;
@@ -961,9 +971,13 @@ export class RiverCollector {
       };
 
       for (const candidate of candidates) {
-        const { targetCity, cityId, stationId, currentLevel, previousLevel, delta, recordedAt, rateInMeters, trend, statusLevel, sourceOrigin, basin } = candidate;
+        const { targetCity, cityId, stationId, currentLevel, previousLevel, previousAgeMs, delta, recordedAt, rateInMeters, trend, statusLevel, sourceOrigin, basin } = candidate;
 
-        if (delta !== null && Math.abs(delta) >= SUDDEN_JUMP_THRESHOLD_M && !isCorroborated(candidate)) {
+        const baselineIsFresh = previousAgeMs === null || previousAgeMs < JUMP_BASELINE_MAX_AGE_MS;
+        if (delta !== null && Math.abs(delta) >= SUDDEN_JUMP_THRESHOLD_M && !baselineIsFresh && !isCorroborated(candidate)) {
+          LoggerService.info(this.PREFIX, `${targetCity.name}: variação de ${delta.toFixed(2)}m aceita — o nível anterior (${previousLevel!.toFixed(2)}m) tem ${Math.round(previousAgeMs! / 3600000)}h e não serve de referência`);
+        }
+        if (delta !== null && Math.abs(delta) >= SUDDEN_JUMP_THRESHOLD_M && baselineIsFresh && !isCorroborated(candidate)) {
           errorsCount++;
           const msg = `Salto suspeito rejeitado: ${targetCity.name} foi de ${previousLevel!.toFixed(2)}m para ${currentLevel.toFixed(2)}m (${delta > 0 ? '+' : ''}${delta.toFixed(2)}m) sem nenhuma outra estação da bacia "${basin}" se mexendo na mesma direção — provável falha da fonte, leitura ignorada (nível anterior mantido).`;
           errors.push(msg);
