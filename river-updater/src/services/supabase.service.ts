@@ -297,6 +297,26 @@ export class SupabaseService {
     return true;
   }
 
+  // Previsão de chuva por modelo (tabela weather_model_forecasts, migração 030). Independente de weather_forecasts.
+  public static async batchUpsertWeatherModelForecasts(rows: any[]): Promise<boolean> {
+    if (rows.length === 0) return true;
+    const client = this.getClient();
+    const { error } = await client.from('weather_model_forecasts').upsert(rows, {
+      onConflict: 'city_id, model, forecast_for',
+    });
+    if (error) {
+      LoggerService.error(this.PREFIX, `Erro na inserção em lote de weather_model_forecasts: ${error.message}`);
+      return false;
+    }
+    return true;
+  }
+
+  public static async deleteOldWeatherModelForecasts(beforeIso: string): Promise<void> {
+    const client = this.getClient();
+    const { error } = await client.from('weather_model_forecasts').delete().lt('forecast_for', beforeIso);
+    if (error) LoggerService.warn(this.PREFIX, `Limpeza de weather_model_forecasts falhou: ${error.message}`);
+  }
+
   public static async insertSyncLog(syncData: {
     sync_time: string;
     duration_ms: number;

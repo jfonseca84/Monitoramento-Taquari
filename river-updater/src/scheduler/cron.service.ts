@@ -2,6 +2,7 @@ import cron, { ScheduledTask } from 'node-cron';
 import { LoggerService } from '../logs/logger.service.js';
 import { RiverCollector } from '../collectors/river.collector.js';
 import { WeatherCollector } from '../collectors/weather.collector.js';
+import { WeatherModelsCollector } from '../collectors/weather-models.collector.js';
 import { WeatherCacheService } from '../services/weather-cache.service.js';
 import { HealthService } from '../services/health.service.js';
 import { CacheService } from '../services/cache.service.js';
@@ -11,6 +12,8 @@ import { DamCollector } from '../collectors/dam.collector.js';
 import { FlowCollector } from '../collectors/flow.collector.js';
 
 const WEATHER_CRON_EXPRESSION = '*/15 * * * *';
+// Modelos globais (ECMWF/ICON/GFS) atualizam a cada 6-12h: de hora em hora basta
+const MODELS_CRON_EXPRESSION = '20 * * * *';
 const DAM_CRON_EXPRESSION = '*/30 * * * *';
 const FLOW_CRON_EXPRESSION = '*/15 * * * *'; // a ANA publica leitura nova a cada 15 min
 
@@ -22,6 +25,8 @@ export class CronService {
   private static flowCronTask: ScheduledTask | null = null;
   private static isExecuting = false;
   private static isWeatherExecuting = false;
+  private static isModelsExecuting = false;
+  private static modelsCronTask: ScheduledTask | null = null;
   private static isDamExecuting = false;
   private static isFlowExecuting = false;
 
@@ -149,6 +154,38 @@ export class CronService {
     } finally {
       this.isWeatherExecuting = false;
     }
+  }
+
+  /**
+   * Previsão de chuva por modelo (europeu, alemão, americano). Opt-in: só roda com WEATHER_MODELS_ENABLED=true
+   * (depois de aplicar a migração 030). Independente do coletor de clima: falha aqui não afeta o site.
+   */
+  public static async runModelsOnce(): Promise<void> {
+    if (process.env.WEATHER_MODELS_ENABLED !== 'true') return;
+    if (this.isModelsExecuting) {
+      LoggerService.warn(this.PREFIX, 'Coleta de modelos anterior ainda em andamento. Ciclo ignorado.');
+      return;
+    }
+    this.isModelsExecuting = true;
+    try {
+      const cities = await WeatherCollector.loadCities();
+      await WeatherModelsCollector.executeCollection(cities);
+    } catch (err: any) {
+      LoggerService.error('MODELOS', `Falha na coleta de modelos: ${err?.message || err}`);
+    } finally {
+      this.isModelsExecuting = false;
+    }
+  }
+
+  public static startModelsScheduler(): void {
+    if (process.env.WEATHER_MODELS_ENABLED !== 'true') {
+      LoggerService.info('MODELOS', 'Coleta de modelos desativada (defina WEATHER_MODELS_ENABLED=true para ativar)');
+      return;
+    }
+    LoggerService.info('MODELOS', `Agendador de modelos iniciado com intervalo: ${MODELS_CRON_EXPRESSION}`);
+    this.modelsCronTask = cron.schedule(MODELS_CRON_EXPRESSION, async () => {
+      await this.runModelsOnce();
+    });
   }
 
   public static startWeatherScheduler(): void {

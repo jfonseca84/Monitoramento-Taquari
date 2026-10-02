@@ -1,0 +1,130 @@
+import { LoggerService } from '../logs/logger.service.js';
+import { SupabaseService, DBCity } from '../services/supabase.service.js';
+
+// Previsão de chuva por modelo (europeu, alemão e americano), por cidade. Coletor INDEPENDENTE do de clima:
+// não toca em weather_readings nem em weather_forecasts; se falhar, o site continua como está.
+const LOG = 'MODELOS';
+const OPEN_METEO_API_KEY = process.env.OPEN_METEO_API_KEY || '';
+const BASE_URL = OPEN_METEO_API_KEY ? 'https://customer-api.open-meteo.com/v1/forecast' : 'https://api.open-meteo.com/v1/forecast';
+
+export const WEATHER_MODELS = ['ecmwf_ifs025', 'icon_global', 'gfs_global'] as const;
+export type WeatherModel = (typeof WEATHER_MODELS)[number];
+
+// Várias cidades por requisição (o Open-Meteo aceita listas de coordenadas e devolve um array)
+const CITIES_PER_REQUEST = 10;
+const MAX_ATTEMPTS = 3;
+const TIMEOUT_MS = 30000;
+const BACKOFF_MS = [3000, 8000];
+// Quantas horas à frente guardar (5 dias; depois disso a confiança dos modelos cai muito)
+const HOURS_AHEAD = 120;
+
+interface ModelHourly {
+  time: string[];
+  [key: string]: any;
+}
+interface ModelLocation {
+  hourly?: ModelHourly;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function fetchBatch(batch: DBCity[], label: string): Promise<ModelLocation[] | null> {
+  const params = new URLSearchParams({
+    latitude: batch.map((c) => c.latitude).join(','),
+    longitude: batch.map((c) => c.longitude).join(','),
+    hourly: 'precipitation',
+    models: WEATHER_MODELS.join(','),
+    forecast_days: '6',
+    timezone: 'America/Sao_Paulo',
+  });
+  if (OPEN_METEO_API_KEY) params.set('apikey', OPEN_METEO_API_KEY);
+  const url = `${BASE_URL}?${params.toString()}`;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const started = Date.now();
+    try {
+      const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
+      if (res.ok) {
+        const json = await res.json();
+        const arr: ModelLocation[] = Array.isArray(json) ? json : [json];
+        LoggerService.info(LOG, `${label} | tentativa ${attempt}/${MAX_ATTEMPTS} | HTTP ${res.status} | ${Date.now() - started}ms`);
+        return arr;
+      }
+      const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
+      const retryable = res.status === 429 || res.status >= 500;
+      LoggerService.warn(LOG, `${label} | tentativa ${attempt}/${MAX_ATTEMPTS} | HTTP ${res.status} | ${detail}${retryable ? '' : ' | sem retry'}`);
+      // Limite diário: repetir é inútil
+      if (!retryable || /daily api request limit/i.test(detail)) return null;
+      const ra = Number(res.headers.get('retry-after'));
+      if (attempt < MAX_ATTEMPTS) await sleep(!isNaN(ra) && ra > 0 ? Math.min(ra * 1000, 60000) : BACKOFF_MS[attempt - 1]);
+    } catch (err: any) {
+      const reason = err?.name === 'AbortError' ? `TIMEOUT ${TIMEOUT_MS}ms` : err?.message || String(err);
+      LoggerService.warn(LOG, `${label} | tentativa ${attempt}/${MAX_ATTEMPTS} | ${reason}`);
+      if (attempt < MAX_ATTEMPTS) await sleep(BACKOFF_MS[attempt - 1]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+export class WeatherModelsCollector {
+  public static async executeCollection(cities: DBCity[]): Promise<{ citiesProcessed: number; rows: number; failedBatches: number }> {
+    const eligible = cities.filter((c) => c.id && typeof c.latitude === 'number' && typeof c.longitude === 'number');
+    const issuedAt = new Date().toISOString();
+    const nowMs = Date.now();
+    const rows: any[] = [];
+    let citiesProcessed = 0;
+    let failedBatches = 0;
+
+    LoggerService.info(LOG, `Ciclo iniciado: ${eligible.length} cidades, modelos ${WEATHER_MODELS.join(', ')}`);
+
+    // Lotes em sequência (poucas requisições por ciclo; evita rajada)
+    for (let i = 0; i < eligible.length; i += CITIES_PER_REQUEST) {
+      const batch = eligible.slice(i, i + CITIES_PER_REQUEST);
+      const label = `lote ${Math.floor(i / CITIES_PER_REQUEST) + 1} (${batch.length} cidades)`;
+      const locations = await fetchBatch(batch, label);
+      if (!locations || locations.length !== batch.length) {
+        failedBatches++;
+        LoggerService.error(LOG, `${label} | falha${locations ? ` (resposta com ${locations.length} locais, esperado ${batch.length})` : ''} | mantendo previsão anterior`);
+        continue;
+      }
+      batch.forEach((city, idx) => {
+        const hourly = locations[idx]?.hourly;
+        if (!hourly || !Array.isArray(hourly.time)) return;
+        let cityRows = 0;
+        for (const model of WEATHER_MODELS) {
+          const series: (number | null)[] | undefined = hourly[`precipitation_${model}`];
+          if (!Array.isArray(series)) {
+            LoggerService.warn(LOG, `${city.name} | modelo ${model} ausente na resposta`);
+            continue;
+          }
+          for (let h = 0; h < hourly.time.length; h++) {
+            const t = new Date(hourly.time[h]).getTime();
+            if (isNaN(t) || t < nowMs || t > nowMs + HOURS_AHEAD * 3600000) continue;
+            const v = series[h];
+            // Nulo = o modelo não cobre essa hora; não grava (nunca preenche com zero)
+            if (typeof v !== 'number' || isNaN(v)) continue;
+            rows.push({ city_id: city.id, model, forecast_for: new Date(t).toISOString(), issued_at: issuedAt, precipitation_mm: v });
+            cityRows++;
+          }
+        }
+        if (cityRows > 0) citiesProcessed++;
+      });
+    }
+
+    // Gravação em blocos (evita payload gigante)
+    let stored = 0;
+    for (let i = 0; i < rows.length; i += 1000) {
+      const ok = await SupabaseService.batchUpsertWeatherModelForecasts(rows.slice(i, i + 1000));
+      if (ok) stored += Math.min(1000, rows.length - i);
+    }
+    // Horas previstas que já passaram há mais de 2 dias
+    await SupabaseService.deleteOldWeatherModelForecasts(new Date(nowMs - 2 * 24 * 3600000).toISOString());
+
+    LoggerService.info(LOG, `Ciclo concluído: ${citiesProcessed}/${eligible.length} cidades, ${stored}/${rows.length} pontos gravados, ${failedBatches} lote(s) com falha`);
+    return { citiesProcessed, rows: stored, failedBatches };
+  }
+}

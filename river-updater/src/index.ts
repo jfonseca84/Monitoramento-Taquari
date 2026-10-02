@@ -628,6 +628,7 @@ async function bootstrapWorker() {
   // 4. Ativar Agendador Interno (node-cron)
   CronService.startScheduler();
   CronService.startWeatherScheduler();
+  CronService.startModelsScheduler();
   CronService.startDamScheduler();
   CronService.startFlowScheduler();
 
@@ -635,6 +636,9 @@ async function bootstrapWorker() {
   if (connTest.ok) {
     CronService.runWeatherOnce().catch((err) => {
       LoggerService.warn('WORKER', `Falha na coleta meteorológica inicial: ${err?.message || err}`);
+    });
+    CronService.runModelsOnce().catch((err) => {
+      LoggerService.warn('WORKER', `Falha na coleta inicial de modelos: ${err?.message || err}`);
     });
     CronService.runDamOnce().catch((err) => {
       LoggerService.warn('WORKER', `Falha na coleta inicial de barragens: ${err?.message || err}`);
