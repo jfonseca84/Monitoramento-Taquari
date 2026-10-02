@@ -134,10 +134,11 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
 
   // Estações de cabeceira da bacia da cidade selecionada (a chuva lá em cima chega depois à cidade)
   const basinKey = basinOfCity(selectedCity?.slug);
-  const headwaters = useMemo(
-    () => cities.filter((c) => basinKey && basinOfCity(c.slug) === basinKey && c.basin_section === 'cabeceira'),
-    [cities, basinKey]
-  );
+  const headwaters = useMemo(() => {
+    const own = cities.filter((c) => basinKey && basinOfCity(c.slug) === basinKey && c.basin_section === 'cabeceira');
+    // Bacia do Guaíba não tem cabeceiras próprias: a chuva que a alimenta vem das cabeceiras do Taquari-Antas
+    return own.length || !basinKey ? own : cities.filter((c) => basinOfCity(c.slug) === 'taquari' && c.basin_section === 'cabeceira');
+  }, [cities, basinKey]);
   const headKey = headwaters.map((c) => c.id).join(',');
 
   useEffect(() => {
