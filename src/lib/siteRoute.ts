@@ -5,7 +5,7 @@ import type { BasinKey } from '../components/homeTheme';
 // (ex.: /lajeado, /porto alegre). O estado do site continua sendo a fonte de verdade; aqui só se
 // converte entre endereço e estado.
 
-export const ROUTE_TABS = ['inicio', 'historico', 'contato', 'sobre'];
+export const ROUTE_TABS = ['inicio', 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];
 
 // "Porto Alegre", "porto-alegre", "portoalegre" e "Pôrto%20Alegre" viram a mesma chave
 export const normalizeKey = (s: string): string =>
@@ -41,9 +41,10 @@ export function parseRoute(pathname: string, cities: City[]): RouteState | null 
   if (key === 'inicio') return { tab: 'inicio' };
   if (key === 'barragens') return { tab: 'inicio', basin: 'barragens' };
   if (key === 'cabeceiras') return { tab: 'inicio', basin: 'cabeceiras' };
-  if (ROUTE_TABS.includes(key)) {
-    const city = key === 'historico' && second ? findCity(normalizeKey(second), cities) : undefined;
-    return { tab: key, city };
+  const tab = ROUTE_TABS.find((t) => normalizeKey(t) === key);
+  if (tab) {
+    const city = tab === 'historico' && second ? findCity(normalizeKey(second), cities) : undefined;
+    return { tab, city };
   }
 
   const city = findCity(key, cities);

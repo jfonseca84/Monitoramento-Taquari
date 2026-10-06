@@ -28,8 +28,7 @@ import { FloodDetailPanel } from './components/FloodDetailPanel';
 import { FloodDetailModal } from './components/FloodDetailModal';
 import { SiteScrollbar } from './components/SiteScrollbar';
 import { useFloodEvents } from './lib/useFloodEvents';
-import { DefesaCivilView } from './components/DefesaCivilView';
-import { PrefeiturasView } from './components/PrefeiturasView';
+import { InstitucionalPage } from './components/InstitucionalPage';
 import { AboutPage } from './components/AboutPage';
 import { ContactPage } from './components/ContactPage';
 import { CentroAnalisesView } from './components/CentroAnalisesView';
@@ -54,7 +53,7 @@ import { AlertTriangle, X, Radio, Video, ChevronRight } from 'lucide-react';
 export default function App() {
   // Por enquanto só a página Início está ativa (as demais aguardam o novo design)
   const [activeTab, setActiveTab] = useState<string>('inicio');
-  const ENABLED_TABS = ['inicio', 'historico', 'contato', 'sobre'];
+  const ENABLED_TABS = ['inicio', 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];
 
   // Sobe ao topo da página; usada ao trocar de aba e também ao clicar em "Início" já estando nela
   // (nesse caso o React não dispara o efeito de troca de aba, porque o valor não muda).
@@ -366,7 +365,7 @@ export default function App() {
   const floodCotas = floodCfg ? Array.from({ length: floodCfg.maxCota - floodCfg.minCota + 1 }, (_, i) => floodCfg.minCota + i) : [];
 
   // Início e Histórico usam o mesmo layout: mapa | conteúdo central | lista de estações
-  const isHomeLayout = !notFound && (activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre');
+  const isHomeLayout = !notFound && (activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre' || activeTab === 'prefeituras' || activeTab === 'defesa-civil');
 
   // Catálogo oficial de cheias + cheias reais detectadas depois pelo próprio monitoramento.
   const floodEvents = useFloodEvents(selectedCity);
@@ -418,6 +417,8 @@ export default function App() {
         {/* VIEW ROUTER */}
         {notFound ? (
           <NotFoundPage onGoHome={() => handleTabChange('inicio')} />
+        ) : activeTab === 'prefeituras' || activeTab === 'defesa-civil' ? (
+          <InstitucionalPage key={activeTab} kind={activeTab} />
         ) : activeTab === 'sobre' ? (
           <AboutPage onGoHome={() => handleTabChange('inicio')} />
         ) : activeTab === 'contato' ? (
@@ -568,20 +569,9 @@ export default function App() {
               onSelectCity={(city) => setSelectedCity(city)}
             />
           </EditableComponent>
-        ) : activeTab === 'defesa-civil' ? (
-          <EditableComponent id="defesa_civil_module" name="Módulo Defesa Civil do Vale" type="module">
-            <DefesaCivilView
-              cities={cities}
-              onNavigateToContact={() => handleTabChange('contato')}
-            />
-          </EditableComponent>
         ) : activeTab === 'alertas' || activeTab === 'receber-alertas' ? (
           <EditableComponent id="risk_alert_signup_module_2" name="Módulo Cadastro de Alertas" type="module">
             <RiskAlertSignup cities={cities} />
-          </EditableComponent>
-        ) : activeTab === 'prefeituras' ? (
-          <EditableComponent id="prefeituras_module" name="Módulo Prefeituras Integradas" type="module">
-            <PrefeiturasView cities={cities} />
           </EditableComponent>
         ) : (
           <EditableComponent id="news_full_module" name="Módulo Notícias em Página Inteira" type="module">
