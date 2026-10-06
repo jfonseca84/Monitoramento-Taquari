@@ -130,9 +130,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigateToDefesaCivi
             <cfg.action.Icon className="w-5 h-5" /> {cfg.action.label}
           </a>
         ) : (
-          <button type="button" onClick={onNavigateToDefesaCivil} className="mt-4 w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-[10px] bg-[#C63B2F] text-white text-[15px] font-bold cursor-pointer">
+          <a href="tel:199" className="mt-4 w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-[10px] bg-[#C63B2F] text-white text-[15px] font-bold cursor-pointer">
             <Phone className="w-5 h-5" /> Defesa Civil
-          </button>
+          </a>
         )}
       </div>
     );

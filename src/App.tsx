@@ -13,6 +13,8 @@ import { HOME_FONT, BASIN_DEFAULT_CITY, BASIN_STATIONS, BasinKey, basinOfCity } 
 import { NewsSection } from './components/NewsSection';
 import { Footer } from './components/Footer';
 import { isAdminPath } from './lib/adminRoute';
+import { parseRoute, buildPath, RouteState } from './lib/siteRoute';
+import { NotFoundPage } from './components/NotFoundPage';
 // O painel administrativo só é baixado quando o endereço reservado é aberto
 import { ManchaPanel } from './components/ManchaPanel';
 import { HomeBottomNav } from './components/HomeBottomNav';
@@ -61,26 +63,18 @@ export default function App() {
     window.scrollTo({ top: 0 });
     document.querySelectorAll<HTMLElement>('[data-main-scroll]').forEach((el) => { el.scrollTop = 0; });
   };
+  // Endereço sem rota conhecida (ex.: /xyz): mostra a página "não encontrada" e não mexe no endereço
+  const [notFound, setNotFound] = useState(false);
   const handleTabChange = (tab: string) => {
     if (!ENABLED_TABS.includes(tab)) return;
     const samePage = tab === activeTab;
+    setNotFound(false);
     setActiveTab(tab);
     if (samePage) scrollToTop(); // já estava nessa aba: o efeito abaixo não dispara sozinho
     // "Início" sempre volta pro mapa de bacia (Taquari/Guaíba) de verdade: Barragens e Cabeceiras são
     // sub-telas de tela cheia dentro da própria aba Início, então clicar em Início com uma delas aberta
     // não muda de aba (activeTab já era 'inicio') e, sem isso, nada acontecia além de rolar a página.
     if (tab === 'inicio' && (basin === 'barragens' || basin === 'cabeceiras')) setBasin('taquari');
-    if (typeof window !== 'undefined') {
-      if (tab === 'defesa-civil') {
-        try {
-          window.history.pushState({}, '', '/defesa-civil');
-        } catch (e) {}
-      } else if (window.location.pathname === '/defesa-civil') {
-        try {
-          window.history.pushState({}, '', '/');
-        } catch (e) {}
-      }
-    }
   };
   // Ao trocar de página (Sobre, Histórico...), ela sempre abre no início. Trocar de CIDADE não passa por aqui: a posição é mantida.
   useEffect(() => {
@@ -237,6 +231,51 @@ export default function App() {
     }
   };
 
+  // Endereço <-> estado: /contato, /historico/lajeado, /barragens, /porto alegre...
+  const citiesRef = useRef<City[]>([]);
+  useEffect(() => {
+    citiesRef.current = cities;
+  }, [cities]);
+  const isUnknownPath = (pathname: string, route: RouteState | null) =>
+    !route && pathname.replace(/\/+$/, '') !== '' && !isAdminPath(pathname);
+  const applyRoute = (route: RouteState) => {
+    setNotFound(false);
+    setActiveTab(route.tab);
+    if (route.city) {
+      setSelectedCity(route.city);
+      setBasin(route.city.basin_section === 'cabeceira' ? 'cabeceiras' : basinOfCity(route.city.slug) ?? 'taquari');
+    }
+    if (route.basin) setBasin(route.basin);
+  };
+  // Voltar/avançar do navegador
+  useEffect(() => {
+    const onPop = () => {
+      if (isAdminPath(window.location.pathname)) return;
+      const route = parseRoute(window.location.pathname, citiesRef.current);
+      if (isUnknownPath(window.location.pathname, route)) setNotFound(true);
+      else applyRoute(route ?? { tab: 'inicio' });
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  // Estado -> endereço. Só mexe no histórico quando o endereço realmente muda; a raiz "/" no estado
+  // padrão (Início, Lajeado) fica como está. A primeira sincronização troca o endereço sem criar
+  // entrada no histórico (ex.: "/Porto Alegre" vira "/portoalegre").
+  const urlSynced = useRef(false);
+  useEffect(() => {
+    if (!selectedCity || isAdminOpen || notFound || typeof window === 'undefined') return;
+    const current = decodeURIComponent(window.location.pathname).replace(/\/+$/, '') || '/';
+    if (isAdminPath(current)) return;
+    const path = buildPath(activeTab, selectedCity, basin);
+    const isDefaultHome = current === '/' && activeTab === 'inicio' && selectedCity.slug === 'lajeado' && basin === 'taquari';
+    if (!isDefaultHome && current !== path) {
+      try {
+        window.history[urlSynced.current ? 'pushState' : 'replaceState']({}, '', path);
+      } catch (e) {}
+    }
+    urlSynced.current = true;
+  }, [activeTab, selectedCity?.slug, basin, isAdminOpen, notFound]);
+
   // Load & Refresh All Data
   const loadData = async (isRealtimeTrigger = false) => {
     if (isRealtimeTrigger) {
@@ -251,8 +290,11 @@ export default function App() {
       const currentSel = selectedCityRef.current;
       if (!currentSel && cityList.length > 0) {
         // Default select Lajeado or first city
-        const defaultCity = cityList.find((c) => c.slug === 'lajeado') || cityList[0];
+        const route = isAdminPath(window.location.pathname) ? null : parseRoute(window.location.pathname, cityList);
+        const defaultCity = route?.city || cityList.find((c) => c.slug === 'lajeado') || cityList[0];
         setSelectedCity(defaultCity);
+        if (route) applyRoute(route);
+        else if (isUnknownPath(window.location.pathname, route)) setNotFound(true);
       } else if (currentSel) {
         // Refresh selected city reference
         const updated = cityList.find((c) => c.id === currentSel.id || c.slug === currentSel.slug);
@@ -324,7 +366,7 @@ export default function App() {
   const floodCotas = floodCfg ? Array.from({ length: floodCfg.maxCota - floodCfg.minCota + 1 }, (_, i) => floodCfg.minCota + i) : [];
 
   // Início e Histórico usam o mesmo layout: mapa | conteúdo central | lista de estações
-  const isHomeLayout = activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre';
+  const isHomeLayout = !notFound && (activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre');
 
   // Catálogo oficial de cheias + cheias reais detectadas depois pelo próprio monitoramento.
   const floodEvents = useFloodEvents(selectedCity);
@@ -352,7 +394,7 @@ export default function App() {
       />
 
       {/* Celular/tablet: oferece abrir o site na cidade do usuário (posição usada só no aparelho) */}
-      {activeTab === 'inicio' && (
+      {activeTab === 'inicio' && !notFound && (
         <LocationPrompt
           enabled={!isDevNoticeOpen}
           cities={cities}
@@ -374,7 +416,9 @@ export default function App() {
       >
 
         {/* VIEW ROUTER */}
-        {activeTab === 'sobre' ? (
+        {notFound ? (
+          <NotFoundPage onGoHome={() => handleTabChange('inicio')} />
+        ) : activeTab === 'sobre' ? (
           <AboutPage onGoHome={() => handleTabChange('inicio')} />
         ) : activeTab === 'contato' ? (
           <ContactPage onNavigateToDefesaCivil={() => handleTabChange('defesa-civil')} onGoHome={() => handleTabChange('inicio')} />
