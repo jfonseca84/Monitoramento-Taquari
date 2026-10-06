@@ -281,8 +281,8 @@ export default function App() {
     if (!selectedCity || isAdminOpen || notFound || typeof document === 'undefined') return;
     const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!link) return;
-    const isDefaultHome = activeTab === 'inicio' && selectedCity.slug === 'lajeado' && basin === 'taquari';
-    link.href = 'https://nivelriotaquari.com.br' + (isDefaultHome ? '/' : buildPath(activeTab, selectedCity, basin));
+    const atRoot = window.location.pathname === '/';
+    link.href = 'https://nivelriotaquari.com.br' + (atRoot ? '/' : buildPath(activeTab, selectedCity, basin));
   }, [activeTab, selectedCity?.slug, basin, isAdminOpen, notFound]);
 
   // Load & Refresh All Data
