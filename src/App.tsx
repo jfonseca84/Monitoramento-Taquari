@@ -67,6 +67,8 @@ export default function App() {
   const handleTabChange = (tab: string) => {
     if (!ENABLED_TABS.includes(tab)) return;
     const samePage = tab === activeTab;
+    // Tela de login/painel aberta: qualquer item do menu (ou a logo) fecha o painel e abre a página escolhida
+    if (isAdminOpen) closeAdmin();
     setNotFound(false);
     setActiveTab(tab);
     if (samePage) scrollToTop(); // já estava nessa aba: o efeito abaixo não dispara sozinho
