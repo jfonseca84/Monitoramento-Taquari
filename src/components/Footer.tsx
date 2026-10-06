@@ -146,9 +146,14 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
       <div className="max-w-[1600px] mx-auto flex flex-col gap-8 min-w-0">
 
         {/* 1. MENSAGEM DE AGRADECIMENTO E APRESENTAÇÃO INSTITUCIONAL (TOPO DO RODAPÉ) */}
-        <p className="m-0 px-[22px] py-[18px] rounded-[10px] bg-[var(--hm-a)] border border-[var(--hm-line)] text-[13px] leading-[1.6] text-[var(--hm-soft)] text-center">
-          A plataforma Nível Rio Taquari realiza o acompanhamento dos níveis dos rios da Bacia Taquari-Antas, com foco no Rio Taquari e seus principais afluentes (como os rios das Antas, Guaporé, Forqueta, Fão, Carreiro e Prata), oferecendo informações em tempo real e prevenção para o Vale do Taquari. Este projeto existe graças às empresas que acreditam na informação de qualidade e na proteção da população regional.
-        </p>
+        <div className="px-[22px] py-[18px] rounded-[10px] bg-[var(--hm-a)] border border-[var(--hm-line)] text-[13px] leading-[1.6] text-[var(--hm-soft)] text-center flex flex-col gap-3">
+          <p className="m-0">
+            O Nível Rio Taquari monitora os rios da Bacia Taquari-Antas, com foco no Rio Taquari e seus principais afluentes, levando informação em tempo real e contribuindo para a prevenção no Vale do Taquari.
+          </p>
+          <p className="m-0">
+            Este projeto é possível graças às empresas que acreditam na informação de qualidade e na proteção da nossa região.
+          </p>
+        </div>
 
         {/* 2. EMPRESAS PARCEIRAS (CARROSSEL) */}
         {slots.length > 0 && (
