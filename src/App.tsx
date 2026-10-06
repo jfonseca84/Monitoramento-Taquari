@@ -275,6 +275,16 @@ export default function App() {
     urlSynced.current = true;
   }, [activeTab, selectedCity?.slug, basin, isAdminOpen, notFound]);
 
+  // Canonical por página: o index.html aponta para "/", o que faria o Google tratar /lajeado,
+  // /contato etc. como cópias da página inicial. Aqui ele acompanha o endereço mostrado.
+  useEffect(() => {
+    if (!selectedCity || isAdminOpen || notFound || typeof document === 'undefined') return;
+    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!link) return;
+    const isDefaultHome = activeTab === 'inicio' && selectedCity.slug === 'lajeado' && basin === 'taquari';
+    link.href = 'https://nivelriotaquari.com.br' + (isDefaultHome ? '/' : buildPath(activeTab, selectedCity, basin));
+  }, [activeTab, selectedCity?.slug, basin, isAdminOpen, notFound]);
+
   // Load & Refresh All Data
   const loadData = async (isRealtimeTrigger = false) => {
     if (isRealtimeTrigger) {

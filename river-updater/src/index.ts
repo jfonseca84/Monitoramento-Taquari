@@ -72,6 +72,28 @@ setInterval(() => {
   }
 }, 5 * 60_000);
 
+// Disparo manual de coleta: só administradores logados. O painel envia o token da sessão do Supabase
+// (Authorization: Bearer); aqui ele é validado e conferido na tabela admin_users. O cron não passa
+// por esta rota, chama o NewsCollector direto.
+async function isAdminRequest(req: http.IncomingMessage): Promise<boolean> {
+  const auth = String(req.headers['authorization'] || '');
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token) return false;
+  try {
+    const client = SupabaseService.getClient();
+    const { data, error } = await client.auth.getUser(token);
+    if (error || !data?.user) return false;
+    const email = (data.user.email || '').toLowerCase().trim();
+    const { data: byUid } = await client.from('admin_users').select('id').eq('user_id', data.user.id).maybeSingle();
+    if (byUid) return true;
+    if (!email) return false;
+    const { data: byEmail } = await client.from('admin_users').select('id').ilike('email', email).maybeSingle();
+    return !!byEmail;
+  } catch {
+    return false;
+  }
+}
+
 function startHttpServer() {
   const distDir = path.resolve(process.cwd(), 'dist');
   const publicDir = path.resolve(process.cwd(), 'public');
@@ -84,6 +106,12 @@ function startHttpServer() {
     // Headers CORS padrão
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+
+    // APIs e health-check são para o site, não para buscadores: robots.txt só pede, este header
+    // faz o Google/Bing retirarem essas respostas JSON do índice.
+    if (pathname.startsWith('/api/') || pathname === '/health') {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -233,8 +261,17 @@ function startHttpServer() {
 
     if (pathname === '/api/news/collect') {
       const sourceId = parsedUrl.searchParams.get('sourceId') || undefined;
-      NewsCollector.checkAndCollectNews(sourceId)
+      isAdminRequest(req)
+        .then((allowed) => {
+          if (!allowed) {
+            res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ success: false, error: 'Não autorizado' }));
+            return null;
+          }
+          return NewsCollector.checkAndCollectNews(sourceId);
+        })
         .then((result) => {
+          if (!result) return;
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
             'Cache-Control': 'no-cache'

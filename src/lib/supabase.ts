@@ -1660,7 +1660,13 @@ export async function triggerNewsCollectorNow(sourceId?: string): Promise<{ succ
   invalidateClientCache();
   try {
     const url = sourceId ? `/api/news/collect?sourceId=${encodeURIComponent(sourceId)}` : '/api/news/collect';
-    const res = await fetch(url, { method: 'GET' });
+    const headers: Record<string, string> = {};
+    if (isSupabaseConfigured && supabase) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
+    const res = await fetch(url, { method: 'GET', headers });
     if (res.ok) {
       const data = await res.json();
       return {
@@ -1670,6 +1676,9 @@ export async function triggerNewsCollectorNow(sourceId?: string): Promise<{ succ
           ? `${data.newArticlesCount} nova(s) notícia(s) coletada(s) com sucesso!`
           : 'Nenhuma nova notícia encontrada no momento.'
       };
+    }
+    if (res.status === 401) {
+      return { success: false, newArticlesCount: 0, message: 'Sessão expirada ou sem permissão. Entre novamente no painel.' };
     }
   } catch (e) {
     console.warn('Erro ao chamar /api/news/collect:', e);
