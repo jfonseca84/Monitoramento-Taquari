@@ -226,6 +226,8 @@ const ANA_STATION_CODES: Record<string, string> = {
   linhacolombo: '86560000',
   linhajosejulio: '86472000',
   portomariante: '86895000',
+  // Encantado (Rio Taquari, SGB/ANA): fonte original. A niveldosrios repassa esta mesma estação em cm rotulados como m.
+  encantado: '86720000',
   // Passo São Lourenço (Rio Jacuí, SGB/ANA): mesma régua das cotas de Cachoeira do Sul (normal 7,50 / inundação 9,00 m).
   // Substitui a leitura da nivelguaiba, que gravou um valor impossível (21,69 m) em 29/09.
   cachoeiradosul: '85642000'
@@ -856,9 +858,9 @@ export class RiverCollector {
           // Cidades cujas fontes usam réguas diferentes: só uma delas é a régua das cotas oficiais.
           // Roca Sales: a niveldosrios devolve a régua de Encantado. Porto Alegre: a nivelguaiba lê o Gasômetro
           // (zero 40 cm acima do Cais Mauá, usado nas cotas). Cachoeira do Sul: régua Passo São Lourenço, direto da telemetria ANA/SGB (cota de inundação 9,00 m).
-          // Encantado: a niveldosrios repassa a estação ANA 86720000 em centímetros rotulados como metros (60 cm vira "60 m"
-          // e, quando ≤ 40, passava como nível válido: 17 e 40 m com o rio em ~0,6 m). A nivelguaiba lê em metros.
-          const PREFERRED_SOURCE: Record<string, string> = { encantado: 'nivelguaiba', rocasales: 'nivelguaiba', portoalegre: 'niveldosrios', cachoeiradosul: 'ana.gov.br' };
+          // Encantado: lido direto da ANA (estação 86720000). A niveldosrios repassa essa estação em centímetros rotulados
+          // como metros (60 cm vira "60 m" e, quando ≤ 40, passava como nível válido: 17 e 40 m com o rio em ~0,6 m).
+          const PREFERRED_SOURCE: Record<string, string> = { encantado: 'ana.gov.br', rocasales: 'nivelguaiba', portoalegre: 'niveldosrios', cachoeiradosul: 'ana.gov.br' };
           const preferredSource = PREFERRED_SOURCE[matchResult.city.slug];
           if (preferredSource && !sourceOrigin.includes(preferredSource)) continue;
 
