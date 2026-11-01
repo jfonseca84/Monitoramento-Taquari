@@ -856,7 +856,9 @@ export class RiverCollector {
           // Cidades cujas fontes usam réguas diferentes: só uma delas é a régua das cotas oficiais.
           // Roca Sales: a niveldosrios devolve a régua de Encantado. Porto Alegre: a nivelguaiba lê o Gasômetro
           // (zero 40 cm acima do Cais Mauá, usado nas cotas). Cachoeira do Sul: régua Passo São Lourenço, direto da telemetria ANA/SGB (cota de inundação 9,00 m).
-          const PREFERRED_SOURCE: Record<string, string> = { rocasales: 'nivelguaiba', portoalegre: 'niveldosrios', cachoeiradosul: 'ana.gov.br' };
+          // Encantado: a niveldosrios repassa a estação ANA 86720000 em centímetros rotulados como metros (60 cm vira "60 m"
+          // e, quando ≤ 40, passava como nível válido: 17 e 40 m com o rio em ~0,6 m). A nivelguaiba lê em metros.
+          const PREFERRED_SOURCE: Record<string, string> = { encantado: 'nivelguaiba', rocasales: 'nivelguaiba', portoalegre: 'niveldosrios', cachoeiradosul: 'ana.gov.br' };
           const preferredSource = PREFERRED_SOURCE[matchResult.city.slug];
           if (preferredSource && !sourceOrigin.includes(preferredSource)) continue;
 

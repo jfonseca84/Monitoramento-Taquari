@@ -60,6 +60,11 @@ export class ValidationService {
       errors.push(`Nível fora do limite plausível (-5m a 40m): ${numLevel}m`);
     }
 
+    // A fonte devolve rate de -200 (cm/h) junto de level 60 quando a régua falha: sentinela de erro, não medição
+    if (typeof payload.rate === 'number' && Math.abs(payload.rate) > 100) {
+      errors.push(`Variação horária implausível (${payload.rate}), provável valor sentinela da fonte`);
+    }
+
     // 3. Validar Timestamp (Data e Horário)
     let validTimestampIso = new Date().toISOString();
     if (payload.ts) {
