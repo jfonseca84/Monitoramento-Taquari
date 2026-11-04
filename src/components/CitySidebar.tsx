@@ -302,7 +302,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           );
         })}
 
-        {!cotasMenu && !damsActive && !cabeceirasActive && stations.map((city) => {
+        {!cotasMenu && !damsActive && !cabeceirasActive && stations.map((city, idx) => {
           const on = isSelected(city);
           const tag = city.basin_section ? BASIN_SECTION_TAGS[city.basin_section] : '';
           const riverShort = shortRiverName(city.river);
@@ -322,9 +322,9 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               }}
               aria-current={on ? 'true' : undefined}
               style={on ? { clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk } : undefined}
-              className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              className={`relative shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
-              }`}
+              }${idx < stations.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
               <span className="flex items-center gap-[5px] max-w-full min-w-0">
                 <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{city.name}</span>
