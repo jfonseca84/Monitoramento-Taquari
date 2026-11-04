@@ -168,7 +168,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         id="city-menu-panel"
         aria-label="Estações da Bacia"
         style={{ top: panelTop, transitionDelay: mobileMenuOpen ? '120ms' : '0ms' }}
-        className={`${
+        className={`hm-dark dark ${
           // Celular/tablet: painel fixo que desliza da direita ao abrir e volta ao fechar (no computador é a coluna da direita)
           mobileMenuOpen
             ? 'max-lg:translate-x-0 max-lg:shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
@@ -248,7 +248,6 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               type="button"
               onClick={() => {
                 onSelectDam?.(dam.name);
-                setMobileMenuOpen(false);
               }}
               aria-current={on ? 'true' : undefined}
               style={on ? { clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk } : undefined}
@@ -281,7 +280,6 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               type="button"
               onClick={() => {
                 onSelectCity(city);
-                setMobileMenuOpen(false);
               }}
               aria-current={on ? 'true' : undefined}
               style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
@@ -318,7 +316,6 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               type="button"
               onClick={() => {
                 onSelectCity(city);
-                setMobileMenuOpen(false);
               }}
               aria-current={on ? 'true' : undefined}
               style={on ? { clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk } : undefined}

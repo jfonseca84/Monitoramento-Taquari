@@ -590,7 +590,7 @@ export default function App() {
       <Footer className={isHomeLayout ? 'lg:hidden' : ''} />
       {/* Celular: espaço para a barra fixa de ícones das abas Sobre e Contato não cobrir o fim da página */}
       {(activeTab === 'sobre' || activeTab === 'contato' || activeTab === 'inicio' || activeTab === 'historico') && <div aria-hidden className="lg:hidden h-[92px] bg-[var(--hm-b)]" />}
-      {/* Celular e tablet: menu inferior da Início e do Histórico (Início, Estações, Dados, Sobre) */}
+      {/* Celular e tablet: menu inferior da Início e do Histórico (Início, Estações, Dados, Contato) */}
       {(activeTab === 'inicio' || activeTab === 'historico') && <HomeBottomNav activeTab={activeTab} onNavigate={handleTabChange} />}
 
       {/* BARRA DE ROLAGEM fina e branca na borda direita (telas largas) */}
