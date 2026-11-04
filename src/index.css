@@ -353,7 +353,7 @@ html.light .hm-dark {
 }
 /* Hero: acompanha o tema (triplos RGB para a camada e as bordas da foto) */
 :root { --hero-ov: 31 38 46; --hero-ov2: 27 34 43; --hero-top: 43 51 61; --hero-bot: 43 51 61; }
-html.light { --hero-ov: 255 255 255; --hero-ov2: 255 255 255; --hero-top: 255 255 255; --hero-bot: 244 245 247; }
+html.light { --hero-ov: 255 255 255; --hero-ov2: 255 255 255; --hero-top: 255 255 255; --hero-bot: 255 255 255; }
 :root { --hero-up: #F2A65A; --hero-down: #7DCB9A; }
 html.light { --hero-up: #C9741A; --hero-down: #2E8B57; }
 /* Card do mapa: claro no tema escuro; escuro no tema claro */
