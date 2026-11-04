@@ -13,8 +13,8 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 
 // Ícone de lupa do modelo (anel + cabo)
 const SearchGlyph: React.FC = () => (
-  <span aria-hidden="true" className="relative block w-[26px] h-[26px] border-4 border-white rounded-full">
-    <span className="absolute w-1 h-3 bg-white -left-1.5 -bottom-[11px] rotate-45 rounded-sm" />
+  <span aria-hidden="true" className="relative block w-[26px] h-[26px] border-4 border-current rounded-full">
+    <span className="absolute w-1 h-3 bg-current -left-1.5 -bottom-[11px] rotate-45 rounded-sm" />
   </span>
 );
 
@@ -98,7 +98,7 @@ export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity
         aria-expanded={open}
         aria-controls="city-search-results"
         title="Buscar cidade"
-        className="shrink-0 p-1 -m-1 rounded-md cursor-pointer hover:bg-[#3A434E] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7CC3E6] disabled:cursor-default disabled:hover:bg-transparent"
+        className="shrink-0 text-[var(--hm-text)] p-1 -m-1 rounded-md cursor-pointer hover:bg-[var(--hm-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7CC3E6] disabled:cursor-default disabled:hover:bg-transparent"
       >
         <SearchGlyph />
       </button>
