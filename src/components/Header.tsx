@@ -110,13 +110,13 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   return (
-    <header className="dark sticky top-0 z-40 h-14 box-border bg-white dark:bg-[#1B222B] border-b border-[#E6E9ED] dark:border-[#3A434E] flex items-center gap-2 md:gap-4 px-[clamp(12px,3.5vw,64px)] lg:px-0 lg:gap-0 lg:grid lg:grid-cols-[minmax(260px,0.62fr)_minmax(0,1.6fr)_150px] font-[family-name:Figtree,system-ui,sans-serif] relative">
+    <header className="sticky top-0 z-40 h-14 box-border bg-white dark:bg-[#2B333D] border-b border-[#E6E9ED] dark:border-[#3A434E] flex items-center gap-2 md:gap-4 px-[clamp(12px,3.5vw,64px)] lg:px-0 lg:gap-0 lg:grid lg:grid-cols-[minmax(260px,0.62fr)_minmax(0,1.6fr)_150px] font-[family-name:Figtree,system-ui,sans-serif] relative">
 
       {/* LOGO */}
       <button
         type="button"
         onClick={() => setActiveTab('inicio')}
-        className="max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:pl-[clamp(12px,3.5vw,64px)] lg:justify-self-start"
+        className="dark max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:justify-center lg:justify-self-stretch lg:self-stretch lg:-mb-px lg:border-b lg:border-[#2B333D] lg:bg-[#1B222B]"
       >
         <Logo className="h-9 w-auto" />
       </button>

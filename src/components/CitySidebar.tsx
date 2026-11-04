@@ -357,7 +357,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   );
 
   return (
-    <aside className={`w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
+    <aside className={`hm-dark dark w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
 
       {/* MOBILE MENU TRIGGER (oculto no computador), só no modo cotas: botão único (nome da régua
           + chevron), sempre visível pra indicar a régua atual e abrir/fechar o painel. */}

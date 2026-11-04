@@ -583,7 +583,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
   const drawOrder = [...stations].sort((a, b) => Number(isSelected(a.city)) - Number(isSelected(b.city)));
 
   const tabClass = (active: boolean) =>
-    `px-3 py-1.5 rounded-[5px] text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+    `px-4 py-2 rounded-[6px] text-[13px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
       active ? 'bg-[var(--map-tab-on-bg)] text-[var(--map-tab-on-text)]' : 'text-[var(--map-soft)] hover:bg-[var(--map-tab-hover)]'
     }`;
 
@@ -623,15 +623,15 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
       onPointerLeave={handleMapPointerUp}
     >
       {/* SELETOR DE BACIA: bacias lado a lado; "Barragens" numa linha abaixo, à parte */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1" role="tablist" aria-label="Bacia exibida">
-        <div className="flex items-center gap-0.5 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm">
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5" role="tablist" aria-label="Bacia exibida">
+        <div className="flex items-center gap-1 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm">
           {(['taquari', 'guaiba'] as BasinKey[]).map((key) => (
             <button key={key} type="button" role="tab" aria-selected={basin === key} onClick={(e) => { onChangeBasin(key); e.currentTarget.blur(); }} className={tabClass(basin === key)}>
               {BASIN_LABELS[key]}
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-0.5 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm">
+        <div className="flex items-center gap-1 p-0.5 rounded-[7px] bg-[var(--map-tab-bg)] border border-[var(--map-tab-line)] shadow-sm">
           <button type="button" role="tab" aria-selected={basin === 'barragens'} onClick={(e) => { onChangeBasin('barragens'); e.currentTarget.blur(); }} className={tabClass(basin === 'barragens')}>
             {BASIN_LABELS.barragens}
           </button>
