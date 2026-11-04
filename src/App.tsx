@@ -163,14 +163,8 @@ export default function App() {
     timeframeRef.current = timeframe;
   }, [timeframe]);
 
-  // Tema escolhido pelo visitante (escuro é o padrão); a escolha fica salva no navegador
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    try {
-      return localStorage.getItem('theme') === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
+  // O site sempre inicia no modo claro; o visitante pode alternar para escuro durante a sessão
+  const [theme, setTheme] = useState<'dark' | 'light'>('light');
 
   useEffect(() => {
     const root = document.documentElement;
@@ -181,7 +175,6 @@ export default function App() {
       root.classList.add('light');
       root.classList.remove('dark');
     }
-    localStorage.setItem('theme', theme);
   }, [theme]);
 
   const toggleTheme = () => {
