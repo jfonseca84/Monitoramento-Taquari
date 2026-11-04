@@ -422,3 +422,8 @@ html.light .hm-dark,
 html.light .hm-dark * {
   text-shadow: none;
 }
+
+/* Foto da cidade no topo do Início: no tema claro o véu branco é mais leve, para a cidade aparecer mais.
+   (flat = véu uniforme; g0..g3 = degradê da esquerda, onde fica o nível, para a direita) */
+:root { --hero-flat: 0.66; --hero-g0: 0.98; --hero-g1: 0.93; --hero-g2: 0.71; --hero-g3: 0.4; }
+html.light { --hero-flat: 0.38; --hero-g0: 0.97; --hero-g1: 0.88; --hero-g2: 0.56; --hero-g3: 0.24; }

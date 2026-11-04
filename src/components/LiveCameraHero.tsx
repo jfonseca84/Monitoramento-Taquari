@@ -34,9 +34,9 @@ const HeroPhoto: React.FC<{ src: string }> = ({ src }) => (
   <div className="hero-bg absolute inset-0 z-0 pointer-events-none overflow-hidden" aria-hidden>
     <img src={src} alt="" className="hero-photo-zoom absolute inset-0 w-full h-full object-cover" />
     {/* Camada escura sobre toda a foto */}
-    <div className="absolute inset-0 bg-[rgb(var(--hero-ov2)/0.66)]" />
+    <div className="absolute inset-0 bg-[rgb(var(--hero-ov2)/var(--hero-flat))]" />
     {/* Degradê: bem escuro onde aparece o nível (esquerda), mais leve à direita, formando o fundo do card */}
-    <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, rgb(var(--hero-ov)/0.98) 0%, rgb(var(--hero-ov)/0.93) 34%, rgb(var(--hero-ov)/0.71) 70%, rgb(var(--hero-ov)/0.4) 100%)' }} />
+    <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, rgb(var(--hero-ov)/var(--hero-g0)) 0%, rgb(var(--hero-ov)/var(--hero-g1)) 34%, rgb(var(--hero-ov)/var(--hero-g2)) 70%, rgb(var(--hero-ov)/var(--hero-g3)) 100%)' }} />
     {/* Topo em degradê da cor do cabeçalho: a foto surge de forma suave, sem uma linha marcando a divisão */}
     <div className="absolute inset-x-0 top-0 h-24" style={{ background: 'linear-gradient(180deg, rgb(var(--hero-top)) 0%, rgb(var(--hero-top)/0.7) 35%, rgb(var(--hero-top)/0) 100%)' }} />
     {/* Base escurecida para emendar com o bloco de cotas */}
