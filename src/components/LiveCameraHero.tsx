@@ -244,7 +244,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       </section>
 
       {/* c) COTAS DE REFERÊNCIA */}
-      <section className={`${SURFACE_B} [.light_&]:!bg-white ${SECTION_PAD} py-[22px] [@media(max-height:820px)]:py-4 flex flex-col gap-3.5`}>
+      <section className={`${SURFACE_B} [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} py-[22px] [@media(max-height:820px)]:py-4 flex flex-col gap-3.5`}>
         <div className="text-sm font-light">
           Cotas de referência em <strong className="font-extrabold notranslate" translate="no">{selectedCity.name}</strong>
         </div>
