@@ -410,3 +410,15 @@ html.light {
 .admin-theme main table th, .admin-theme main table td { overflow-wrap: break-word; }
 .admin-theme main table td.font-mono, .admin-theme main table td [class*="font-mono"] { word-break: break-all; }
 .admin-theme main pre, .admin-theme main code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Tema claro: sombra suave atrás dos textos sobre fundo branco, para dar mais destaque.
+   Blocos escuros (.hm-dark: mapa e lista de estações) ficam sem sombra. */
+html.light [data-main-scroll],
+html.light header nav,
+html.light header nav button {
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.2);
+}
+html.light .hm-dark,
+html.light .hm-dark * {
+  text-shadow: none;
+}
