@@ -40,7 +40,7 @@ const HeroPhoto: React.FC<{ src: string }> = ({ src }) => (
     {/* Topo em degradê da cor do cabeçalho: a foto surge de forma suave, sem uma linha marcando a divisão */}
     <div className="absolute inset-x-0 top-0 h-24" style={{ background: 'linear-gradient(180deg, rgb(var(--hero-top)) 0%, rgb(var(--hero-top)/0.7) 35%, rgb(var(--hero-top)/0) 100%)' }} />
     {/* Base escurecida para emendar com o bloco de cotas */}
-    <div className="absolute inset-x-0 bottom-0 h-16" style={{ background: 'linear-gradient(180deg, rgb(var(--hero-bot)/0) 0%, rgb(var(--hero-bot)/0.9) 100%)' }} />
+    <div className="absolute inset-x-0 bottom-0 h-24" style={{ background: 'linear-gradient(180deg, rgb(var(--hero-bot)/0) 0%, rgb(var(--hero-bot)/0.45) 45%, rgb(var(--hero-bot)/0.85) 80%, rgb(var(--hero-bot)/1) 100%)' }} />
   </div>
 );
 
