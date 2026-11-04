@@ -427,3 +427,15 @@ html.light .hm-dark * {
    (flat = véu uniforme; g0..g3 = degradê da esquerda, onde fica o nível, para a direita) */
 :root { --hero-flat: 0.66; --hero-g0: 0.98; --hero-g1: 0.93; --hero-g2: 0.71; --hero-g3: 0.4; }
 html.light { --hero-flat: 0.38; --hero-g0: 0.97; --hero-g1: 0.88; --hero-g2: 0.56; --hero-g3: 0.24; }
+
+/* Menu de cidades: sempre o inverso do tema (tema claro = menu escuro; tema escuro = menu claro, como o mapa) */
+html.light .hm-menu-inv {
+  --hm-a: #2B333D; --hm-b: #222931; --hm-side: #1B222B; --hm-line: #3A434E; --hm-line-soft: #2E3742;
+  --hm-chip: #343D48; --hm-hover: #232B35; --hm-text: #FFFFFF; --hm-muted: #B4B9BF; --hm-soft: #D5D9DD;
+  --hm-sel-bg: #FFFFFF; --hm-sel-text: #2B333D; --hm-accent: #4F9BD0; --hm-warn: #F0A43C; --hm-bar: #FFFFFF;
+}
+html:not(.light) .hm-menu-inv {
+  --hm-a: #FFFFFF; --hm-b: #F4F5F7; --hm-side: #EFF1F3; --hm-line: #D5DAE0; --hm-line-soft: #E3E6EA;
+  --hm-chip: #EEF0F3; --hm-hover: #E3E7EB; --hm-text: #2B333D; --hm-muted: #6B737C; --hm-soft: #4A535E;
+  --hm-sel-bg: #2B333D; --hm-sel-text: #FFFFFF; --hm-accent: #2F6FA3; --hm-warn: #B8690E; --hm-bar: #4A535E;
+}

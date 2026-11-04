@@ -43,10 +43,10 @@ const LOGO_ALT = 'Nível Rio Taquari — O Vale Bem Informado';
 const LOGO_LIGHT_IMG = '/images/logo-full-light.png';
 const LOGO_DARK_IMG = '/images/logo-full-dark.png';
 
-const Logo: React.FC<{ className?: string }> = ({ className }) => (
+const Logo: React.FC<{ className?: string; invert?: boolean }> = ({ className, invert }) => (
   <>
-    <img src={LOGO_LIGHT_IMG} alt={LOGO_ALT} className={`${className} dark:hidden`} />
-    <img src={LOGO_DARK_IMG} alt={LOGO_ALT} className={`${className} hidden dark:block`} />
+    <img src={LOGO_LIGHT_IMG} alt={LOGO_ALT} className={`${className} ${invert ? "hidden dark:block" : "dark:hidden"}`} />
+    <img src={LOGO_DARK_IMG} alt={LOGO_ALT} className={`${className} ${invert ? "dark:hidden" : "hidden dark:block"}`} />
   </>
 );
 
@@ -116,9 +116,9 @@ export const Header: React.FC<HeaderProps> = ({
       <button
         type="button"
         onClick={() => setActiveTab('inicio')}
-        className="dark max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:justify-center lg:justify-self-stretch lg:self-stretch lg:-mb-px lg:border-b lg:border-[#2B333D] lg:bg-[#1B222B]"
+        className="max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:justify-center lg:justify-self-stretch lg:self-stretch lg:-mb-px lg:border-b lg:border-[#2B333D] lg:bg-[#1B222B] dark:lg:border-[#D5DAE0] dark:lg:bg-[#EFF1F3]"
       >
-        <Logo className="h-9 w-auto" />
+        <Logo className="h-9 w-auto" invert />
       </button>
 
       {/* CELULAR/TABLET: título no centro do cabeçalho (em telas muito estreitas, encostado à esquerda para não bater nos ícones) */}

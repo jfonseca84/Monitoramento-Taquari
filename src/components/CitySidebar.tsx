@@ -168,7 +168,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         id="city-menu-panel"
         aria-label="Estações da Bacia"
         style={{ top: panelTop, transitionDelay: mobileMenuOpen ? '120ms' : '0ms' }}
-        className={`hm-dark dark ${
+        className={`hm-menu-inv ${
           // Celular/tablet: painel fixo que desliza da direita ao abrir e volta ao fechar (no computador é a coluna da direita)
           mobileMenuOpen
             ? 'max-lg:translate-x-0 max-lg:shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
@@ -354,7 +354,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   );
 
   return (
-    <aside className={`hm-dark dark w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
+    <aside className={`hm-menu-inv w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
 
       {/* MOBILE MENU TRIGGER (oculto no computador), só no modo cotas: botão único (nome da régua
           + chevron), sempre visível pra indicar a régua atual e abrir/fechar o painel. */}
