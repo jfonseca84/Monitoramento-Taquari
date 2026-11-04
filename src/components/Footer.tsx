@@ -146,11 +146,11 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
       <div className="max-w-[1600px] mx-auto flex flex-col gap-8 min-w-0">
 
         {/* 1. MENSAGEM DE AGRADECIMENTO E APRESENTAÇÃO INSTITUCIONAL (TOPO DO RODAPÉ) */}
-        <div className="px-[22px] py-[18px] rounded-[10px] bg-[var(--hm-a)] border border-[var(--hm-line)] text-[13px] leading-[1.6] text-[var(--hm-soft)] text-center flex flex-col gap-3">
-          <p className="m-0">
+        <div className="px-[22px] py-[18px] rounded-[10px] bg-[var(--hm-a)] border border-[var(--hm-line)] text-[13px] leading-[1.6] text-[var(--hm-soft)] text-center flex flex-col gap-3 lg:[container-type:inline-size]">
+          <p className="m-0 lg:whitespace-nowrap lg:text-[clamp(9px,1.1cqw,13px)]">
             O Nível Rio Taquari monitora os rios da Bacia Taquari-Antas, com foco no Rio Taquari e seus principais afluentes, levando informação em tempo real e contribuindo para a prevenção no Vale do Taquari.
           </p>
-          <p className="m-0">
+          <p className="m-0 lg:whitespace-nowrap lg:text-[clamp(9px,1.1cqw,13px)]">
             Este projeto é possível graças às empresas que acreditam na informação de qualidade e na proteção da nossa região.
           </p>
         </div>
@@ -165,7 +165,7 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
             </div>
 
             <div
-              className="overflow-hidden min-w-0"
+              className="overflow-hidden min-w-0 w-full sm:max-w-[870px] sm:mx-auto"
               onMouseEnter={() => setPaused(true)}
               onMouseLeave={() => setPaused(false)}
             >
