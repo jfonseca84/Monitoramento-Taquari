@@ -136,6 +136,16 @@ export class CacheService {
       return cached.data;
     }
 
+    // Acessos simultâneos após o cache ser limpo compartilham UMA consulta ao banco
+    const pending = this.inflight.get(`h_${key}`);
+    if (pending) return pending;
+    const job = this.loadCityHistory(cityId, timeframe, key).finally(() => this.inflight.delete(`h_${key}`));
+    this.inflight.set(`h_${key}`, job);
+    return job;
+  }
+
+  private static async loadCityHistory(cityId: string, timeframe: string, key: string): Promise<any[]> {
+    const now = Date.now();
     const client = SupabaseService.getClient();
     let limit = 100;
     if (timeframe === '24h') limit = 48;
@@ -185,6 +195,18 @@ export class CacheService {
     const cached = this.readingsCache.get(key);
     if (cached && now - cached.cachedAt < this.READINGS_TTL_MS) return cached.data;
 
+    // Muitos acessos ao mesmo tempo logo após o cache ser limpo compartilham UMA consulta ao banco
+    const pending = this.inflight.get(`r_${key}`);
+    if (pending) return pending;
+    const job = this.loadCityReadings(cityId, from, to, fromMs, toMs, key).finally(() => this.inflight.delete(`r_${key}`));
+    this.inflight.set(`r_${key}`, job);
+    return job;
+  }
+
+  private static inflight = new Map<string, Promise<any>>();
+
+  private static async loadCityReadings(cityId: string, from: string, to: string, fromMs: number, toMs: number, key: string): Promise<any> {
+    const now = Date.now();
     const client = SupabaseService.getClient();
     const PAGE = 1000;
     const rows: any[] = [];
@@ -572,6 +594,15 @@ export class CacheService {
       LoggerService.warn(this.PREFIX, `getRiverFlow | falha: ${err?.message || err}`);
       return this.riverFlowCache ? this.riverFlowCache.data : [];
     }
+  }
+
+  /**
+   * Descarta só os caches de leituras/gráficos históricos (mantém os demais).
+   * Chamado após cada coleta de níveis, para a aba Histórico mostrar a leitura mais recente.
+   */
+  public static invalidateReadings(): void {
+    this.historyCache.clear();
+    this.readingsCache.clear();
   }
 
   /**

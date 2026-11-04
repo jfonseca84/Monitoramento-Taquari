@@ -183,7 +183,7 @@ function startHttpServer() {
         .then((data) => {
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
+            'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=60'
           });
           res.end(JSON.stringify(data));
         })
@@ -314,7 +314,7 @@ function startHttpServer() {
         .then((data) => {
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'public, max-age=120'
+            'Cache-Control': 'public, max-age=30'
           });
           res.end(JSON.stringify(data));
         })

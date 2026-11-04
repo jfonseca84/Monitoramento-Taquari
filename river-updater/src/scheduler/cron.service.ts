@@ -87,6 +87,9 @@ export class CronService {
           LoggerService.warn('SYNC', `Aviso na coleta de notícias: ${newsErr?.message || newsErr}`);
         }
 
+        // Leituras e gráficos históricos em cache ficariam até 5-10 min atrás da coleta: descarta agora
+        CacheService.invalidateReadings();
+
         // Renovação automática do cache em memória após atualização do worker
         try {
           await CacheService.refreshTelemetryCache();

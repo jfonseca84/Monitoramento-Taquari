@@ -352,6 +352,18 @@ export default function App() {
     };
   }, []);
 
+  // Ao abrir a aba Histórico, busca os níveis mais recentes na hora (sem esperar o ciclo de 3 min nem o cache)
+  const firstHistoricoLoad = useRef(true);
+  useEffect(() => {
+    if (activeTab !== 'historico') return;
+    // Na primeira carga da página o loadData inicial já busca tudo: não duplica
+    if (firstHistoricoLoad.current) {
+      firstHistoricoLoad.current = false;
+      return;
+    }
+    loadData(true);
+  }, [activeTab]);
+
   // Update chart data whenever selectedCity or timeframe changes manually
   useEffect(() => {
     if (selectedCity) {
