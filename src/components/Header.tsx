@@ -43,10 +43,13 @@ const LOGO_ALT = 'Nível Rio Taquari — O Vale Bem Informado';
 const LOGO_LIGHT_IMG = '/images/logo-full-light.png';
 const LOGO_DARK_IMG = '/images/logo-full-dark.png';
 
-const Logo: React.FC<{ className?: string; invert?: boolean }> = ({ className, invert }) => (
+// PREVIEW: nova logo (texto branco, fundo transparente). Fica sobre fundo escuro nos dois temas.
+// PNG transparente: texto escuro no tema claro, texto branco no tema escuro.
+const NEW_LOGO_ALT = 'Nível Rio Taquari — Monitoramento em tempo real';
+const Logo: React.FC<{ className?: string; invert?: boolean }> = ({ className }) => (
   <>
-    <img src={LOGO_LIGHT_IMG} alt={LOGO_ALT} className={`${className} ${invert ? "hidden dark:block" : "dark:hidden"}`} />
-    <img src={LOGO_DARK_IMG} alt={LOGO_ALT} className={`${className} ${invert ? "dark:hidden" : "hidden dark:block"}`} />
+    <img src="/logo-nivel-rio-taquari-light-small.png" alt={NEW_LOGO_ALT} className={`${className} dark:hidden`} />
+    <img src="/logo-nivel-rio-taquari-small.png" alt={NEW_LOGO_ALT} className={`${className} hidden dark:block`} />
   </>
 );
 
@@ -59,7 +62,9 @@ const MobileTitle: React.FC<{ onClick: () => void }> = ({ onClick }) => {
       aria-label="Ir para a página inicial"
       className="lg:hidden absolute left-1/2 -translate-x-1/2 max-[350px]:left-3 max-[350px]:translate-x-0 top-0 h-14 flex items-center justify-center cursor-pointer"
     >
-      <Logo className="h-8 w-auto" />
+      <span className="flex items-center h-10">
+        <Logo className="h-8 w-auto" />
+      </span>
     </button>
   );
 };
@@ -116,9 +121,9 @@ export const Header: React.FC<HeaderProps> = ({
       <button
         type="button"
         onClick={() => setActiveTab('inicio')}
-        className="max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:justify-center lg:justify-self-stretch lg:self-stretch lg:-mb-px lg:border-b lg:border-[#2B333D] lg:bg-[#1B222B] dark:lg:border-[#D5DAE0] dark:lg:bg-[#EFF1F3]"
+        className="max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:justify-center lg:justify-self-stretch lg:self-stretch lg:-mb-px"
       >
-        <Logo className="h-9 w-auto" invert />
+        <Logo className="h-10 w-auto" invert />
       </button>
 
       {/* CELULAR/TABLET: título no centro do cabeçalho (em telas muito estreitas, encostado à esquerda para não bater nos ícones) */}
