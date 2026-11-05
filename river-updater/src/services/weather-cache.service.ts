@@ -1,5 +1,6 @@
 import { SupabaseService, DBCity } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
+import { BoundedCache, approxBytes } from './cache-kit.js';
 
 /**
  * Cache em memória da previsão do tempo, no mesmo modelo do cache dos níveis (CacheService).
@@ -60,6 +61,10 @@ async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T
 
 export class WeatherCacheService {
   private static entries = new Map<string, Entry>();
+  // Respostas de /api/weather já montadas (uma por cidade + cabeceiras): milhares de acessos reaproveitam o mesmo
+  // objeto, que também é serializado e comprimido uma única vez. Vale 60 s (a soma de chuva prevista usa "agora").
+  private static BUNDLE_MEMO_MS = 60_000;
+  private static bundleMemo = new BoundedCache<{ at: number; cachedAt: number; result: WeatherBundleResult }>('weather-bundle', 600, 16);
   private static cachedAt = 0;
   private static inflight: Promise<void> | null = null;
 
@@ -115,7 +120,9 @@ export class WeatherCacheService {
     if (!ID_PATTERN.test(cityId)) return { status: 400, body: { error: 'city inválida' } };
     const hw = headwaterIds.filter((id) => ID_PATTERN.test(id)).slice(0, MAX_HEADWATERS);
 
-    if (this.entries.size === 0) {
+    // Cache ainda não foi preenchido por inteiro (partida a frio): todos esperam o MESMO preenchimento.
+    // Antes, quem chegava com o cache "pela metade" recebia 404 ("cidade sem dados") mesmo havendo dado.
+    if (this.cachedAt === 0) {
       try {
         await this.refresh();
       } catch (err: any) {
@@ -127,6 +134,10 @@ export class WeatherCacheService {
 
     const entry = this.entries.get(cityId);
     if (!entry) return { status: 404, body: { error: 'Cidade sem dados de clima em cache' } };
+
+    const memoKey = `${cityId}|${hw.join(',')}`;
+    const memo = this.bundleMemo.get(memoKey);
+    if (memo && memo.cachedAt === this.cachedAt && Date.now() - memo.at < this.BUNDLE_MEMO_MS) return memo.result;
 
     const stations = hw.map((id) => this.entries.get(id)).filter((e): e is Entry => !!e);
     let headwaters: any = null;
@@ -142,10 +153,12 @@ export class WeatherCacheService {
       };
     }
 
-    return {
+    const result: WeatherBundleResult = {
       status: 200,
       body: { cityId, cachedAt: new Date(this.cachedAt).toISOString(), reading: entry.reading, forecast: entry.forecast, headwaters },
     };
+    this.bundleMemo.set(memoKey, { at: Date.now(), cachedAt: this.cachedAt, result }, approxBytes(result.body));
+    return result;
   }
 
   /**
@@ -153,7 +166,7 @@ export class WeatherCacheService {
    * "Cabeceiras"), a partir do mesmo cache já mantido para /api/weather. Sem custo extra de Supabase.
    */
   public static async getHeadwaterSummaries(headwaterCities: DBCity[]): Promise<any[]> {
-    if (this.entries.size === 0) {
+    if (this.cachedAt === 0) {
       try {
         await this.refresh();
       } catch {

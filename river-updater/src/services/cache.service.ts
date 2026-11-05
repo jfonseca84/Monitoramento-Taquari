@@ -3,6 +3,11 @@ import { LoggerService } from '../logs/logger.service.js';
 import { DAM_STATIONS, fetchCeranDamRows, parseCeranDate } from '../collectors/dam.collector.js';
 import { TAQUARI_HEADWATER_CODES, fetchAnaRainWindow, OFFICIAL_CATALOG_CITIES } from '../collectors/river.collector.js';
 import { fetchAnaFlowWindow } from '../collectors/flow.collector.js';
+import { BoundedCache, SingleFlight, approxBytes, envMs, allCacheStats, logKeptLastGood } from './cache-kit.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
 
 export interface TelemetryPayload {
   cities: any[];
@@ -32,32 +37,162 @@ function publicSourceLabel(origin: string | null | undefined): string | null {
   return 'Fonte oficial';
 }
 
+// Entrada de cache. `version` liga o dado à "versão das leituras" (última leitura gravada em river_levels):
+// enquanto não chega leitura nova, o dado continua válido para todos, sem nova consulta ao banco.
+type Entry<T> = { data: T; cachedAt: number; bytes: number; version?: string; retryAt?: number };
+interface LoadOpts<T> {
+  /** Validade (ms) quando o dado NÃO depende da versão das leituras. */
+  ttlMs: number;
+  /** Dado derivado das leituras de nível: vale até chegar leitura nova (com teto de segurança). */
+  versioned?: boolean;
+  /** Se falhar sem nenhum dado anterior, devolve isto (guardado por pouco tempo) em vez de erro. */
+  fallback?: T;
+  /** Rótulo para o registro de falhas. */
+  label?: string;
+}
+
+const SNAPSHOT_DIR = process.env.CACHE_SNAPSHOT_DIR || path.join(os.tmpdir(), 'taquari-cache');
+
 export class CacheService {
   private static PREFIX = 'CacheService';
   private static telemetryCache: TelemetryPayload | null = null;
   private static telemetryCacheTime = 0;
-  private static TTL_MS = 5 * 60 * 1000; // 5 minutos de validade do cache no backend
+  private static TTL_MS = envMs('TELEMETRY_TTL_MS', 5 * 60 * 1000); // 5 minutos de validade do cache no backend
 
-  private static historyCache = new Map<string, { data: any[]; cachedAt: number }>();
-  private static HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos de cache para gráficos históricos
+  // Acessos simultâneos à mesma chave compartilham UMA consulta (single-flight)
+  private static flight = new SingleFlight();
+  // Versão das leituras: recorded_at da leitura mais recente de river_levels
+  private static dataVersion = 'init';
+  private static SAFETY_MAX_AGE_MS = envMs('CACHE_SAFETY_MAX_AGE_MS', 15 * 60 * 1000); // teto p/ dado versionado
+  private static RETRY_AFTER_FAIL_MS = envMs('CACHE_RETRY_AFTER_FAIL_MS', 15_000);
+  private static VERSION_POLL_MS = envMs('VERSION_POLL_MS', 30_000);
+  private static versionTimer: NodeJS.Timeout | null = null;
+
+  // Todos os caches abaixo têm teto de entradas e de memória (descarta o menos usado primeiro)
+  private static historyCache = new BoundedCache<Entry<any[]>>('history', 400, 48);
+  private static seriesCache = new BoundedCache<Entry<any[]>>('series', 400, 64);
+  private static readingsCache = new BoundedCache<Entry<any>>('readings', 150, 64);
+  private static floodEventsCache = new BoundedCache<Entry<any[]>>('flood-events', 100, 8);
+  private static damFlowCache = new BoundedCache<Entry<any[]>>('dam-flow', 2, 1);
+  private static damHistoryCache = new BoundedCache<Entry<any[]>>('dam-history', 50, 4);
+  private static weatherHistoryCache = new BoundedCache<Entry<any[]>>('weather-history', 100, 8);
+  private static weatherSeriesCache = new BoundedCache<Entry<any[]>>('weather-series', 200, 24);
+  private static riverFlowCache = new BoundedCache<Entry<any[]>>('river-flow', 2, 1);
+  private static riverFlowHistoryCache = new BoundedCache<Entry<any[]>>('river-flow-history', 50, 4);
+  private static configCache = new BoundedCache<Entry<any>>('site-config', 2, 2);
+
+  // ------------------------------------------------------------------------------------------
+  // Núcleo: leitura com cache. Regras:
+  //  - dado válido (mesma versão e dentro do prazo): devolve na hora, sem consultar nada;
+  //  - só o prazo passou (mesma versão): devolve o dado atual e renova em segundo plano;
+  //  - versão nova ou sem dado: UMA consulta compartilhada; quem chegou junto espera por ela;
+  //  - falha ao renovar: mantém e devolve o último dado válido (nunca troca por vazio).
+  // ------------------------------------------------------------------------------------------
+  private static async cachedLoad<T>(
+    store: BoundedCache<Entry<T>>,
+    key: string,
+    o: LoadOpts<T>,
+    load: (prev?: T) => Promise<T>
+  ): Promise<T> {
+    const now = Date.now();
+    const entry = store.get(key);
+    if (entry) {
+      if (entry.retryAt && now < entry.retryAt) return entry.data;
+      const sameVersion = !o.versioned || entry.version === this.dataVersion;
+      const maxAge = o.versioned ? this.SAFETY_MAX_AGE_MS : o.ttlMs;
+      if (sameVersion && now - entry.cachedAt < maxAge) return entry.data;
+      if (sameVersion) {
+        // Só o tempo passou: ninguém espera, o dado atual segue sendo servido enquanto renova
+        void this.refreshEntry(store, key, o, load, entry).catch(() => undefined);
+        return entry.data;
+      }
+    }
+    return this.refreshEntry(store, key, o, load, entry);
+  }
+
+  private static refreshEntry<T>(
+    store: BoundedCache<Entry<T>>,
+    key: string,
+    o: LoadOpts<T>,
+    load: (prev?: T) => Promise<T>,
+    prev?: Entry<T>
+  ): Promise<T> {
+    return this.flight.run(`${store.name}:${key}`, async () => {
+      const version = o.versioned ? this.dataVersion : undefined;
+      try {
+        const data = await load(prev?.data);
+        const bytes = approxBytes(data);
+        store.set(key, { data, cachedAt: Date.now(), bytes, version }, bytes);
+        return data;
+      } catch (err: any) {
+        const retryAt = Date.now() + this.RETRY_AFTER_FAIL_MS;
+        if (prev) {
+          logKeptLastGood(this.PREFIX, `${o.label || store.name} ${key}`, err);
+          store.set(key, { ...prev, retryAt }, prev.bytes);
+          return prev.data;
+        }
+        if (o.fallback !== undefined) {
+          LoggerService.warn(this.PREFIX, `${o.label || store.name} ${key} | falha sem dado anterior | ${err?.message || err}`);
+          store.set(key, { data: o.fallback, cachedAt: Date.now(), bytes: 0, retryAt }, 0);
+          return o.fallback;
+        }
+        throw err;
+      }
+    });
+  }
+
+  // ---- Cópia em disco do último dado válido (melhor esforço): o site volta a responder mesmo se o
+  // servidor reiniciar enquanto o banco estiver fora do ar.
+  private static writeSnapshot(name: string, value: unknown): void {
+    try {
+      fs.mkdirSync(SNAPSHOT_DIR, { recursive: true });
+      const file = path.join(SNAPSHOT_DIR, `${name}.json`);
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFile(tmp, JSON.stringify(value), (err) => {
+        if (err) return;
+        fs.rename(tmp, file, () => undefined);
+      });
+    } catch {
+      /* sem disco gravável: segue só com a memória */
+    }
+  }
+
+  private static readSnapshot<T>(name: string): T | null {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(SNAPSHOT_DIR, `${name}.json`), 'utf8')) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Telemetria (cidades + níveis atuais + notícias + alertas + patrocinadores)
+  // ------------------------------------------------------------------------------------------
 
   /**
-   * Retorna os dados consolidados do cache em memória ou realiza a busca se o cache estiver expirado.
+   * Retorna os dados consolidados do cache em memória. Passado o prazo, o dado atual continua sendo
+   * servido enquanto a renovação acontece em segundo plano (ninguém espera pelo banco).
    */
   public static async getTelemetryData(): Promise<TelemetryPayload> {
-    const now = Date.now();
-    if (this.telemetryCache && (now - this.telemetryCacheTime < this.TTL_MS)) {
+    this.ensureVersionWatcher();
+    if (this.telemetryCache) {
+      if (Date.now() - this.telemetryCacheTime >= this.TTL_MS) {
+        this.refreshTelemetryCache().catch(() => undefined);
+      }
       return this.telemetryCache;
     }
-
-    return await this.refreshTelemetryCache();
+    return this.refreshTelemetryCache();
   }
 
   /**
    * Força a renovação do cache buscando dados no Supabase e combinando os registros mais recentes.
-   * Chamado automaticamente após cada ciclo do worker.
+   * Chamado automaticamente após cada ciclo do worker. Chamadas simultâneas compartilham a mesma consulta.
    */
-  public static async refreshTelemetryCache(): Promise<TelemetryPayload> {
+  public static refreshTelemetryCache(): Promise<TelemetryPayload> {
+    return this.flight.run('telemetry', () => this.doRefreshTelemetry());
+  }
+
+  private static async doRefreshTelemetry(): Promise<TelemetryPayload> {
     LoggerService.info(this.PREFIX, 'Atualizando cache em memória de dados hidrológicos...');
     try {
       const client = SupabaseService.getClient();
@@ -71,11 +206,17 @@ export class CacheService {
         client.from('sponsors').select('*').order('display_order', { ascending: true })
       ]);
 
+      // Cidades e níveis são essenciais: com erro, mantém o último dado válido (nunca troca por vazio)
+      const critical = citiesRes.error || levelsRes.error;
+      if (critical) throw new Error(critical.message);
+
+      const prev = this.telemetryCache;
       const dbCities = citiesRes.data || [];
       const levels = levelsRes.data || [];
-      const news = newsRes.data || [];
-      const alerts = alertsRes.data || [];
-      const sponsors = sponsorsRes.data || [];
+      // Notícias, alertas e patrocinadores: se só eles falharem, reaproveita os anteriores
+      const news = newsRes.error ? (prev?.news ?? []) : newsRes.data || [];
+      const alerts = alertsRes.error ? (prev?.alerts ?? []) : alertsRes.data || [];
+      const sponsors = sponsorsRes.error ? (prev?.sponsors ?? []) : sponsorsRes.data || [];
 
       // Mapeia medições mais recentes por cidade
       const latestMap = new Map<string, any>();
@@ -113,38 +254,97 @@ export class CacheService {
       };
       this.telemetryCacheTime = now;
 
-      // Invalida cache de gráficos históricos quando chegam novas medições
-      this.historyCache.clear();
+      // A versão das leituras muda só quando chega leitura nova; os caches derivados (gráficos,
+      // histórico) deixam de valer nesse momento e só nele. Antes eram descartados a cada ciclo.
+      this.dataVersion = this.fingerprint(levels);
+      this.writeSnapshot('telemetry', this.telemetryCache);
 
       LoggerService.info(this.PREFIX, `Cache de telemetria renovado com sucesso (${citiesMerged.length} cidades, ${news.length} notícias, ${alerts.length} alertas).`);
       return this.telemetryCache;
     } catch (err: any) {
       LoggerService.error(this.PREFIX, `Erro ao renovar cache: ${err?.message || err}`);
+      // Próxima tentativa só depois de um intervalo, para não martelar um banco indisponível
+      this.telemetryCacheTime = Date.now() - this.TTL_MS + this.RETRY_AFTER_FAIL_MS;
       if (this.telemetryCache) return this.telemetryCache; // Fallback para o cache anterior
+      const snap = this.readSnapshot<TelemetryPayload>('telemetry');
+      if (snap && Array.isArray(snap.cities)) {
+        LoggerService.warn(this.PREFIX, 'Banco indisponível: servindo a cópia em disco do último dado válido.');
+        this.telemetryCache = snap;
+        return snap;
+      }
       throw err;
     }
   }
 
-  /**
-   * Busca histórico de nível de rio para uma cidade com cache em memória por cityId + timeframe.
-   */
-  public static async getCityHistory(cityId: string, timeframe: string): Promise<any[]> {
-    const key = `${cityId}_${timeframe}`;
-    const now = Date.now();
-    const cached = this.historyCache.get(key);
-    if (cached && (now - cached.cachedAt < this.HISTORY_TTL_MS)) {
-      return cached.data;
-    }
+  // ------------------------------------------------------------------------------------------
+  // Versão das leituras
+  // ------------------------------------------------------------------------------------------
 
-    // Acessos simultâneos após o cache ser limpo compartilham UMA consulta ao banco
-    const pending = this.inflight.get(`h_${key}`);
-    if (pending) return pending;
-    const job = this.loadCityHistory(cityId, timeframe, key).finally(() => this.inflight.delete(`h_${key}`));
-    this.inflight.set(`h_${key}`, job);
-    return job;
+  /** Liga a verificação periódica (1 consulta leve a cada VERSION_POLL_MS). Não bloqueia o encerramento. */
+  private static ensureVersionWatcher(): void {
+    if (this.versionTimer || this.VERSION_POLL_MS <= 0) return;
+    this.versionTimer = setInterval(() => {
+      this.syncVersion().catch(() => undefined);
+    }, this.VERSION_POLL_MS);
+    this.versionTimer.unref?.();
   }
 
-  private static async loadCityHistory(cityId: string, timeframe: string, key: string): Promise<any[]> {
+  /**
+   * Confere se chegou leitura nova (uma consulta só, que pede apenas a data da última). Se chegou,
+   * renova a telemetria e a versão; os gráficos e históricos passam a ser recarregados no próximo acesso.
+   * Serve também para várias instâncias do servidor perceberem dado novo sem depender do ciclo de coleta.
+   */
+  public static syncVersion(): Promise<boolean> {
+    return this.flight.run('version', async () => {
+      const { data, error } = await SupabaseService.getClient()
+        .from('river_levels')
+        .select('id, recorded_at, level')
+        .order('recorded_at', { ascending: false })
+        .limit(this.FINGERPRINT_ROWS);
+      if (error) throw new Error(error.message);
+      if (this.fingerprint(data || []) === this.dataVersion) return false;
+      await this.refreshTelemetryCache();
+      return true;
+    });
+  }
+
+  // Quantas leituras recentes entram na impressão digital (as mesmas que a telemetria já busca)
+  private static FINGERPRINT_ROWS = 300;
+
+  /**
+   * Impressão digital das leituras mais recentes de river_levels. Muda quando entra leitura nova, inclusive uma
+   * ATRASADA (com data mais antiga que a última leitura de outra estação), quando uma leitura é corrigida (nível
+   * diferente) ou removida. Antes a versão era só a data da última leitura global, e uma leitura atrasada de uma
+   * estação não era notada enquanto outra não avançasse. Linhas da fronteira (mesma data da última da lista) ficam
+   * de fora, porque a ordem entre empates pode variar de uma consulta para outra.
+   */
+  private static fingerprint(rows: any[]): string {
+    if (!rows || rows.length === 0) return 'none';
+    let list = rows;
+    if (rows.length >= this.FINGERPRINT_ROWS) {
+      const boundary = String(rows[rows.length - 1].recorded_at);
+      list = rows.filter((r) => String(r.recorded_at) > boundary);
+    }
+    const parts = list.map((r) => `${r.id}|${r.recorded_at}|${r.level}`).sort();
+    return `${crypto.createHash('sha1').update(parts.join('\n')).digest('hex').slice(0, 16)}:${parts.length}`;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Gráficos e leituras de nível
+  // ------------------------------------------------------------------------------------------
+
+  /**
+   * Busca histórico de nível de rio para uma cidade com cache em memória por cityId + timeframe.
+   * Vale até chegar leitura nova.
+   */
+  public static getCityHistory(cityId: string, timeframe: string): Promise<any[]> {
+    const key = `${cityId}_${timeframe}`;
+    return this.cachedLoad(this.historyCache, key, { ttlMs: 0, versioned: true, fallback: [], label: 'Histórico' }, () =>
+      this.loadCityHistory(cityId, timeframe)
+    );
+  }
+
+  private static async loadCityHistory(cityId: string, timeframe: string): Promise<any[]> {
     const now = Date.now();
     const client = SupabaseService.getClient();
     let limit = 100;
@@ -159,25 +359,63 @@ export class CacheService {
     if (windowMs[timeframe]) {
       query = query.gte('recorded_at', new Date(now - windowMs[timeframe] * 60 * 60 * 1000).toISOString());
     }
-    const { data } = await query.order('recorded_at', { ascending: false }).limit(limit);
+    const { data, error } = await query.order('recorded_at', { ascending: false }).limit(limit);
+    if (error) throw new Error(error.message);
 
-    const result = (data || [])
+    return (data || [])
       .slice()
       .reverse()
       .map((row: any) => ({ ...row, source_origin: publicSourceLabel(row.source_origin), station_id: undefined }));
-    this.historyCache.set(key, { data: result, cachedAt: now });
-    return result;
   }
 
-  private static readingsCache = new Map<string, { data: any; cachedAt: number }>();
-  private static READINGS_TTL_MS = 5 * 60 * 1000; // 5 minutos para a aba Histórico
+  private static SERIES_WINDOWS: Record<string, { hours: number | null; limit: number }> = {
+    '6h': { hours: 6, limit: 120 },
+    '12h': { hours: 12, limit: 250 },
+    '24h': { hours: 24, limit: 500 },
+    '7d': { hours: 168, limit: 1500 },
+    '30d': { hours: 720, limit: 3000 },
+    all: { hours: null, limit: 5000 }
+  };
+
+  public static isValidSeriesTimeframe(tf: string): boolean {
+    return Object.prototype.hasOwnProperty.call(this.SERIES_WINDOWS, tf);
+  }
+
+  /**
+   * Leituras de nível (recorded_at, level) de uma cidade para o gráfico, da mais antiga para a mais
+   * recente, com os mesmos limites que o site usava ao consultar o banco. Vale até chegar leitura nova.
+   */
+  public static getCitySeries(cityId: string, timeframe: string): Promise<any[]> {
+    const key = `${cityId}_${timeframe}`;
+    return this.cachedLoad(this.seriesCache, key, { ttlMs: 0, versioned: true, label: 'Série do gráfico' }, async () => {
+      const win = this.SERIES_WINDOWS[timeframe];
+      const client = SupabaseService.getClient();
+      const query = (limit: number, since?: string) => {
+        let q = client.from('river_levels').select('recorded_at, level').eq('city_id', cityId);
+        if (since) q = q.gte('recorded_at', since);
+        return q.order('recorded_at', { ascending: false }).limit(limit);
+      };
+      const since = win.hours ? new Date(Date.now() - win.hours * 60 * 60 * 1000).toISOString() : undefined;
+      let { data, error } = await query(win.limit, since);
+      if (error) throw new Error(error.message);
+      // Sem leituras na janela (estação parada): devolve as mais recentes existentes
+      if ((!data || data.length === 0) && since) {
+        const fb = await query(100);
+        if (fb.error) throw new Error(fb.error.message);
+        data = fb.data;
+      }
+      return (data || []).slice().reverse();
+    });
+  }
+
   private static READINGS_MAX_ROWS = 10000;
   private static READINGS_MAX_DAYS = 90;
 
   /**
    * Leituras brutas de uma cidade entre duas datas (dia inteiro no horário de Brasília), da mais recente
    * para a mais antiga, para a aba Histórico. Lê em páginas de 1000 linhas (sem o limite do /api/history).
-   * from/to: "AAAA-MM-DD".
+   * from/to: "AAAA-MM-DD". Períodos que incluem as últimas horas valem até chegar leitura nova; períodos
+   * totalmente passados não mudam mais e ficam guardados por bem mais tempo.
    */
   public static async getCityReadings(cityId: string, from: string, to: string): Promise<any> {
     const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -191,22 +429,16 @@ export class CacheService {
     }
 
     const key = `${cityId}_${from}_${to}`;
-    const now = Date.now();
-    const cached = this.readingsCache.get(key);
-    if (cached && now - cached.cachedAt < this.READINGS_TTL_MS) return cached.data;
-
-    // Muitos acessos ao mesmo tempo logo após o cache ser limpo compartilham UMA consulta ao banco
-    const pending = this.inflight.get(`r_${key}`);
-    if (pending) return pending;
-    const job = this.loadCityReadings(cityId, from, to, fromMs, toMs, key).finally(() => this.inflight.delete(`r_${key}`));
-    this.inflight.set(`r_${key}`, job);
-    return job;
+    const settled = toMs < Date.now() - 3 * 60 * 60 * 1000;
+    return this.cachedLoad(
+      this.readingsCache,
+      key,
+      { ttlMs: settled ? 60 * 60 * 1000 : 0, versioned: !settled, label: 'Leituras' },
+      () => this.loadCityReadings(cityId, from, to, fromMs, toMs)
+    );
   }
 
-  private static inflight = new Map<string, Promise<any>>();
-
-  private static async loadCityReadings(cityId: string, from: string, to: string, fromMs: number, toMs: number, key: string): Promise<any> {
-    const now = Date.now();
+  private static async loadCityReadings(cityId: string, from: string, to: string, fromMs: number, toMs: number): Promise<any> {
     const client = SupabaseService.getClient();
     const PAGE = 1000;
     const rows: any[] = [];
@@ -227,7 +459,7 @@ export class CacheService {
       if (data.length < PAGE) break;
     }
 
-    const result = {
+    return {
       from,
       to,
       truncated,
@@ -239,11 +471,11 @@ export class CacheService {
         station: r.station?.name ?? null
       }))
     };
-    this.readingsCache.set(key, { data: result, cachedAt: now });
-    return result;
   }
 
-  private static floodEventsCache = new Map<string, { data: any[]; cachedAt: number }>();
+  // ------------------------------------------------------------------------------------------
+  // Eventos de cheia
+  // ------------------------------------------------------------------------------------------
   private static FLOOD_EVENTS_TTL_MS = 15 * 60 * 1000; // 15 minutos
   private static FLOOD_EVENTS_MAX_ROWS = 20000;
   // Gap entre duas leituras acima da cota que ainda conta como a MESMA cheia (o rio não teve tempo
@@ -258,14 +490,16 @@ export class CacheService {
    * em river_levels: sempre que o nível ultrapassa a cota de inundação da cidade, abre um evento;
    * quando volta a ficar abaixo da cota, fecha (Fim). Se subir de novo depois, conta como outra cheia.
    * Não inventa duração/chuva/vazão — só início, pico e fim, que são dados reais medidos.
+   * Várias requisições simultâneas compartilham UMA execução; se a renovação falhar, o último resultado
+   * válido continua sendo servido.
    */
-  public static async getFloodEvents(cityId: string): Promise<any[]> {
-    const now = Date.now();
-    const cached = this.floodEventsCache.get(cityId);
-    if (cached && now - cached.cachedAt < this.FLOOD_EVENTS_TTL_MS) {
-      return cached.data;
-    }
+  public static getFloodEvents(cityId: string): Promise<any[]> {
+    return this.cachedLoad(this.floodEventsCache, cityId, { ttlMs: this.FLOOD_EVENTS_TTL_MS, label: 'Eventos de cheia' }, () =>
+      this.loadFloodEvents(cityId)
+    );
+  }
 
+  private static async loadFloodEvents(cityId: string): Promise<any[]> {
     const client = SupabaseService.getClient();
 
     const { data: city, error: cityErr } = await client
@@ -427,16 +661,17 @@ export class CacheService {
       return out;
     });
 
-    this.floodEventsCache.set(cityId, { data: withRain, cachedAt: now });
     return withRain;
   }
 
-  private static damFlowCache: { data: any[]; cachedAt: number } | null = null;
+  // ------------------------------------------------------------------------------------------
+  // Barragens, vazão e clima (leituras de apoio)
+  // ------------------------------------------------------------------------------------------
   private static DAM_FLOW_TTL_MS = 20 * 60 * 1000; // 20 minutos (a CERAN publica leituras novas a cada hora)
-  private static damHistoryCache = new Map<string, { data: any[]; cachedAt: number }>();
   private static DAM_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
-  private static weatherHistoryCache = new Map<string, { data: any[]; cachedAt: number }>();
   private static WEATHER_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
+  private static RIVER_FLOW_TTL_MS = 15 * 60 * 1000; // 15 minutos (a ANA publica leitura nova a cada 15 min)
+  private static RIVER_FLOW_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
 
   /**
    * Vazão (Defluência, m³/s = turbinada + vertida + remanescente) de cada barragem do rio das Antas,
@@ -445,13 +680,11 @@ export class CacheService {
    * inventar um valor. O status (normal/elevada) usa 1.000 m³/s como referência — valor informado
    * pelo usuário como o ponto em que a CERAN passa a emitir boletins públicos sobre a cheia; não é
    * um limite de segurança oficial documentado publicamente pela CERAN.
+   * Várias requisições simultâneas compartilham UMA ida à CERAN; se uma usina falhar agora, mantém a
+   * última leitura válida dela em vez de trocar por "indisponível".
    */
-  public static async getDamFlow(): Promise<any[]> {
-    const now = Date.now();
-    if (this.damFlowCache && now - this.damFlowCache.cachedAt < this.DAM_FLOW_TTL_MS) {
-      return this.damFlowCache.data;
-    }
-
+  public static getDamFlow(): Promise<any[]> {
+    return this.cachedLoad(this.damFlowCache, 'all', { ttlMs: this.DAM_FLOW_TTL_MS, label: 'Vazão das barragens', fallback: [] }, async (prev) => {
     const BOLETIM_THRESHOLD_M3S = 1000;
 
     const results = await Promise.all(
@@ -481,8 +714,10 @@ export class CacheService {
       })
     );
 
-    this.damFlowCache = { data: results, cachedAt: now };
-    return results;
+      // Falha momentânea de uma usina (página fora do ar): mantém a última leitura válida dela
+      const prevByCode = new Map<string, any>((prev || []).map((p: any) => [p.stationCode, p]));
+      return results.map((r: any) => (r.status === 'indisponivel' && prevByCode.get(r.stationCode)?.status !== undefined && prevByCode.get(r.stationCode)?.status !== 'indisponivel' ? prevByCode.get(r.stationCode) : r));
+    });
   }
 
   /**
@@ -490,119 +725,143 @@ export class CacheService {
    * DamCollector — que grava a cada ciclo o que a CERAN publica, já que a página da CERAN só
    * mantém ~48h no ar.
    */
-  public static async getDamHistory(stationCode: string, hours = 30): Promise<any[]> {
-    const now = Date.now();
-    const cached = this.damHistoryCache.get(stationCode);
-    if (cached && now - cached.cachedAt < this.DAM_HISTORY_TTL_MS) return cached.data;
-
-    const client = SupabaseService.getClient();
-    const since = new Date(now - hours * 60 * 60 * 1000).toISOString();
-    const { data, error } = await client
-      .from('dam_levels')
-      .select('recorded_at, vazao_defluente, vazao_turbinada, vazao_vertida')
-      .eq('station_code', stationCode)
-      .gte('recorded_at', since)
-      .order('recorded_at', { ascending: false });
-
-    if (error) {
-      LoggerService.warn(this.PREFIX, `Histórico da barragem ${stationCode} | falha ao ler dam_levels: ${error.message}`);
-      return cached ? cached.data : [];
-    }
-
-    const rows = data || [];
-    this.damHistoryCache.set(stationCode, { data: rows, cachedAt: now });
-    return rows;
+  public static getDamHistory(stationCode: string, hours = 30): Promise<any[]> {
+    return this.cachedLoad(this.damHistoryCache, stationCode, { ttlMs: this.DAM_HISTORY_TTL_MS, fallback: [], label: 'Histórico da barragem' }, async () => {
+      const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+      const { data, error } = await SupabaseService.getClient()
+        .from('dam_levels')
+        .select('recorded_at, vazao_defluente, vazao_turbinada, vazao_vertida')
+        .eq('station_code', stationCode)
+        .gte('recorded_at', since)
+        .order('recorded_at', { ascending: false });
+      if (error) throw new Error(error.message);
+      return data || [];
+    });
   }
 
   /**
    * Histórico horário de chuva de uma cidade (weather_readings), no mesmo padrão de getDamHistory:
    * usado pela lista "Chuva ao longo do dia" da aba Cabeceiras.
    */
-  public static async getWeatherHistory(cityId: string, hours = 30): Promise<any[]> {
-    const now = Date.now();
-    const cached = this.weatherHistoryCache.get(cityId);
-    if (cached && now - cached.cachedAt < this.WEATHER_HISTORY_TTL_MS) return cached.data;
-
-    const client = SupabaseService.getClient();
-    const since = new Date(now - hours * 60 * 60 * 1000).toISOString();
-    const { data, error } = await client
-      .from('weather_readings')
-      .select('recorded_at, precipitation_mm, rain_1h_mm, rain_24h_mm, source')
-      .eq('city_id', cityId)
-      .gte('recorded_at', since)
-      .order('recorded_at', { ascending: false });
-
-    if (error) {
-      LoggerService.warn(this.PREFIX, `Histórico de chuva ${cityId} | falha ao ler weather_readings: ${error.message}`);
-      return cached ? cached.data : [];
-    }
-
-    const rows = data || [];
-    this.weatherHistoryCache.set(cityId, { data: rows, cachedAt: now });
-    return rows;
+  public static getWeatherHistory(cityId: string, hours = 30): Promise<any[]> {
+    return this.cachedLoad(this.weatherHistoryCache, cityId, { ttlMs: this.WEATHER_HISTORY_TTL_MS, fallback: [], label: 'Histórico de chuva' }, async () => {
+      const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+      const { data, error } = await SupabaseService.getClient()
+        .from('weather_readings')
+        .select('recorded_at, precipitation_mm, rain_1h_mm, rain_24h_mm, source')
+        .eq('city_id', cityId)
+        .gte('recorded_at', since)
+        .order('recorded_at', { ascending: false });
+      if (error) throw new Error(error.message);
+      return data || [];
+    });
   }
 
-  private static riverFlowCache: { data: any[]; cachedAt: number } | null = null;
-  private static RIVER_FLOW_TTL_MS = 15 * 60 * 1000; // 15 minutos (a ANA publica leitura nova a cada 15 min)
-  private static riverFlowHistoryCache = new Map<string, { data: any[]; cachedAt: number }>();
-  private static RIVER_FLOW_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
+  /** Últimas leituras completas de clima (weather_readings) de uma cidade, da mais antiga para a mais recente. */
+  public static getWeatherSeries(cityId: string, limit = 24): Promise<any[]> {
+    const n = Math.min(Math.max(Math.floor(limit) || 24, 1), 48);
+    return this.cachedLoad(this.weatherSeriesCache, `${cityId}_${n}`, { ttlMs: 5 * 60 * 1000, label: 'Série de clima' }, async () => {
+      const { data, error } = await SupabaseService.getClient()
+        .from('weather_readings')
+        .select('*')
+        .eq('city_id', cityId)
+        .order('recorded_at', { ascending: false })
+        .limit(n);
+      if (error) throw new Error(error.message);
+      return (data || []).slice().reverse();
+    });
+  }
 
   /**
    * Histórico de vazão real do rio (ANA), lido de river_flow_readings — salvo pelo FlowCollector
    * a cada ciclo pra virar histórico permanente (não só cache de exibição).
    */
-  public static async getRiverFlowHistory(cityId: string, hours = 48): Promise<any[]> {
-    const now = Date.now();
-    const cached = this.riverFlowHistoryCache.get(cityId);
-    if (cached && now - cached.cachedAt < this.RIVER_FLOW_HISTORY_TTL_MS) return cached.data;
-
-    const client = SupabaseService.getClient();
-    const since = new Date(now - hours * 60 * 60 * 1000).toISOString();
-    const { data, error } = await client
-      .from('river_flow_readings')
-      .select('recorded_at, vazao_m3s, nivel_m, chuva_mm')
-      .eq('city_id', cityId)
-      .gte('recorded_at', since)
-      .order('recorded_at', { ascending: false });
-
-    if (error) {
-      LoggerService.warn(this.PREFIX, `Histórico de vazão ${cityId} | falha ao ler river_flow_readings: ${error.message}`);
-      return cached ? cached.data : [];
-    }
-
-    const rows = data || [];
-    this.riverFlowHistoryCache.set(cityId, { data: rows, cachedAt: now });
-    return rows;
+  public static getRiverFlowHistory(cityId: string, hours = 48): Promise<any[]> {
+    return this.cachedLoad(this.riverFlowHistoryCache, cityId, { ttlMs: this.RIVER_FLOW_HISTORY_TTL_MS, fallback: [], label: 'Histórico de vazão' }, async () => {
+      const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+      const { data, error } = await SupabaseService.getClient()
+        .from('river_flow_readings')
+        .select('recorded_at, vazao_m3s, nivel_m, chuva_mm')
+        .eq('city_id', cityId)
+        .gte('recorded_at', since)
+        .order('recorded_at', { ascending: false });
+      if (error) throw new Error(error.message);
+      return data || [];
+    });
   }
 
   /**
    * Vazão real do rio (m³/s) direto da telemetria da ANA, pra toda cidade com estacao_ana
    * cadastrada (hoje só Lajeado). Independente do pipeline de nível: só lê e cacheia, não
-   * escreve em cities/river_levels.
+   * escreve em cities/river_levels. Uma ida à ANA por vez, mesmo com milhares de acessos.
    */
-  public static async getRiverFlow(): Promise<any[]> {
-    const now = Date.now();
-    if (this.riverFlowCache && now - this.riverFlowCache.cachedAt < this.RIVER_FLOW_TTL_MS) {
-      return this.riverFlowCache.data;
-    }
-    try {
+  public static getRiverFlow(): Promise<any[]> {
+    return this.cachedLoad(this.riverFlowCache, 'all', { ttlMs: this.RIVER_FLOW_TTL_MS, fallback: [], label: 'Vazão do rio' }, async () => {
       const { FlowCollector } = await import('../collectors/flow.collector.js');
-      const results = await FlowCollector.collectAll();
-      this.riverFlowCache = { data: results, cachedAt: now };
-      return results;
+      return FlowCollector.collectAll();
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Configuração pública do site (identidade, layout das páginas, câmeras)
+  // ------------------------------------------------------------------------------------------
+  private static CONFIG_TTL_MS = envMs('CONFIG_TTL_MS', 2 * 60 * 1000);
+
+  /**
+   * Configuração pública do site em uma única resposta cacheada, para o visitante não consultar essas
+   * tabelas direto no Supabase. Se o banco falhar, serve o último dado válido (ou a cópia em disco).
+   */
+  public static async getPublicConfig(): Promise<any> {
+    try {
+      return await this.cachedLoad(this.configCache, 'all', { ttlMs: this.CONFIG_TTL_MS, label: 'Configuração pública' }, async () => {
+        const client = SupabaseService.getClient();
+        const [settings, layout, cameras] = await Promise.all([
+          client.from('site_settings').select('*').eq('id', 'default').maybeSingle(),
+          client.from('page_layout_config').select('*'),
+          client.from('city_cameras').select('*').order('ordem_exibicao', { ascending: true })
+        ]);
+        const err = settings.error || layout.error || cameras.error;
+        if (err) throw new Error(err.message);
+        const data = {
+          site_settings: settings.data ?? null,
+          layout: layout.data ?? [],
+          cameras: cameras.data ?? [],
+          cachedAt: new Date().toISOString()
+        };
+        this.writeSnapshot('config', data);
+        return data;
+      });
     } catch (err: any) {
-      LoggerService.warn(this.PREFIX, `getRiverFlow | falha: ${err?.message || err}`);
-      return this.riverFlowCache ? this.riverFlowCache.data : [];
+      const snap = this.readSnapshot<any>('config');
+      if (snap) {
+        LoggerService.warn(this.PREFIX, 'Banco indisponível: servindo a cópia em disco da configuração pública.');
+        return snap;
+      }
+      throw err;
     }
   }
 
+  // ------------------------------------------------------------------------------------------
+  // Manutenção e monitoramento
+  // ------------------------------------------------------------------------------------------
+
   /**
-   * Descarta só os caches de leituras/gráficos históricos (mantém os demais).
-   * Chamado após cada coleta de níveis, para a aba Histórico mostrar a leitura mais recente.
+   * O ciclo de coleta chama isto ao terminar. Antes descartava os caches a cada ciclo, mesmo sem leitura nova.
+   * Agora não descarta nada: confere NA HORA se chegou leitura nova (inclusive atrasada) e, só nesse caso, troca a
+   * versão, o que faz os gráficos e históricos serem recarregados no próximo acesso. Sem mudança, o cache continua.
    */
   public static invalidateReadings(): void {
-    this.historyCache.clear();
-    this.readingsCache.clear();
+    this.syncVersion().catch(() => undefined);
+  }
+
+  /** Números para acompanhamento (exibidos em /health). */
+  public static getStats() {
+    return {
+      dataVersion: this.dataVersion,
+      telemetryAgeSeconds: this.telemetryCache ? Math.round((Date.now() - this.telemetryCacheTime) / 1000) : null,
+      inflightLoads: this.flight.pending,
+      stores: allCacheStats()
+    };
   }
 
   /**
@@ -611,13 +870,13 @@ export class CacheService {
   public static invalidate(): void {
     this.telemetryCache = null;
     this.telemetryCacheTime = 0;
-    this.historyCache.clear();
-    this.readingsCache.clear();
-    this.floodEventsCache.clear();
-    this.damFlowCache = null;
-    this.damHistoryCache.clear();
-    this.weatherHistoryCache.clear();
-    this.riverFlowCache = null;
-    this.riverFlowHistoryCache.clear();
+    this.dataVersion = 'init';
+    for (const s of [
+      this.historyCache, this.seriesCache, this.readingsCache, this.floodEventsCache, this.damFlowCache,
+      this.damHistoryCache, this.weatherHistoryCache, this.weatherSeriesCache, this.riverFlowCache,
+      this.riverFlowHistoryCache, this.configCache
+    ]) {
+      s.clear();
+    }
   }
 }
