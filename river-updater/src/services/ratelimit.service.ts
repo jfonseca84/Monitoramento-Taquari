@@ -30,11 +30,14 @@ export const WINDOW_MS = 60_000;
 export const POLICY: Record<RouteClass, { perIpPerMin: number; globalPerMin?: number; maxConcurrentGlobal?: number }> = {
   'public-cached': { perIpPerMin: envInt('RL_PUBLIC_PER_MIN', 6000) },
   'param-cached': { perIpPerMin: envInt('RL_PARAM_PER_MIN', 300) },
-  download: { perIpPerMin: envInt('RL_DOWNLOAD_PER_MIN', 60) },
+  // Tetos GLOBAIS (somando todos os IPs): protegem quando o IP é forjado e cada pedido parece vir de um endereço novo
+  download: { perIpPerMin: envInt('RL_DOWNLOAD_PER_MIN', 60), globalPerMin: envInt('RL_DOWNLOAD_GLOBAL_PER_MIN', 1200) },
   costly: { perIpPerMin: envInt('RL_COSTLY_PER_MIN', 10), globalPerMin: envInt('RL_COSTLY_GLOBAL_PER_MIN', 120), maxConcurrentGlobal: envInt('RL_COSTLY_CONCURRENT', 8) },
-  admin: { perIpPerMin: envInt('RL_ADMIN_PER_MIN', 10) },
+  admin: { perIpPerMin: envInt('RL_ADMIN_PER_MIN', 10), globalPerMin: envInt('RL_ADMIN_GLOBAL_PER_MIN', 30) },
   default: { perIpPerMin: envInt('RL_DEFAULT_PER_MIN', 120) }
 };
+/** Requisições /api/* em andamento ao mesmo tempo no processo inteiro (acima disso: 503 imediato, sem trabalho) */
+export const MAX_INFLIGHT_GLOBAL = envInt('RL_GLOBAL_CONCURRENT', 2000);
 /** Requisições simultâneas por IP (todas as rotas /api/*) */
 export const MAX_CONCURRENT_PER_IP = envInt('RL_CONCURRENT_PER_IP', 200);
 
@@ -70,6 +73,8 @@ const globalHits = new Map<RouteClass, { count: number; windowStart: number }>()
 const inflightByIp = new Map<string, number>();
 const inflightGlobal = new Map<RouteClass, number>();
 const limited: Record<string, number> = {};
+let inflightTotal = 0;
+let inflightPeak = 0;
 
 function bump(map: Map<string, { count: number; windowStart: number }>, key: string, now: number): number {
   const e = map.get(key);
@@ -83,7 +88,7 @@ function bump(map: Map<string, { count: number; windowStart: number }>, key: str
 export interface Verdict {
   allowed: boolean;
   klass: RouteClass;
-  reason?: 'ip-rate' | 'ip-concurrency' | 'global-rate' | 'global-concurrency';
+  reason?: 'ip-rate' | 'ip-concurrency' | 'global-rate' | 'global-concurrency' | 'process-concurrency';
   status?: 429 | 503;
   retryAfter?: number;
   /** Chamar quando a resposta terminar (libera os contadores de simultaneidade) */
@@ -111,15 +116,19 @@ export function checkRequest(ip: string, method: string | undefined, pathname: s
     if (!g || now - g.windowStart > WINDOW_MS) globalHits.set(klass, { count: 1, windowStart: now });
     else if (++g.count > pol.globalPerMin) return deny('global-rate', 429);
   }
+  if (inflightTotal >= MAX_INFLIGHT_GLOBAL) return deny('process-concurrency', 503, 2);
   if ((inflightByIp.get(ip) || 0) >= MAX_CONCURRENT_PER_IP) return deny('ip-concurrency', 429, 5);
   if (pol.maxConcurrentGlobal && (inflightGlobal.get(klass) || 0) >= pol.maxConcurrentGlobal) return deny('global-concurrency', 503, 5);
 
   inflightByIp.set(ip, (inflightByIp.get(ip) || 0) + 1);
+  inflightTotal++;
+  if (inflightTotal > inflightPeak) inflightPeak = inflightTotal;
   if (pol.maxConcurrentGlobal) inflightGlobal.set(klass, (inflightGlobal.get(klass) || 0) + 1);
   let done = false;
   const release = () => {
     if (done) return;
     done = true;
+    inflightTotal = Math.max(0, inflightTotal - 1);
     const n = (inflightByIp.get(ip) || 1) - 1;
     if (n <= 0) inflightByIp.delete(ip); else inflightByIp.set(ip, n);
     if (pol.maxConcurrentGlobal) inflightGlobal.set(klass, Math.max(0, (inflightGlobal.get(klass) || 1) - 1));
@@ -131,6 +140,9 @@ export function rateLimitStats() {
   return {
     policy: Object.fromEntries(Object.entries(POLICY).map(([k, v]) => [k, { ...v }])),
     maxConcurrentPerIp: MAX_CONCURRENT_PER_IP,
+    maxInflightGlobal: MAX_INFLIGHT_GLOBAL,
+    inflightNow: inflightTotal,
+    inflightPeak,
     trackedIps: hits.size,
     inflightIps: inflightByIp.size,
     rejected: { ...limited }

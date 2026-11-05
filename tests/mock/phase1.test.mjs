@@ -303,7 +303,8 @@ async function main() {
     const s7 = await getJson(w, `/api/history/series?cityId=${LAJ}&timeframe=7d`);
     check('série 7d traz todo o período disponível (3 dias de teste)', s7.json.length > 800, `${s7.json.length} pontos`);
     check('timeframe inválido -> 400', (await getJson(w, `/api/history/series?cityId=${LAJ}&timeframe=zzz`)).status === 400);
-    check('cityId inválido -> 400', (await getJson(w, '/api/history/series?cityId=a%20b&timeframe=24h')).status === 400);
+    // Antes: 400 (formato). Agora o id é conferido com a lista de cidades em cache antes de qualquer validação: 404, sem tocar no banco
+    check('cityId inválido -> 404 (id não existe na lista de cidades, sem consulta ao banco)', (await getJson(w, '/api/history/series?cityId=a%20b&timeframe=24h')).status === 404);
     const ws = await getJson(w, `/api/weather-series?cityId=${LAJ}&limit=24`);
     check('série de clima: 24 leituras, ordem cronológica, colunas completas', ws.status === 200 && ws.json.length === 24 && ws.json[0].temperature !== undefined && ws.json[0].recorded_at < ws.json[23].recorded_at);
     check('série de clima: limit respeitado', (await getJson(w, `/api/weather-series?cityId=${LAJ}&limit=5`)).json.length === 5);
@@ -328,7 +329,9 @@ async function main() {
   for (const label of ['ORIGINAL', 'NOVO']) {
     console.log(`  -- servidor ${label}`);
     await ctl('/__delay?ms=80');
-    const wk = await startWorker({}, { baseline: label === 'ORIGINAL' });
+    // O teste de rebanho dispara 2.000 acessos simultâneos de IPs diferentes ao mesmo dado: o teto GLOBAL de histórico por datas
+    // (proteção contra abuso) é elevado só aqui, para medir o single-flight sem interferência. O teto é testado em globalcaps.test.mjs.
+    const wk = await startWorker(label === 'ORIGINAL' ? {} : { RL_DOWNLOAD_GLOBAL_PER_MIN: '1000000' }, { baseline: label === 'ORIGINAL' });
     for (const [name, p] of herdCases) {
       if (label === 'ORIGINAL' && /series|site-config|weather-series/.test(p)) continue; // não existem no original
       await mockReset();

@@ -121,15 +121,30 @@ function httpStatsSummary() {
   };
 }
 
+// Rotas que recebem id de cidade por parâmetro (o parâmetro, ou lista separada por vírgula no caso de "hw")
+const CITY_PARAMS: Record<string, string[]> = {
+  '/api/history/series': ['cityId'], '/api/history': ['cityId'], '/api/history/readings': ['cityId'],
+  '/api/weather-series': ['cityId'], '/api/river-flow-history': ['cityId'], '/api/weather-history': ['cityId'],
+  '/api/flood-events': ['cityId'], '/api/weather': ['city', 'hw'], '/api/weather-models': ['city', 'hw']
+};
+const MAX_CITY_IDS_PER_REQUEST = 40;
+function cityIdsOf(pathname: string, url: URL, method: string | undefined): string[] {
+  const params = CITY_PARAMS[pathname];
+  if (!params || (method !== 'GET' && method !== 'HEAD')) return [];
+  const ids: string[] = [];
+  for (const p of params) for (const v of (url.searchParams.get(p) || '').split(',')) if (v.trim()) ids.push(v.trim());
+  return Array.from(new Set(ids)).slice(0, MAX_CITY_IDS_PER_REQUEST);
+}
+
 function startHttpServer() {
   const distDir = path.resolve(process.cwd(), 'dist');
   const publicDir = path.resolve(process.cwd(), 'public');
 
-  const server = http.createServer((req, res) => {
+  const handleRequest = (req: http.IncomingMessage, res: http.ServerResponse, gated = false): void => {
     const rawUrl = req.url || '/';
     const parsedUrl = new URL(rawUrl, `http://${req.headers.host || 'localhost'}`);
     const pathname = parsedUrl.pathname;
-    res.on('finish', () => recordHttp(pathname, res.statusCode));
+    if (!gated) res.on('finish', () => recordHttp(pathname, res.statusCode));
 
     // Headers CORS padrão
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -149,7 +164,7 @@ function startHttpServer() {
 
     // Limite por IP e controle de concorrência, por CLASSE de rota (ver services/ratelimit.service.ts):
     // GETs públicos servidos do cache não sofrem o limite de 120/min; rotas caras, administrativas e escritas seguem rigorosas.
-    if (pathname.startsWith('/api/')) {
+    if (pathname.startsWith('/api/') && !gated) {
       const ip = (req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
       const verdict = checkRequest(ip, req.method, pathname);
       if (!verdict.allowed) {
@@ -158,6 +173,19 @@ function startHttpServer() {
         return;
       }
       res.on('close', verdict.release!);
+
+      // Id de cidade inventado: 404 sem consultar o banco (a lista de cidades já está em cache)
+      const wanted = cityIdsOf(pathname, parsedUrl, req.method);
+      if (wanted.length > 0) {
+        CacheService.areKnownCityIds(wanted)
+          .then((ok) => {
+            if (ok) return handleRequest(req, res, true);
+            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ error: 'Cidade não encontrada' }));
+          })
+          .catch(() => handleRequest(req, res, true));
+        return;
+      }
     }
 
     // Endpoint exclusivo de saúde do Worker
@@ -573,7 +601,8 @@ function startHttpServer() {
           `);
       }, true);
     }
-  });
+  };
+  const server = http.createServer((req, res) => handleRequest(req, res));
 
   // Conexões reutilizadas: o Node fecha as ociosas após 5 s, e proxies/CDN (Railway, Cloudflare) mantêm as
   // delas por mais tempo; esse descompasso gera "connection reset" intermitentes. O prazo do servidor fica maior.

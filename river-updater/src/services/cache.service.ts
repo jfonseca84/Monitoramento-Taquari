@@ -392,6 +392,29 @@ export class CacheService {
     all: { hours: null, limit: 5000 }
   };
 
+  /**
+   * Todos os ids existem na lista de cidades que já está em cache? Serve para recusar (404) pedidos com id inventado
+   * ANTES de qualquer consulta ao banco. Id desconhecido com a lista velha (>60 s): renova a lista uma vez
+   * (compartilhada) para não recusar uma cidade criada agora há pouco. Sem lista disponível (servidor recém-iniciado ou
+   * banco fora e sem cópia): deixa passar, como era antes.
+   */
+  public static async areKnownCityIds(ids: string[]): Promise<boolean> {
+    const known = () => new Set((this.telemetryCache?.cities || []).map((c: any) => String(c.id)));
+    if (!this.telemetryCache) {
+      // Lista ainda não carregada (servidor recém-iniciado): carrega em segundo plano e deixa passar, sem esperar nem
+      // consultar o banco duas vezes. Dura só até a primeira telemetria chegar.
+      this.getTelemetryData().catch(() => undefined);
+      return true;
+    }
+    let set = known();
+    if (ids.every((id) => set.has(id))) return true;
+    if (Date.now() - this.telemetryCacheTime > 60_000) {
+      try { await this.refreshTelemetryCache(); } catch { /* segue com a lista atual */ }
+      set = known();
+    }
+    return ids.every((id) => set.has(id));
+  }
+
   public static isValidSeriesTimeframe(tf: string): boolean {
     return Object.prototype.hasOwnProperty.call(this.SERIES_WINDOWS, tf);
   }
