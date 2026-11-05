@@ -683,6 +683,13 @@ async function bootstrapWorker() {
     await seedHeadwaterCities().catch((err) => LoggerService.error('SEED', `Falha inesperada: ${err?.message || err}`));
   }
 
+  // Modo de teste (tests/mock): só o servidor HTTP e os caches, sem coletores nem agendador, para não
+  // acessar fontes externas nem gravar dados. Desligado por padrão; não altera o comportamento em produção.
+  if (process.env.MOCK_MODE === '1') {
+    LoggerService.info('WORKER', 'MOCK_MODE=1: coletores e agendador desativados (somente servidor HTTP e caches).');
+    return;
+  }
+
   // 3. Executar ciclo inicial imediato de sincronização (se Supabase OK)
   if (connTest.ok) {
     LoggerService.info('WORKER', 'Executando sincronização inicial de inicialização...');
