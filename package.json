@@ -26,7 +26,8 @@
     "mock:reset": "node tests/mock/stats.mjs --reset",
     "mock:assert": "node tests/mock/stats.mjs --assert-anon-zero",
     "test:phase1": "node tests/mock/phase1.test.mjs",
-    "test:phase3": "node tests/mock/phase3.test.mjs"
+    "test:phase3": "node tests/mock/phase3.test.mjs",
+    "test:ratelimit": "node tests/mock/ratelimit.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -8,6 +8,7 @@ import { SupabaseService } from './services/supabase.service.js';
 import { CronService } from './scheduler/cron.service.js';
 import { HEADWATER_SLUGS } from './collectors/river.collector.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
+import { checkRequest, rateLimitStats } from './services/ratelimit.service.js';
 import { CacheService } from './services/cache.service.js';
 import { sendJson, sendStaticCompressed, isCompressibleStatic } from './services/http-respond.js';
 import { WeatherCacheService } from './services/weather-cache.service.js';
@@ -46,39 +47,6 @@ const MIME_TYPES: Record<string, string> = {
   '.xml': 'application/xml; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
 };
-
-// Rate limit simples por IP nas rotas /api/*: não impede acesso normal (um visitante real nunca
-// chega perto do limite), mas encarece bastante raspagem automatizada em massa. Em memória — reseta
-// a cada deploy/restart, o que é aceitável pro objetivo (desencorajar scraping, não é autenticação).
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX = 120; // por IP, por minuto, somando todas as rotas /api/*
-const rateLimitHits = new Map<string, { count: number; windowStart: number }>();
-
-// Teto de IPs guardados: com milhões de IPs diferentes (ou cabeçalhos forjados) o mapa não cresce sem limite
-const RATE_LIMIT_MAX_TRACKED_IPS = 200_000;
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  if (rateLimitHits.size > RATE_LIMIT_MAX_TRACKED_IPS) {
-    for (const [k, v] of rateLimitHits) if (now - v.windowStart > RATE_LIMIT_WINDOW_MS) rateLimitHits.delete(k);
-    if (rateLimitHits.size > RATE_LIMIT_MAX_TRACKED_IPS) rateLimitHits.clear();
-  }
-  const entry = rateLimitHits.get(ip);
-  if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
-    rateLimitHits.set(ip, { count: 1, windowStart: now });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > RATE_LIMIT_MAX;
-}
-
-// Evita que o Map cresça sem limite com IPs que não voltam mais
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, entry] of rateLimitHits) {
-    if (now - entry.windowStart > RATE_LIMIT_WINDOW_MS * 5) rateLimitHits.delete(ip);
-  }
-}, 5 * 60_000);
 
 // Disparo manual de coleta: só administradores logados. O painel envia o token da sessão do Supabase
 // (Authorization: Bearer); aqui ele é validado e conferido na tabela admin_users. O cron não passa
@@ -179,13 +147,17 @@ function startHttpServer() {
       return;
     }
 
+    // Limite por IP e controle de concorrência, por CLASSE de rota (ver services/ratelimit.service.ts):
+    // GETs públicos servidos do cache não sofrem o limite de 120/min; rotas caras, administrativas e escritas seguem rigorosas.
     if (pathname.startsWith('/api/')) {
       const ip = (req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
-      if (isRateLimited(ip)) {
-        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60' });
-        res.end(JSON.stringify({ error: 'Muitas requisições. Tente novamente em instantes.' }));
+      const verdict = checkRequest(ip, req.method, pathname);
+      if (!verdict.allowed) {
+        res.writeHead(verdict.status!, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(verdict.retryAfter ?? 60) });
+        res.end(JSON.stringify({ error: verdict.status === 503 ? 'Servidor ocupado. Tente novamente em instantes.' : 'Muitas requisições. Tente novamente em instantes.' }));
         return;
       }
+      res.on('close', verdict.release!);
     }
 
     // Endpoint exclusivo de saúde do Worker
@@ -212,7 +184,7 @@ function startHttpServer() {
         staleStations: HealthService.getStations().filter((s) => s.ageMinutes > STATION_STALE_MINUTES),
         stations: HealthService.getStations(),
         cache: CacheService.getStats(),
-        http: httpStatsSummary(),
+        http: { ...httpStatsSummary(), rateLimit: rateLimitStats() },
         memory: {
           rssMB: Math.round(process.memoryUsage().rss / 1048576),
           heapUsedMB: Math.round(process.memoryUsage().heapUsed / 1048576)
