@@ -614,12 +614,20 @@ function getBestImage(dbValue1?: any, dbValue2?: any, fallback?: string): string
 // ==========================================
 // CLIENT-SIDE MEMORY CACHE ENGINE
 // ==========================================
-let cachedBootstrap: {
+// Origem dos dados do bootstrap: 'server' = servidor (cache do worker); 'snapshot' = último dado válido guardado
+// neste navegador (servidor indisponível); 'fallback' = catálogo local (nunca houve resposta do servidor).
+export type BootstrapSource = 'server' | 'snapshot' | 'fallback';
+interface BootstrapData {
   cities: City[];
   news: NewsItem[];
   alerts: AlertItem[];
+  sponsors: Sponsor[];
+  source: BootstrapSource;
   timestamp: number;
-} | null = null;
+}
+let cachedBootstrap: BootstrapData | null = null;
+let bootstrapInflight: Promise<BootstrapData> | null = null;
+const BOOTSTRAP_SNAPSHOT_KEY = 'taquari_last_telemetry';
 
 const CLIENT_CACHE_TTL = 60 * 1000; // 60 segundos no cliente
 const historyClientCache = new Map<string, { data: any[]; timestamp: number }>();
@@ -778,60 +786,121 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
  * Busca consolidada (Bootstrap) de todos os dados essenciais da página inicial em 1 única chamada.
  * Utiliza o endpoint /api/telemetry com fallback transparente para o Supabase.
  */
-export async function fetchBootstrapData(forceRefresh = false): Promise<{
+export async function fetchBootstrapData(
+  forceRefresh = false,
+  opts: { allowDirect?: boolean } = {}
+): Promise<{
   cities: City[];
   news: NewsItem[];
   alerts: AlertItem[];
+  sponsors: Sponsor[];
+  source: BootstrapSource;
 }> {
   const now = Date.now();
   if (!forceRefresh && cachedBootstrap && (now - cachedBootstrap.timestamp < CLIENT_CACHE_TTL)) {
     return cachedBootstrap;
   }
+  // Várias telas pedindo ao mesmo tempo compartilham UMA busca
+  if (bootstrapInflight) return bootstrapInflight;
 
-  // 1. Tentar buscar pelo endpoint do backend worker (1 única requisição HTTP para o servidor)
-  try {
-    const res = await fetch('/api/telemetry');
-    if (res.ok) {
-      const data = await res.json();
-      if (data && Array.isArray(data.cities)) {
-        const cities = mergeDbCitiesWithCatalog(data.cities);
-        let news = (data.news || []) as NewsItem[];
-        let alerts = (data.alerts || []) as AlertItem[];
-
-        if (!news || news.length === 0) {
-          news = localStore.getNews();
+  bootstrapInflight = (async (): Promise<BootstrapData> => {
+    // 1. Servidor (cache do worker): única fonte dos visitantes
+    try {
+      const res = await fetch('/api/telemetry');
+      if (res.ok) {
+        const data = await res.json();
+        if (data && Array.isArray(data.cities)) {
+          const built = buildBootstrapFromPayload(data, 'server');
+          cachedBootstrap = built;
+          writeBootstrapSnapshot(data);
+          return built;
         }
-        if (!alerts || alerts.length === 0) {
-          alerts = localStore.getAlerts();
-        }
-
-        cachedBootstrap = { cities, news, alerts, timestamp: now };
-        return cachedBootstrap;
       }
+    } catch {
+      // servidor indisponível: segue para o último dado válido
     }
+
+    // 2. Servidor falhou: mantém o último dado válido (memória ou guardado neste navegador)
+    if (cachedBootstrap) return cachedBootstrap;
+
+    // 3. Painel administrativo (autenticado): pode consultar o banco direto, como antes
+    if (opts.allowDirect) {
+      let [cities, news, alerts] = await Promise.all([
+        fetchCitiesDirect(),
+        fetchNewsDirect(),
+        fetchAlertsDirect()
+      ]);
+      if (!news || news.length === 0) news = localStore.getNews();
+      if (!alerts || alerts.length === 0) alerts = localStore.getAlerts();
+      cachedBootstrap = { cities, news, alerts, sponsors: [], source: 'server', timestamp: Date.now() };
+      return cachedBootstrap;
+    }
+
+    const snap = readBootstrapSnapshot();
+    if (snap) {
+      // tenta o servidor de novo em ~5 s
+      cachedBootstrap = { ...buildBootstrapFromPayload(snap, 'snapshot'), timestamp: Date.now() - CLIENT_CACHE_TTL + 5000 };
+      return cachedBootstrap;
+    }
+
+    // 4. Nunca houve resposta: catálogo local (sem consulta de rede)
+    cachedBootstrap = {
+      cities: mergeDbCitiesWithCatalog([]),
+      news: localStore.getNews(),
+      alerts: localStore.getAlerts(),
+      sponsors: localStore.getSponsors(true),
+      source: 'fallback',
+      timestamp: Date.now() - CLIENT_CACHE_TTL + 5000
+    };
+    return cachedBootstrap;
+  })().finally(() => {
+    bootstrapInflight = null;
+  });
+
+  return bootstrapInflight;
+}
+
+function buildBootstrapFromPayload(data: any, source: BootstrapSource): BootstrapData {
+  const cities = mergeDbCitiesWithCatalog(data.cities);
+  let news = (data.news || []) as NewsItem[];
+  let alerts = (data.alerts || []) as AlertItem[];
+  if (!news || news.length === 0) news = localStore.getNews();
+  if (!alerts || alerts.length === 0) alerts = localStore.getAlerts();
+  const sponsors = (Array.isArray(data.sponsors) ? data.sponsors : []) as Sponsor[];
+  return { cities, news, alerts, sponsors, source, timestamp: Date.now() };
+}
+
+// Último dado válido do servidor, guardado neste navegador: se o servidor ou o banco cair, o site continua
+// mostrando o que tinha (inclusive ao recarregar a página).
+function writeBootstrapSnapshot(data: any): void {
+  try {
+    if (typeof window === 'undefined') return;
+    localStorage.setItem(BOOTSTRAP_SNAPSHOT_KEY, JSON.stringify({ cities: data.cities, news: data.news, alerts: data.alerts, sponsors: data.sponsors, savedAt: Date.now() }));
   } catch {
-    // Silently fallback to direct queries if /api/telemetry is unavailable
+    /* sem espaço ou bloqueado: segue só com a memória */
   }
+}
 
-  // 2. Fallback: Consultas diretas ao Supabase
-  let [cities, news, alerts] = await Promise.all([
-    fetchCitiesDirect(),
-    fetchNewsDirect(),
-    fetchAlertsDirect()
-  ]);
-
-  if (!news || news.length === 0) {
-    news = localStore.getNews();
+function readBootstrapSnapshot(): any | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = localStorage.getItem(BOOTSTRAP_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && Array.isArray(parsed.cities) && parsed.cities.length > 0 ? parsed : null;
+  } catch {
+    return null;
   }
-  if (!alerts || alerts.length === 0) {
-    alerts = localStore.getAlerts();
-  }
-
-  cachedBootstrap = { cities, news, alerts, timestamp: now };
-  return cachedBootstrap;
 }
 
 export async function fetchCities(): Promise<City[]> {
+  // Usado pelo painel administrativo e por rotinas internas: pode consultar o banco direto se o servidor falhar
+  const bootstrap = await fetchBootstrapData(false, { allowDirect: true });
+  return bootstrap.cities;
+}
+
+/** Cidades para as telas públicas: só o servidor (nunca o banco direto). */
+export async function fetchCitiesPublic(): Promise<City[]> {
   const bootstrap = await fetchBootstrapData();
   return bootstrap.cities;
 }
@@ -911,22 +980,15 @@ export interface RiverLevelPoint {
 // Leituras cruas e recentes (alta resolução, sem agregação por hora) para cálculos locais,
 // como extrapolação de tendência. Diferente de fetchCityHistory, que agrega para exibir no gráfico.
 export async function fetchRecentRiverLevels(cityId: string, hours: number = 4): Promise<RiverLevelPoint[]> {
-  if (!cityId || !isSupabaseConfigured || !supabase) return [];
-  try {
-    const sinceIso = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-    const { data, error } = await supabase
-      .from('river_levels')
-      .select('level, recorded_at')
-      .eq('city_id', cityId)
-      .gte('recorded_at', sinceIso)
-      .order('recorded_at', { ascending: true })
-      .limit(200);
-    if (error || !data) return [];
-    return data as RiverLevelPoint[];
-  } catch (e) {
-    console.warn('fetchRecentRiverLevels failed:', e);
-    return [];
-  }
+  if (!cityId) return [];
+  // Pelo servidor (série de 6 h em cache), sem consultar o banco
+  const rows = await fetchSeriesRows(cityId, '6h', '');
+  if (!rows) return [];
+  const since = Date.now() - hours * 60 * 60 * 1000;
+  return rows
+    .filter((r: any) => Date.parse(r.recorded_at) >= since)
+    .slice(-200)
+    .map((r: any) => ({ level: Number(r.level), recorded_at: r.recorded_at }));
 }
 
 // ==========================================
@@ -990,21 +1052,10 @@ export async function fetchLatestDamReading(damId: string): Promise<DamReadingRo
 }
 
 export async function fetchLatestWeatherReading(cityId: string): Promise<WeatherReadingRow | null> {
-  if (!cityId || !isSupabaseConfigured || !supabase) return null;
-  try {
-    const { data, error } = await supabase
-      .from('weather_readings')
-      .select('*')
-      .eq('city_id', cityId)
-      .order('recorded_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error || !data) return null;
-    return data as WeatherReadingRow;
-  } catch (e) {
-    console.warn('fetchLatestWeatherReading failed:', e);
-    return null;
-  }
+  if (!cityId) return null;
+  // Pelo servidor (cache do clima), sem consultar o banco
+  const bundle = await fetchWeatherBundle(cityId);
+  return (bundle?.reading as WeatherReadingRow | null) ?? null;
 }
 
 export interface WeatherForecastRow {
@@ -1034,78 +1085,89 @@ export interface WeatherModelsBundle {
   ranking: { evaluatedPairs: number; evaluatedDays: number; windowDays: number; mae: Record<string, number | null>; best: string | null } | null;
 }
 /** null se o endpoint não existir, ainda não tiver dados ou falhar: o site simplesmente não mostra os modelos. */
+const lastGoodModels = new Map<string, WeatherModelsBundle>();
+/** null se o endpoint não existir, ainda não tiver dados ou falhar: o site simplesmente não mostra os modelos. */
 export async function fetchWeatherModels(cityId: string, headwaterIds: string[] = []): Promise<WeatherModelsBundle | null> {
   if (!cityId) return null;
+  const url = `/api/weather-models?city=${encodeURIComponent(cityId)}${headwaterIds.length ? `&hw=${headwaterIds.map(encodeURIComponent).join(',')}` : ''}`;
   try {
-    const res = await fetch(`/api/weather-models?city=${encodeURIComponent(cityId)}${headwaterIds.length ? `&hw=${headwaterIds.map(encodeURIComponent).join(',')}` : ''}`);
-    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
+    const res = await fetch(url);
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return lastGoodModels.get(url) ?? null;
     const data = await res.json();
-    return data && data.cityId && data.models ? (data as WeatherModelsBundle) : null;
+    if (data && data.cityId && data.models) {
+      lastGoodModels.set(url, data as WeatherModelsBundle);
+      return data as WeatherModelsBundle;
+    }
+    return lastGoodModels.get(url) ?? null;
   } catch {
-    return null;
+    return lastGoodModels.get(url) ?? null;
   }
 }
 const WEATHER_BUNDLE_MEMO_MS = 60_000;
 const weatherBundleMemo = new Map<string, { at: number; promise: Promise<WeatherBundle | null> }>();
 
 /** Devolve null se o endpoint não existir/falhar; quem chama volta para a consulta direta ao Supabase. */
+const lastGoodBundles = new Map<string, WeatherBundle>();
+
+/** Devolve o último pacote válido se o servidor falhar; null só se nunca houve resposta. */
 export function fetchWeatherBundle(cityId: string, headwaterIds: string[] = []): Promise<WeatherBundle | null> {
   if (!cityId) return Promise.resolve(null);
   const url = `/api/weather?city=${encodeURIComponent(cityId)}${headwaterIds.length ? `&hw=${headwaterIds.map(encodeURIComponent).join(',')}` : ''}`;
   const hit = weatherBundleMemo.get(url);
   if (hit && Date.now() - hit.at < WEATHER_BUNDLE_MEMO_MS) return hit.promise;
 
+  let failed = false;
   const promise = (async () => {
     try {
       const res = await fetch(url);
-      if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
-      const data = await res.json();
-      return data && data.cityId ? (data as WeatherBundle) : null;
+      if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
+        const data = await res.json();
+        if (data && data.cityId) {
+          lastGoodBundles.set(url, data as WeatherBundle);
+          return data as WeatherBundle;
+        }
+      }
     } catch {
-      return null;
+      /* cai no último pacote válido */
     }
+    failed = true;
+    return lastGoodBundles.get(url) ?? null;
   })();
   weatherBundleMemo.set(url, { at: Date.now(), promise });
-  promise.then((v) => { if (!v) weatherBundleMemo.delete(url); });
+  // Falha: não fica em memória, para tentar de novo na próxima chamada
+  promise.then(() => {
+    if (failed) weatherBundleMemo.delete(url);
+  });
   return promise;
 }
 
 export async function fetchWeatherForecast(cityId: string, limit: number = 120): Promise<WeatherForecastRow[]> {
-  if (!cityId || !isSupabaseConfigured || !supabase) return [];
-  try {
-    // A tabela acumula toda previsão já coletada (semanas de histórico horário). Sem o filtro
-    // por data, "ascending + limit" pega as linhas mais antigas em vez das próximas ao momento atual.
-    const sixHoursAgoIso = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
-    const { data, error } = await supabase
-      .from('weather_forecasts')
-      .select('*')
-      .eq('city_id', cityId)
-      .gte('forecast_for', sixHoursAgoIso)
-      .order('forecast_for', { ascending: true })
-      .limit(limit);
-    if (error || !data) return [];
-    return data as WeatherForecastRow[];
-  } catch (e) {
-    console.warn('fetchWeatherForecast failed:', e);
-    return [];
-  }
+  if (!cityId) return [];
+  // O pacote do servidor traz a previsão a partir de 6 h atrás, em ordem cronológica (mesma janela de antes)
+  const bundle = await fetchWeatherBundle(cityId);
+  return (bundle?.forecast ?? []).slice(0, limit);
 }
 
+const weatherSeriesMemo = new Map<string, { at: number; rows: WeatherReadingRow[] }>();
+
 export async function fetchWeatherHistory(cityId: string, limit: number = 24): Promise<WeatherReadingRow[]> {
-  if (!cityId || !isSupabaseConfigured || !supabase) return [];
+  if (!cityId) return [];
+  const key = `${cityId}_${limit}`;
+  const hit = weatherSeriesMemo.get(key);
+  if (hit && Date.now() - hit.at < WEATHER_BUNDLE_MEMO_MS) return hit.rows;
   try {
-    const { data, error } = await supabase
-      .from('weather_readings')
-      .select('*')
-      .eq('city_id', cityId)
-      .order('recorded_at', { ascending: false })
-      .limit(limit);
-    if (error || !data) return [];
-    return (data as WeatherReadingRow[]).reverse();
-  } catch (e) {
-    console.warn('fetchWeatherHistory failed:', e);
-    return [];
+    const res = await fetch(`/api/weather-series?cityId=${encodeURIComponent(cityId)}&limit=${limit}`);
+    if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
+      const rows = await res.json();
+      if (Array.isArray(rows)) {
+        weatherSeriesMemo.set(key, { at: Date.now(), rows: rows as WeatherReadingRow[] });
+        return rows as WeatherReadingRow[];
+      }
+    }
+  } catch {
+    /* servidor indisponível: último dado válido abaixo */
   }
+  return hit?.rows ?? [];
 }
 
 
@@ -1331,6 +1393,93 @@ export async function deleteCity(cityId: string): Promise<void> {
   localStore.deleteCity(cityId);
 }
 
+
+// ==========================================
+// DADOS PÚBLICOS DO SITE (somente pelo servidor)
+// Patrocinadores, câmeras, configurações e layout das páginas chegam pelo cache do servidor
+// (/api/telemetry e /api/site-config). O navegador do visitante não consulta o Supabase.
+// ==========================================
+const SITE_CONFIG_KEY = 'taquari_site_config';
+let siteConfigMemo: { at: number; promise: Promise<any | null> } | null = null;
+
+async function fetchSiteConfig(): Promise<any | null> {
+  if (siteConfigMemo && Date.now() - siteConfigMemo.at < 60_000) return siteConfigMemo.promise;
+  const promise = (async () => {
+    try {
+      const res = await fetch('/api/site-config');
+      if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
+        const json = await res.json();
+        if (json && typeof json === 'object' && Array.isArray(json.layout)) {
+          try { localStorage.setItem(SITE_CONFIG_KEY, JSON.stringify(json)); } catch { /* sem espaço */ }
+          return json;
+        }
+      }
+    } catch {
+      /* servidor indisponível: último dado válido guardado neste navegador */
+    }
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem(SITE_CONFIG_KEY) : null;
+      if (raw) return JSON.parse(raw);
+    } catch { /* ignora */ }
+    return null;
+  })();
+  siteConfigMemo = { at: Date.now(), promise };
+  promise.then((v) => { if (!v) siteConfigMemo = null; });
+  return promise;
+}
+
+export async function fetchSponsorsPublic(): Promise<Sponsor[]> {
+  const boot = await fetchBootstrapData();
+  if (boot.source === 'fallback') return localStore.getSponsors(true);
+  return (boot.sponsors || [])
+    .filter((sp) => sp.active)
+    .sort((x, y) => (Number(x.display_order) || 0) - (Number(y.display_order) || 0));
+}
+
+export async function fetchSiteSettingsPublic(): Promise<SiteSettings> {
+  const cfg = await fetchSiteConfig();
+  if (cfg?.site_settings) {
+    const settings = buildSiteSettings(cfg.site_settings);
+    if (typeof window !== 'undefined') {
+      try { localStorage.setItem('taquari_site_settings', JSON.stringify(settings)); } catch { /* ignora */ }
+    }
+    return settings;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('taquari_site_settings');
+      if (saved) return { ...DEFAULT_SITE_SETTINGS, ...JSON.parse(saved) };
+    } catch { /* ignora */ }
+  }
+  return { ...DEFAULT_SITE_SETTINGS };
+}
+
+export async function fetchPageLayoutConfigsPublic(): Promise<PageLayoutConfig[]> {
+  const cfg = await fetchSiteConfig();
+  return resolveLayoutConfigs(Array.isArray(cfg?.layout) ? cfg.layout : []);
+}
+
+export async function fetchCamerasPublic(citySlug?: string): Promise<CityCamera[]> {
+  const cfg = await fetchSiteConfig();
+  let cams: CityCamera[] = Array.isArray(cfg?.cameras) ? cfg.cameras : [];
+  if (citySlug && citySlug !== 'all') {
+    const norm = normalizeCitySlug(citySlug);
+    cams = cams.filter((c) => c.city_slug === citySlug || c.city_slug === norm);
+  }
+  return mergeCamerasWithLocal(cams, citySlug);
+}
+
+export async function fetchCamerasByCityPublic(citySlug: string): Promise<CityCamera[]> {
+  if (!citySlug) return [];
+  const cfg = await fetchSiteConfig();
+  const norm = normalizeCitySlug(citySlug);
+  const clean = citySlug.replace(/-/g, '').toLowerCase();
+  const cams: CityCamera[] = (Array.isArray(cfg?.cameras) ? cfg.cameras : [])
+    .filter((c: CityCamera) => (c.city_slug === citySlug || c.city_slug === clean || c.city_slug === norm) && c.ativo === true)
+    .sort((x: CityCamera, y: CityCamera) => (Number(x.ordem_exibicao) || 0) - (Number(y.ordem_exibicao) || 0));
+  return cams.length > 0 ? cams : localStore.getCamerasByCity(citySlug);
+}
+
 // ==========================================
 // SPONSORS QUERY & MUTATIONS
 // ==========================================
@@ -1427,6 +1576,10 @@ export async function fetchCameras(citySlug?: string): Promise<CityCamera[]> {
     }
   }
 
+  return mergeCamerasWithLocal(supabaseCams, citySlug);
+}
+
+function mergeCamerasWithLocal(supabaseCams: CityCamera[], citySlug?: string): CityCamera[] {
   const localCams = localStore.getAllCamerasAdmin(citySlug);
   if (supabaseCams.length === 0) {
     return localCams;
@@ -1511,7 +1664,7 @@ export async function deleteCamera(cameraId: string): Promise<void> {
 // NEWS QUERY & MUTATIONS
 // ==========================================
 export async function fetchNews(): Promise<NewsItem[]> {
-  const bootstrap = await fetchBootstrapData();
+  const bootstrap = await fetchBootstrapData(false, { allowDirect: true });
   return bootstrap.news;
 }
 
@@ -1690,7 +1843,7 @@ export async function triggerNewsCollectorNow(sourceId?: string): Promise<{ succ
 // ALERTS QUERY & MUTATIONS
 // ==========================================
 export async function fetchAlerts(): Promise<AlertItem[]> {
-  const bootstrap = await fetchBootstrapData();
+  const bootstrap = await fetchBootstrapData(false, { allowDirect: true });
   return bootstrap.alerts;
 }
 
@@ -1859,6 +2012,29 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   updated_at: new Date().toISOString()
 };
 
+function buildSiteSettings(data: any): SiteSettings {
+  return {
+    ...DEFAULT_SITE_SETTINGS,
+    ...data,
+    site_name: data.site_name || DEFAULT_SITE_SETTINGS.site_name,
+    site_subtitle: data.site_subtitle || DEFAULT_SITE_SETTINGS.site_subtitle,
+    site_description: data.site_description || DEFAULT_SITE_SETTINGS.site_description,
+    logo_url: data.logo_url || null,
+    favicon_url: data.favicon_url || null,
+    about_badge: data.about_badge || DEFAULT_SITE_SETTINGS.about_badge,
+    about_title: data.about_title || DEFAULT_SITE_SETTINGS.about_title,
+    about_text: data.about_text || DEFAULT_SITE_SETTINGS.about_text,
+    about_feature1_title: data.about_feature1_title || DEFAULT_SITE_SETTINGS.about_feature1_title,
+    about_feature1_text: data.about_feature1_text || DEFAULT_SITE_SETTINGS.about_feature1_text,
+    about_feature2_title: data.about_feature2_title || DEFAULT_SITE_SETTINGS.about_feature2_title,
+    about_feature2_text: data.about_feature2_text || DEFAULT_SITE_SETTINGS.about_feature2_text,
+    about_feature3_title: data.about_feature3_title || DEFAULT_SITE_SETTINGS.about_feature3_title,
+    about_feature3_text: data.about_feature3_text || DEFAULT_SITE_SETTINGS.about_feature3_text,
+    centro_analises_public_mode: data.centro_analises_public_mode || DEFAULT_SITE_SETTINGS.centro_analises_public_mode,
+    alertas_public_mode: data.alertas_public_mode || DEFAULT_SITE_SETTINGS.alertas_public_mode,
+  };
+}
+
 export async function fetchSiteSettings(): Promise<SiteSettings> {
   let settings: SiteSettings = { ...DEFAULT_SITE_SETTINGS };
 
@@ -1871,26 +2047,7 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
         .maybeSingle();
 
       if (!error && data) {
-        settings = {
-          ...DEFAULT_SITE_SETTINGS,
-          ...data,
-          site_name: data.site_name || DEFAULT_SITE_SETTINGS.site_name,
-          site_subtitle: data.site_subtitle || DEFAULT_SITE_SETTINGS.site_subtitle,
-          site_description: data.site_description || DEFAULT_SITE_SETTINGS.site_description,
-          logo_url: data.logo_url || null,
-          favicon_url: data.favicon_url || null,
-          about_badge: data.about_badge || DEFAULT_SITE_SETTINGS.about_badge,
-          about_title: data.about_title || DEFAULT_SITE_SETTINGS.about_title,
-          about_text: data.about_text || DEFAULT_SITE_SETTINGS.about_text,
-          about_feature1_title: data.about_feature1_title || DEFAULT_SITE_SETTINGS.about_feature1_title,
-          about_feature1_text: data.about_feature1_text || DEFAULT_SITE_SETTINGS.about_feature1_text,
-          about_feature2_title: data.about_feature2_title || DEFAULT_SITE_SETTINGS.about_feature2_title,
-          about_feature2_text: data.about_feature2_text || DEFAULT_SITE_SETTINGS.about_feature2_text,
-          about_feature3_title: data.about_feature3_title || DEFAULT_SITE_SETTINGS.about_feature3_title,
-          about_feature3_text: data.about_feature3_text || DEFAULT_SITE_SETTINGS.about_feature3_text,
-          centro_analises_public_mode: data.centro_analises_public_mode || DEFAULT_SITE_SETTINGS.centro_analises_public_mode,
-          alertas_public_mode: data.alertas_public_mode || DEFAULT_SITE_SETTINGS.alertas_public_mode,
-        };
+        settings = buildSiteSettings(data);
         if (typeof window !== 'undefined') {
           // Supabase is the source of truth; only cache it for offline fallback.
           localStorage.setItem('taquari_site_settings', JSON.stringify(settings));
@@ -2004,163 +2161,154 @@ export async function fetchRiverLevels(cityId: string, limit: number = 50) {
   return [];
 }
 
-export async function fetchCityHistory(cityId: string, timeframe: string = '24h') {
-  const cacheKey = `${cityId}_${timeframe}`;
+// Agrega as leituras brutas (por hora / 6 h / dia, conforme o período) nos pontos do gráfico.
+function buildHistoryChartPoints(levels: any[], city: any, timeframe: string): any[] {
+  const thresholds = getCityThresholds(city);
+
+  // Aggregate raw minute readings into clean hourly or daily buckets to eliminate clutter
+  let aggregatedLevels: any[] = [];
+  if (timeframe === '6h' || timeframe === '12h' || timeframe === '24h') {
+    // Keep 1 reading per hour (the last reading in each hour)
+    const hourMap = new Map<string, any>();
+    for (const l of levels) {
+      const d = new Date(l.recorded_at);
+      if (isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}-${d.getHours()}`;
+      hourMap.set(key, l);
+    }
+    aggregatedLevels = Array.from(hourMap.values());
+  } else if (timeframe === '7d') {
+    // Keep 1 reading every 6 hours (00, 06, 12, 18)
+    const sixHourMap = new Map<string, any>();
+    for (const l of levels) {
+      const d = new Date(l.recorded_at);
+      if (isNaN(d.getTime())) continue;
+      const block = Math.floor(d.getHours() / 6) * 6;
+      const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}-${block}`;
+      sixHourMap.set(key, l);
+    }
+    aggregatedLevels = Array.from(sixHourMap.values());
+  } else if (timeframe === '30d' || timeframe === 'all') {
+    // Keep 1 reading per day
+    const dayMap = new Map<string, any>();
+    for (const l of levels) {
+      const d = new Date(l.recorded_at);
+      if (isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+      dayMap.set(key, l);
+    }
+    aggregatedLevels = Array.from(dayMap.values());
+  } else {
+    aggregatedLevels = levels;
+  }
+
+  if (aggregatedLevels.length === 0) {
+    aggregatedLevels = levels;
+  }
+
+  return aggregatedLevels.map((l) => {
+    const dateObj = new Date(l.recorded_at);
+    let timeStr = '';
+    if (!isNaN(dateObj.getTime())) {
+      if (timeframe === '6h' || timeframe === '12h' || timeframe === '24h') {
+        timeStr = dateObj.toLocaleTimeString('pt-BR', { timeZone: BRASILIA_TIMEZONE, hour: '2-digit', minute: '2-digit' });
+      } else if (timeframe === '7d') {
+        timeStr = dateObj.toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE, day: '2-digit', month: '2-digit' }) + ' ' + dateObj.toLocaleTimeString('pt-BR', { timeZone: BRASILIA_TIMEZONE, hour: '2-digit', minute: '2-digit' });
+      } else if (timeframe === '30d') {
+        timeStr = dateObj.toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE, day: '2-digit', month: '2-digit' });
+      } else {
+        timeStr = dateObj.toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE, day: '2-digit', month: '2-digit', year: '2-digit' });
+      }
+    } else {
+      timeStr = String(l.recorded_at);
+    }
+
+    return {
+      time: timeStr,
+      timestamp: l.recorded_at,
+      level: Number(l.level),
+      normal: city.normal_level ?? thresholds.normal,
+      attention: city.attention_level ?? thresholds.attention,
+      alert: city.alert_level ?? thresholds.alert,
+      flood: city.flood_level ?? thresholds.flood
+    };
+  });
+}
+
+const historyInflight = new Map<string, Promise<any[]>>();
+const lastGoodHistory = new Map<string, any[]>();
+const HISTORY_MEMORY_MAX = 80;
+
+/**
+ * Leituras de nível de uma cidade pelo servidor (cache do worker): /api/history/series. Se o servidor ainda não tiver
+ * esse endpoint (publicação em etapas), usa o /api/history existente. Devolve null se nenhum responder.
+ * O parâmetro "v" muda a cada leitura nova da cidade, para o navegador e o CDN não reaproveitarem resposta velha.
+ */
+async function fetchSeriesRows(cityId: string, timeframe: string, version: string): Promise<any[] | null> {
+  const qs = `cityId=${encodeURIComponent(cityId)}&timeframe=${encodeURIComponent(timeframe)}&v=${encodeURIComponent(version)}`;
+  for (const base of ['/api/history/series', '/api/history']) {
+    try {
+      const res = await fetch(`${base}?${qs}`);
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (Array.isArray(json)) return json;
+    } catch {
+      /* tenta o próximo */
+    }
+  }
+  return null;
+}
+
+export async function fetchCityHistory(cityId: string, timeframe: string = '24h', _forceRefresh = false) {
+  // Cidade (limiares e versão da leitura) vem do bootstrap, que é do servidor e fica em memória
+  let city: City | undefined;
+  try {
+    const boot = await fetchBootstrapData();
+    city = boot.cities.find((c) => c.id === cityId || c.slug === cityId);
+  } catch {
+    /* sem cidade: cai no último dado válido ou no gráfico ilustrativo */
+  }
+  const version = city ? `${city.last_updated ?? ''}|${city.current_level ?? ''}` : '';
+  const cacheKey = `${cityId}_${timeframe}_${version}`;
+  const lastKey = `${cityId}_${timeframe}`;
+
   const cached = historyClientCache.get(cacheKey);
   if (cached && (Date.now() - cached.timestamp < HISTORY_CACHE_TTL)) {
     return cached.data;
   }
+  // Várias telas pedindo o mesmo gráfico ao mesmo tempo compartilham UMA busca
+  const pending = historyInflight.get(cacheKey);
+  if (pending) return pending;
 
-  let resultChartData: any[] = [];
-
-  if (isSupabaseConfigured && supabase) {
-    try {
-      const { data: city } = await supabase
-        .from('cities')
-        .select('*')
-        .or(`id.eq.${cityId},slug.eq.${cityId}`)
-        .limit(1)
-        .maybeSingle();
-
-      if (city) {
-        const now = new Date();
-        let startDate: Date | null = null;
-        let maxLimit = 1000;
-
-        if (timeframe === '6h') {
-          startDate = new Date(now.getTime() - 6 * 60 * 60 * 1000);
-          maxLimit = 120;
-        } else if (timeframe === '12h') {
-          startDate = new Date(now.getTime() - 12 * 60 * 60 * 1000);
-          maxLimit = 250;
-        } else if (timeframe === '24h') {
-          startDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-          maxLimit = 500;
-        } else if (timeframe === '7d') {
-          startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-          maxLimit = 1500;
-        } else if (timeframe === '30d') {
-          startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-          maxLimit = 3000;
-        } else if (timeframe === 'all') {
-          startDate = null;
-          maxLimit = 5000;
+  const job = (async (): Promise<any[]> => {
+    const rows = await fetchSeriesRows(cityId, timeframe, version);
+    if (rows && rows.length > 0 && city) {
+      const points = buildHistoryChartPoints(rows, city, timeframe);
+      if (points.length > 0) {
+        historyClientCache.set(cacheKey, { data: points, timestamp: Date.now() });
+        lastGoodHistory.set(lastKey, points);
+        if (historyClientCache.size > HISTORY_MEMORY_MAX) {
+          const oldest = historyClientCache.keys().next().value;
+          if (oldest !== undefined) historyClientCache.delete(oldest);
         }
-
-        let query = supabase
-          .from('river_levels')
-          .select('*')
-          .eq('city_id', city.id);
-
-        if (startDate) {
-          query = query.gte('recorded_at', startDate.toISOString());
-        }
-
-        query = query.order('recorded_at', { ascending: true }).limit(maxLimit);
-
-        let { data: levels } = await query;
-
-        // If no records in timeframe, attempt query without strict lower bound to catch latest available readings
-        if ((!levels || levels.length === 0) && startDate) {
-          const { data: fallbackLevels } = await supabase
-            .from('river_levels')
-            .select('*')
-            .eq('city_id', city.id)
-            .order('recorded_at', { ascending: true })
-            .limit(100);
-
-          if (fallbackLevels && fallbackLevels.length > 0) {
-            levels = fallbackLevels;
-          }
-        }
-
-        if (levels && levels.length > 0) {
-          const thresholds = getCityThresholds(city);
-
-          // Aggregate raw minute readings into clean hourly or daily buckets to eliminate clutter
-          let aggregatedLevels: any[] = [];
-          if (timeframe === '6h' || timeframe === '12h' || timeframe === '24h') {
-            // Keep 1 reading per hour (the last reading in each hour)
-            const hourMap = new Map<string, any>();
-            for (const l of levels) {
-              const d = new Date(l.recorded_at);
-              if (isNaN(d.getTime())) continue;
-              const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}-${d.getHours()}`;
-              hourMap.set(key, l);
-            }
-            aggregatedLevels = Array.from(hourMap.values());
-          } else if (timeframe === '7d') {
-            // Keep 1 reading every 6 hours (00, 06, 12, 18)
-            const sixHourMap = new Map<string, any>();
-            for (const l of levels) {
-              const d = new Date(l.recorded_at);
-              if (isNaN(d.getTime())) continue;
-              const block = Math.floor(d.getHours() / 6) * 6;
-              const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}-${block}`;
-              sixHourMap.set(key, l);
-            }
-            aggregatedLevels = Array.from(sixHourMap.values());
-          } else if (timeframe === '30d' || timeframe === 'all') {
-            // Keep 1 reading per day
-            const dayMap = new Map<string, any>();
-            for (const l of levels) {
-              const d = new Date(l.recorded_at);
-              if (isNaN(d.getTime())) continue;
-              const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-              dayMap.set(key, l);
-            }
-            aggregatedLevels = Array.from(dayMap.values());
-          } else {
-            aggregatedLevels = levels;
-          }
-
-          if (aggregatedLevels.length === 0) {
-            aggregatedLevels = levels;
-          }
-
-          resultChartData = aggregatedLevels.map((l) => {
-            const dateObj = new Date(l.recorded_at);
-            let timeStr = '';
-            if (!isNaN(dateObj.getTime())) {
-              if (timeframe === '6h' || timeframe === '12h' || timeframe === '24h') {
-                timeStr = dateObj.toLocaleTimeString('pt-BR', { timeZone: BRASILIA_TIMEZONE, hour: '2-digit', minute: '2-digit' });
-              } else if (timeframe === '7d') {
-                timeStr = dateObj.toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE, day: '2-digit', month: '2-digit' }) + ' ' + dateObj.toLocaleTimeString('pt-BR', { timeZone: BRASILIA_TIMEZONE, hour: '2-digit', minute: '2-digit' });
-              } else if (timeframe === '30d') {
-                timeStr = dateObj.toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE, day: '2-digit', month: '2-digit' });
-              } else {
-                timeStr = dateObj.toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE, day: '2-digit', month: '2-digit', year: '2-digit' });
-              }
-            } else {
-              timeStr = String(l.recorded_at);
-            }
-
-            return {
-              time: timeStr,
-              timestamp: l.recorded_at,
-              level: Number(l.level),
-              normal: city.normal_level ?? thresholds.normal,
-              attention: city.attention_level ?? thresholds.attention,
-              alert: city.alert_level ?? thresholds.alert,
-              flood: city.flood_level ?? thresholds.flood
-            };
-          });
-
-          historyClientCache.set(cacheKey, { data: resultChartData, timestamp: Date.now() });
-          return resultChartData;
-        }
+        return points;
       }
-    } catch (e) {
-      console.warn('Supabase fetchCityHistory failed, generating fallback:', e);
     }
-  }
+    // Servidor sem resposta: mantém o último gráfico válido deste período
+    const last = lastGoodHistory.get(lastKey);
+    if (last) return last;
 
-  const cities = await fetchCities();
-  const city = cities.find((c) => c.id === cityId || c.slug === cityId);
-  const currentVal = city?.current_level || 3.12;
-  resultChartData = generateHistoryForCity(cityId, currentVal, timeframe);
-  historyClientCache.set(cacheKey, { data: resultChartData, timestamp: Date.now() });
-  return resultChartData;
+    const cities = await fetchCitiesPublic();
+    const fallbackCity = cities.find((c) => c.id === cityId || c.slug === cityId);
+    const currentVal = fallbackCity?.current_level || 3.12;
+    const generated = generateHistoryForCity(cityId, currentVal, timeframe);
+    historyClientCache.set(cacheKey, { data: generated, timestamp: Date.now() });
+    return generated;
+  })().finally(() => {
+    historyInflight.delete(cacheKey);
+  });
+  historyInflight.set(cacheKey, job);
+  return job;
 }
 
 // ==========================================
@@ -3340,6 +3488,10 @@ export async function fetchPageLayoutConfigs(): Promise<PageLayoutConfig[]> {
     }
   }
 
+  return resolveLayoutConfigs(dbConfigs);
+}
+
+function resolveLayoutConfigs(dbConfigs: any[]): PageLayoutConfig[] {
   // Local storage fallback if dbConfigs is empty
   let localSaved: PageLayoutConfig[] = [];
   if (dbConfigs.length === 0 && typeof window !== 'undefined') {

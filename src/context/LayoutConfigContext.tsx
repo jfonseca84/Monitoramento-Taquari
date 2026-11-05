@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { PageLayoutConfig, PositionMode } from '../types';
-import { fetchPageLayoutConfigs, savePageLayoutConfigs, DEFAULT_LAYOUT_CONFIGS } from '../lib/supabase';
+import { fetchPageLayoutConfigsPublic, savePageLayoutConfigs, DEFAULT_LAYOUT_CONFIGS } from '../lib/supabase';
 
 interface LayoutConfigContextType {
   configs: PageLayoutConfig[];
@@ -52,7 +52,7 @@ export const LayoutConfigProvider: React.FC<{ children: ReactNode }> = ({ childr
 
   const loadConfigs = async () => {
     try {
-      const data = await fetchPageLayoutConfigs();
+      const data = await fetchPageLayoutConfigsPublic();
       setConfigs(data);
     } catch (err) {
       console.error('Failed to load page layout configs:', err);

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { SiteSettings } from '../types';
-import { fetchSiteSettings, saveSiteSettings, DEFAULT_SITE_SETTINGS } from '../lib/supabase';
+import { fetchSiteSettingsPublic, saveSiteSettings, DEFAULT_SITE_SETTINGS } from '../lib/supabase';
 
 interface SiteSettingsContextType {
   settings: SiteSettings;
@@ -73,7 +73,7 @@ export const SiteSettingsProvider: React.FC<{ children: ReactNode }> = ({ childr
 
   const loadSettings = async () => {
     try {
-      const data = await fetchSiteSettings();
+      const data = await fetchSiteSettingsPublic();
       setSettings(data);
       applyFaviconAndTitle(data);
     } catch (err) {

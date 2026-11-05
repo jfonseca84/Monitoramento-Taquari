@@ -46,7 +46,7 @@ import { ComponentConfigModal } from './components/visualEditor/ComponentConfigM
 import { LayoutBehaviorWrapper } from './components/LayoutBehaviorWrapper';
 
 import { City, NewsItem, Timeframe, ChartDataPoint, AlertItem } from './types';
-import { fetchBootstrapData, fetchCities, fetchNews, fetchCityHistory, fetchAlerts, localStore, subscribeToRealtimeChanges, ConnectionStatusType } from './lib/supabase';
+import { fetchBootstrapData, fetchCities, fetchNews, fetchCityHistory, fetchAlerts, localStore, ConnectionStatusType } from './lib/supabase';
 import { getBrasiliaFullDateTimeString } from './lib/dateUtils';
 import { AlertTriangle, X, Radio, Video, ChevronRight } from 'lucide-react';
 
@@ -281,7 +281,10 @@ export default function App() {
   }, [activeTab, selectedCity?.slug, basin, isAdminOpen, notFound]);
 
   // Load & Refresh All Data
+  // isRealtimeTrigger = true: atualização em segundo plano (a cada 60 s, ao voltar para a aba, ao abrir o Histórico)
+  const lastLoadAt = useRef(0);
   const loadData = async (isRealtimeTrigger = false) => {
+    lastLoadAt.current = Date.now();
     if (isRealtimeTrigger) {
       setIsSyncing(true);
       setConnectionStatus('updating');
@@ -316,8 +319,14 @@ export default function App() {
         }
       }
 
-      setLastUpdatedText(getBrasiliaFullDateTimeString());
-      setConnectionStatus('online');
+      // Dado do servidor: online e hora atualizada. Servidor indisponível: continua mostrando o último dado
+      // válido, marca "offline" e NÃO atualiza a hora (ela continua sendo a da última atualização real).
+      if (bootstrap.source === 'server') {
+        setLastUpdatedText(getBrasiliaFullDateTimeString());
+        setConnectionStatus('online');
+      } else {
+        setConnectionStatus('offline');
+      }
     } catch (e) {
       console.error('Error loading realtime telemetry data:', e);
       setConnectionStatus('offline');
@@ -326,33 +335,41 @@ export default function App() {
     }
   };
 
-  // Setup Realtime & Periodic Telemetry Sync
+  // Atualização automática: SEM conexão em tempo real com o banco. Cada visitante busca no cache do servidor
+  // 1 vez por minuto; o primeiro disparo é sorteado dentro do próprio minuto, então os visitantes ficam
+  // espalhados por todo o intervalo (sem picos simultâneos).
   useEffect(() => {
+    const REFRESH_MS = 60_000;
     loadData(false);
 
-    // Subscribe to Supabase Realtime (river_levels, cities, alerts)
-    const unsubscribe = subscribeToRealtimeChanges(
-      (table, payload) => {
-        console.log(`[Supabase Realtime Event] ${table}:`, payload);
-        loadData(true);
-      },
-      (status) => {
-        setConnectionStatus(status);
-      }
-    );
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      if (document.visibilityState !== 'hidden') loadData(true);
+      timer = setTimeout(tick, REFRESH_MS);
+    };
+    timer = setTimeout(tick, Math.random() * REFRESH_MS);
 
-    // Periodic safety fallback poll every 3 minutes (180,000 ms)
-    const fallbackInterval = setInterval(() => {
-      loadData(false);
-    }, 180000);
+    // Voltou para a aba / a internet voltou: se os dados têm mais de 1 minuto, atualiza (com atraso sorteado
+    // de até 5 s, para vários aparelhos que acordam juntos não baterem no servidor no mesmo instante).
+    let wake: ReturnType<typeof setTimeout> | undefined;
+    const refreshIfStale = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastLoadAt.current <= REFRESH_MS) return;
+      clearTimeout(wake);
+      wake = setTimeout(() => loadData(true), Math.random() * 5000);
+    };
+    document.addEventListener('visibilitychange', refreshIfStale);
+    window.addEventListener('online', refreshIfStale);
 
     return () => {
-      unsubscribe();
-      clearInterval(fallbackInterval);
+      clearTimeout(timer);
+      clearTimeout(wake);
+      document.removeEventListener('visibilitychange', refreshIfStale);
+      window.removeEventListener('online', refreshIfStale);
     };
   }, []);
 
-  // Ao abrir a aba Histórico, busca os níveis mais recentes na hora (sem esperar o ciclo de 3 min nem o cache)
+  // Ao abrir a aba Histórico, busca os níveis mais recentes na hora (sem esperar o próximo ciclo de 1 min)
   const firstHistoricoLoad = useRef(true);
   useEffect(() => {
     if (activeTab !== 'historico') return;
