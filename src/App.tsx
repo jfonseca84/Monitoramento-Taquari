@@ -47,6 +47,7 @@ import { LayoutBehaviorWrapper } from './components/LayoutBehaviorWrapper';
 
 import { City, NewsItem, Timeframe, ChartDataPoint, AlertItem } from './types';
 import { fetchBootstrapData, fetchCities, fetchNews, fetchCityHistory, fetchAlerts, localStore, ConnectionStatusType } from './lib/supabase';
+import { REFRESH_MS, firstRefreshDelay, nextRefreshDelay, wakeDelay } from './lib/refreshSchedule';
 import { getBrasiliaFullDateTimeString } from './lib/dateUtils';
 import { AlertTriangle, X, Radio, Video, ChevronRight } from 'lucide-react';
 
@@ -283,8 +284,9 @@ export default function App() {
   // Load & Refresh All Data
   // isRealtimeTrigger = true: atualização em segundo plano (a cada 60 s, ao voltar para a aba, ao abrir o Histórico)
   const lastLoadAt = useRef(0);
-  const loadData = async (isRealtimeTrigger = false) => {
+  const loadData = async (isRealtimeTrigger = false): Promise<boolean> => {
     lastLoadAt.current = Date.now();
+    let ok = false;
     if (isRealtimeTrigger) {
       setIsSyncing(true);
       setConnectionStatus('updating');
@@ -322,6 +324,7 @@ export default function App() {
       // Dado do servidor: online e hora atualizada. Servidor indisponível: continua mostrando o último dado
       // válido, marca "offline" e NÃO atualiza a hora (ela continua sendo a da última atualização real).
       if (bootstrap.source === 'server') {
+        ok = true;
         setLastUpdatedText(getBrasiliaFullDateTimeString());
         setConnectionStatus('online');
       } else {
@@ -333,30 +336,35 @@ export default function App() {
     } finally {
       setIsSyncing(false);
     }
+    return ok;
   };
 
   // Atualização automática: SEM conexão em tempo real com o banco. Cada visitante busca no cache do servidor
   // 1 vez por minuto; o primeiro disparo é sorteado dentro do próprio minuto, então os visitantes ficam
-  // espalhados por todo o intervalo (sem picos simultâneos).
+  // espalhados por todo o intervalo. Se a busca falhar, o intervalo dobra (até 5 min) com sorteio de ±25%
+  // (ver src/lib/refreshSchedule.ts). Os dados que não mudaram não geram corpo novo: o navegador pergunta
+  // com ETag e o servidor responde 304; o gráfico só é buscado de novo quando a leitura da cidade muda.
   useEffect(() => {
-    const REFRESH_MS = 60_000;
     loadData(false);
 
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      if (document.visibilityState !== 'hidden') loadData(true);
-      timer = setTimeout(tick, REFRESH_MS);
+    const tick = async () => {
+      let ok = true;
+      if (document.visibilityState !== 'hidden' && navigator.onLine !== false) ok = await loadData(true);
+      failures = ok ? 0 : failures + 1;
+      timer = setTimeout(tick, nextRefreshDelay(failures));
     };
-    timer = setTimeout(tick, Math.random() * REFRESH_MS);
+    timer = setTimeout(tick, firstRefreshDelay());
 
-    // Voltou para a aba / a internet voltou: se os dados têm mais de 1 minuto, atualiza (com atraso sorteado
-    // de até 5 s, para vários aparelhos que acordam juntos não baterem no servidor no mesmo instante).
+    // Voltou para a aba / a internet voltou: se os dados têm mais de 1 minuto, atualiza (com atraso sorteado de
+    // até 15 s, para vários aparelhos que acordam juntos não baterem no servidor no mesmo instante).
     let wake: ReturnType<typeof setTimeout> | undefined;
     const refreshIfStale = () => {
       if (document.visibilityState === 'hidden') return;
       if (Date.now() - lastLoadAt.current <= REFRESH_MS) return;
       clearTimeout(wake);
-      wake = setTimeout(() => loadData(true), Math.random() * 5000);
+      wake = setTimeout(() => loadData(true), wakeDelay());
     };
     document.addEventListener('visibilitychange', refreshIfStale);
     window.addEventListener('online', refreshIfStale);

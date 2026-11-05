@@ -102,6 +102,57 @@ async function isAdminRequest(req: http.IncomingMessage): Promise<boolean> {
   }
 }
 
+// Contadores de requisições (aparecem em /health): quantas por segundo, por status (200, 304, 429...) e por rota.
+// Servem para acompanhar a carga real e o quanto o cache e o 304 estão poupando. Chaves limitadas (sem crescer).
+const httpStats = {
+  since: Date.now(),
+  total: 0,
+  byStatus: {} as Record<string, number>,
+  byRoute: new Map<string, { n: number; s304: number }>(),
+  perSec: new Uint32Array(60),
+  perSecStamp: new Float64Array(60)
+};
+function recordHttp(pathname: string, status: number): void {
+  httpStats.total++;
+  const st = String(status);
+  httpStats.byStatus[st] = (httpStats.byStatus[st] || 0) + 1;
+  const route = pathname.startsWith('/api/') ? pathname : pathname === '/health' ? '/health' : 'site';
+  let r = httpStats.byRoute.get(route);
+  if (!r && httpStats.byRoute.size < 60) {
+    r = { n: 0, s304: 0 };
+    httpStats.byRoute.set(route, r);
+  }
+  if (r) {
+    r.n++;
+    if (status === 304) r.s304++;
+  }
+  const sec = Math.floor(Date.now() / 1000);
+  const i = sec % 60;
+  if (httpStats.perSecStamp[i] !== sec) {
+    httpStats.perSecStamp[i] = sec;
+    httpStats.perSec[i] = 0;
+  }
+  httpStats.perSec[i]++;
+}
+function httpStatsSummary() {
+  const nowSec = Math.floor(Date.now() / 1000);
+  let sum = 0;
+  let peak = 0;
+  for (let i = 0; i < 60; i++) {
+    if (nowSec - httpStats.perSecStamp[i] < 60) {
+      sum += httpStats.perSec[i];
+      if (httpStats.perSec[i] > peak) peak = httpStats.perSec[i];
+    }
+  }
+  return {
+    sinceSeconds: Math.round((Date.now() - httpStats.since) / 1000),
+    total: httpStats.total,
+    byStatus: httpStats.byStatus,
+    last60s: { requests: sum, avgPerSecond: Number((sum / 60).toFixed(1)), peakPerSecond: peak },
+    routes: Object.fromEntries(Array.from(httpStats.byRoute.entries()).sort((a, b) => b[1].n - a[1].n).slice(0, 25))
+  };
+}
+
 function startHttpServer() {
   const distDir = path.resolve(process.cwd(), 'dist');
   const publicDir = path.resolve(process.cwd(), 'public');
@@ -110,6 +161,7 @@ function startHttpServer() {
     const rawUrl = req.url || '/';
     const parsedUrl = new URL(rawUrl, `http://${req.headers.host || 'localhost'}`);
     const pathname = parsedUrl.pathname;
+    res.on('finish', () => recordHttp(pathname, res.statusCode));
 
     // Headers CORS padrão
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -160,6 +212,7 @@ function startHttpServer() {
         staleStations: HealthService.getStations().filter((s) => s.ageMinutes > STATION_STALE_MINUTES),
         stations: HealthService.getStations(),
         cache: CacheService.getStats(),
+        http: httpStatsSummary(),
         memory: {
           rssMB: Math.round(process.memoryUsage().rss / 1048576),
           heapUsedMB: Math.round(process.memoryUsage().heapUsed / 1048576)

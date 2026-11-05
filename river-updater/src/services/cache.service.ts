@@ -57,6 +57,8 @@ export class CacheService {
   private static PREFIX = 'CacheService';
   private static telemetryCache: TelemetryPayload | null = null;
   private static telemetryCacheTime = 0;
+  // Impressão do CONTEÚDO da última telemetria (sem as horas de renovação): se não mudou, o objeto é mantido
+  private static telemetryContentKey = '';
   private static TTL_MS = envMs('TELEMETRY_TTL_MS', 5 * 60 * 1000); // 5 minutos de validade do cache no backend
 
   // Acessos simultâneos à mesma chave compartilham UMA consulta (single-flight)
@@ -241,6 +243,19 @@ export class CacheService {
       });
 
       const now = Date.now();
+
+      // Nada mudou desde a última renovação: mantém o MESMO objeto. Assim o ETag, o corpo e a versão já
+      // comprimida continuam iguais, e os navegadores que perguntam recebem 304 (sem corpo) em vez de um
+      // corpo novo idêntico. "cachedAt" passa a ser a hora em que o conteúdo mudou pela última vez.
+      const contentKey = JSON.stringify([citiesMerged, news, alerts, sponsors]);
+      if (this.telemetryCache && contentKey === this.telemetryContentKey) {
+        this.telemetryCacheTime = now;
+        this.dataVersion = this.fingerprint(levels);
+        LoggerService.info(this.PREFIX, 'Cache de telemetria conferido: sem mudança, resposta mantida.');
+        return this.telemetryCache;
+      }
+      this.telemetryContentKey = contentKey;
+
       const cachedAt = new Date(now).toISOString();
       const expiresAt = new Date(now + this.TTL_MS).toISOString();
 

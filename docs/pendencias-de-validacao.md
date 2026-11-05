@@ -37,3 +37,12 @@ Antes de reativar qualquer uma delas no menu, é preciso abri-la contra o servid
 2. A telemetria mostra "atualizado há minutos" para uma estação cuja última leitura tem 10 h (campo `last_updated` cai para a hora de atualização da cidade).
 3. Encantado e Cachoeira do Sul só aceitam a ANA; sem ela, param, mesmo havendo valor atual em outra fonte.
 4. Valores travados da rede de sensores passaram pelo filtro de salto isolado.
+
+## Fase 3 (atualização automática e escalabilidade): o que não está comprovado
+
+- **10 mil visitantes não estão comprovados.** A simulação roda numa máquina Windows só, com o gerador de carga no mesmo computador, sem latência nem banda de rede reais, contra um Supabase falso (rápido, sem limites). O servidor real do Railway pode ter CPU menor.
+- **Arquivos estáticos não foram simulados.** Cada visitante novo baixa ~0,92 MB (JavaScript, CSS, mapa, imagem e logo); 10 mil visitantes novos são ~9 GB. Depende de CDN (Fase 6).
+- **O mock tem payloads menores** que os de produção (telemetria de 12 KB contra ~24 KB).
+- **Limite de 120 pedidos por minuto por IP** (código original): medido, só ~17 visitantes por minuto atrás do mesmo IP abrem a página completa; os demais recebem 429. Risco para operadoras de celular, escolas e empresas. Não alterado; aguarda decisão.
+- **Cenário de chegada em 20 s** (2.200 a 2.500 pedidos/s) satura o processo único do Node (latência p50 de 3 s). O cenário principal usa chegada em 60 s.
+- O comportamento do cache HTTP e das requisições condicionais em navegadores reais, em escala, não foi medido (só em um navegador, na Fase 2).
