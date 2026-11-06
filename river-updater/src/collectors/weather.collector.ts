@@ -229,6 +229,35 @@ function fmtAge(iso: string): string {
   return min < 60 ? `há ${min} min` : `há ${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
 }
 
+const RAIN_FIELDS = ['rain_1h_mm', 'rain_6h_mm', 'rain_24h_mm', 'rain_72h_mm', 'rain_7d_mm'] as const;
+const isMeasuredSource = (source: unknown) => /\+(ana|dcrs)$/.test(String(source || ''));
+const hasValue = (v: unknown) => v !== null && v !== undefined;
+
+/**
+ * Procedência da chuva: a tabela guarda UMA origem por linha (hora), não por campo. Para que valores de uma fonte nunca apareçam sob o nome de outra,
+ * a gravação segue estas regras (existing = linha da hora já MEDIDA; incoming = o que este ciclo quer gravar):
+ *  - estimativa (Open-Meteo) sobre medição            => 'preserve' (mantém chuva e origem)
+ *  - medição sem nenhum valor de chuva                => 'preserve' (não é medição)
+ *  - medição sobre hora sem medição (estimativa/nada) => 'replace' (a medição substitui tudo; ausente vira null, não zero nem estimativa)
+ *  - medição da MESMA fonte                           => 'merge' (campo ausente não apaga o valor anterior da própria fonte)
+ *  - medição de OUTRA fonte                           => 'replace' só se ela traz TODOS os campos que a linha atual tem (nenhum valor antigo sobra
+ *                                                        sob a origem nova); senão 'preserve' (a medição anterior e sua origem ficam inteiras)
+ * Zero é valor (medido); só null/ausente é "sem dado".
+ */
+export function planRainWrite(existing: Record<string, any> | undefined, incoming: Record<string, any>): 'replace' | 'merge' | 'preserve' {
+  const measured = isMeasuredSource(incoming.source);
+  if (!measured) return existing ? 'preserve' : 'replace';
+  if (!RAIN_FIELDS.some((f) => hasValue(incoming[f]))) return 'preserve';
+  if (!existing) return 'replace';
+  if (String(existing.source) === String(incoming.source)) return 'merge';
+  return RAIN_FIELDS.every((f) => !hasValue(existing[f]) || hasValue(incoming[f])) ? 'replace' : 'preserve';
+}
+
+/** Remove as chaves com valor nulo (campo sem medição: não é zero e não deve apagar o que já está gravado) */
+function withoutNulls<T extends Record<string, any>>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as Partial<T>;
+}
+
 export class WeatherCollector {
   private static PREFIX = LOG;
 
@@ -259,6 +288,35 @@ export class WeatherCollector {
    * A chuva medida pela ANA é independente do Open-Meteo e continua sendo gravada.
    * Retorna a data da última leitura válida existente, ou null se a cidade nunca teve leitura.
    */
+  /**
+   * Grava as leituras do ciclo SEM deixar uma estimativa substituir uma medição e SEM misturar valores de fontes diferentes sob uma só origem
+   * (regras em planRainWrite). 'preserve' omite as colunas de chuva e de origem (o PostgREST só altera as colunas enviadas): só temperatura,
+   * umidade etc. são atualizadas. 'merge' omite só os campos de chuva nulos. 'replace' grava a medição inteira.
+   * Linhas com o mesmo conjunto de colunas vão no mesmo upsert (poucos grupos por ciclo).
+   */
+  private static async upsertReadingsProtectingMeasured(rows: any[]): Promise<boolean> {
+    const hours = [...new Set(rows.map((r) => String(r.recorded_at)))];
+    const existingRows = await SupabaseService.fetchMeasuredRainRows(rows.map((r) => String(r.city_id)), hours);
+    const groups = new Map<string, any[]>();
+    for (const r of rows) {
+      const row: any = { ...r };
+      const plan = planRainWrite(existingRows.get(`${r.city_id}|${new Date(r.recorded_at).toISOString()}`), r);
+      if (plan === 'preserve') {
+        for (const f of RAIN_FIELDS) delete row[f];
+        delete row.source;
+      } else if (plan === 'merge') {
+        for (const f of RAIN_FIELDS) if (!hasValue(row[f])) delete row[f];
+      }
+      const sig = Object.keys(row).sort().join(',');
+      (groups.get(sig) ?? groups.set(sig, []).get(sig)!).push(row);
+    }
+    let allOk = true;
+    for (const group of groups.values()) {
+      if (!(await SupabaseService.batchUpsertWeatherReadings(group))) allOk = false;
+    }
+    return allOk;
+  }
+
   private static async handleOpenMeteoFailure(
     city: DBCity,
     ana: AnaRain | undefined,
@@ -267,11 +325,12 @@ export class WeatherCollector {
     const client = SupabaseService.getClient();
     let lastSuccessAt: string | null = null;
     let lastId: string | null = null;
+    let lastRow: any = null;
 
     try {
       const { data } = await client
         .from('weather_readings')
-        .select('id, recorded_at')
+        .select('id, recorded_at, source, rain_1h_mm, rain_6h_mm, rain_24h_mm, rain_72h_mm, rain_7d_mm')
         .eq('city_id', city.id)
         .order('recorded_at', { ascending: false })
         .limit(1)
@@ -279,6 +338,7 @@ export class WeatherCollector {
       if (data) {
         lastSuccessAt = data.recorded_at as string;
         lastId = data.id as string;
+        lastRow = data;
       }
       // recorded_at é a hora cheia do dado; o issued_at da previsão é renovado a cada coleta bem-sucedida
       // e mostra melhor quando o Open-Meteo respondeu pela última vez
@@ -301,19 +361,26 @@ export class WeatherCollector {
     const rain = ana
       ? { rain_1h_mm: ana.rain1h, rain_6h_mm: ana.rain6h, rain_24h_mm: ana.rain24h, rain_72h_mm: ana.rain72h, ...(ana.rain7d !== null ? { rain_7d_mm: ana.rain7d } : {}) }
       : dcrs
-      ? { rain_1h_mm: dcrs.rain1h, rain_6h_mm: dcrs.rain6h, rain_24h_mm: dcrs.rain24h, rain_72h_mm: dcrs.rain72h }
+      ? { rain_1h_mm: dcrs.rain1h, rain_6h_mm: dcrs.rain6h, rain_24h_mm: dcrs.rain24h, rain_72h_mm: dcrs.rain72h, rain_7d_mm: dcrs.rain7d }
       : null;
     if (rain) {
       try {
         if (lastId) {
-          // Atualiza só os campos de chuva da última leitura; temperatura, solo etc. seguem como estavam
-          const { error } = await client.from('weather_readings').update({ ...rain, source: `open-meteo+${source}` }).eq('id', lastId);
-          anaStored = !error;
-          if (error) LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva medida (${source}): ${error.message}`);
+          // Atualiza só os campos de chuva da última leitura; temperatura, solo etc. seguem como estavam. Mesmas regras de procedência do ciclo normal
+          // (planRainWrite): outra fonte só substitui uma medição se trouxer todos os campos dela; senão a medição anterior e a origem ficam inteiras.
+          const incoming = { ...rain, source: `open-meteo+${source}` };
+          const plan = planRainWrite(isMeasuredSource(lastRow?.source) ? lastRow : undefined, incoming);
+          if (plan === 'preserve') {
+            LoggerService.warn(LOG, `${city.name} - chuva medida (${source}) não substitui a medição já gravada (${lastRow?.source}): mantida a anterior`);
+          } else {
+            const { error } = await client.from('weather_readings').update(plan === 'merge' ? { ...withoutNulls(rain), source: incoming.source } : incoming).eq('id', lastId);
+            anaStored = !error;
+            if (error) LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva medida (${source}): ${error.message}`);
+          }
         } else {
           // Cidade sem nenhuma leitura: grava só a chuva medida, sem inventar os demais campos
           const hour = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-          const { error } = await client.from('weather_readings').insert({ city_id: city.id, recorded_at: hour, ...rain, source });
+          const { error } = await client.from('weather_readings').insert({ city_id: city.id, recorded_at: hour, ...withoutNulls(rain), source });
           anaStored = !error;
           if (error) LoggerService.warn(LOG, `${city.name} - falha ao gravar chuva medida (${source}): ${error.message}`);
         }
@@ -424,8 +491,9 @@ export class WeatherCollector {
           rain_1h_mm: ana ? ana.rain1h : dcrs ? dcrs.rain1h : rain1h,
           rain_6h_mm: ana ? ana.rain6h : dcrs ? dcrs.rain6h : rain6h,
           rain_24h_mm: ana ? ana.rain24h : dcrs ? dcrs.rain24h : rain24h,
+          // Defesa Civil: 72 h indisponível (null: a API não tem h072 e h048 não é 72 h); 7 d = h168. Ausência na fonte medida é null, nunca zero nem modelo
           rain_72h_mm: ana ? ana.rain72h : dcrs ? dcrs.rain72h : rain72h,
-          rain_7d_mm: ana?.rain7d ?? rain7d,
+          rain_7d_mm: ana ? (ana.rain7d ?? rain7d) : dcrs ? dcrs.rain7d : rain7d,
           soil_moisture_0_1cm: hourly.soil_moisture_0_to_1cm?.[nowIndex] ?? null,
           soil_moisture_1_3cm: hourly.soil_moisture_1_to_3cm?.[nowIndex] ?? null,
           soil_moisture_3_9cm: hourly.soil_moisture_3_to_9cm?.[nowIndex] ?? null,
@@ -467,7 +535,7 @@ export class WeatherCollector {
 
     // 3) Gravação das cidades atualizadas
     if (readingsToUpsert.length > 0) {
-      const ok = await SupabaseService.batchUpsertWeatherReadings(readingsToUpsert);
+      const ok = await WeatherCollector.upsertReadingsProtectingMeasured(readingsToUpsert);
       if (!ok) {
         errorsCount++;
         errors.push('Erro ao gravar weather_readings em lote.');

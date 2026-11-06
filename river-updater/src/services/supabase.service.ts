@@ -315,6 +315,33 @@ export class SupabaseService {
     return true;
   }
 
+  /**
+   * Linhas de weather_readings (cidade, hora) que já têm chuva MEDIDA gravada (source terminando em +ana ou +dcrs), para as cidades e horas pedidas,
+   * com a origem e os valores de chuva de cada uma (a regra de gravação precisa saber o que já está lá e de quem). Uma consulta por ciclo.
+   * Em erro devolve mapa vazio (e registra o aviso): nesse caso o ciclo segue como antes, sem a proteção.
+   */
+  public static async fetchMeasuredRainRows(cityIds: string[], recordedAts: string[]): Promise<Map<string, { source: string; rain_1h_mm: number | null; rain_6h_mm: number | null; rain_24h_mm: number | null; rain_72h_mm: number | null; rain_7d_mm: number | null }>> {
+    const out = new Map<string, any>();
+    if (cityIds.length === 0 || recordedAts.length === 0) return out;
+    const { data, error } = await this.getClient()
+      .from('weather_readings')
+      .select('city_id, recorded_at, source, rain_1h_mm, rain_6h_mm, rain_24h_mm, rain_72h_mm, rain_7d_mm')
+      .in('city_id', [...new Set(cityIds)])
+      .in('recorded_at', recordedAts);
+    if (error) {
+      LoggerService.warn(this.PREFIX, `Não foi possível conferir medições já gravadas (weather_readings): ${error.message}`);
+      return out;
+    }
+    const num = (v: any) => (v === null || v === undefined ? null : Number(v));
+    for (const r of (data || []) as any[]) {
+      if (!/\+(ana|dcrs)$/.test(String(r.source || ''))) continue;
+      out.set(`${r.city_id}|${new Date(r.recorded_at).toISOString()}`, {
+        source: String(r.source), rain_1h_mm: num(r.rain_1h_mm), rain_6h_mm: num(r.rain_6h_mm), rain_24h_mm: num(r.rain_24h_mm), rain_72h_mm: num(r.rain_72h_mm), rain_7d_mm: num(r.rain_7d_mm)
+      });
+    }
+    return out;
+  }
+
   public static async batchUpsertWeatherReadings(readings: any[]): Promise<boolean> {
     if (readings.length === 0) return true;
     const client = this.getClient();

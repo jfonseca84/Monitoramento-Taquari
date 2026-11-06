@@ -1,4 +1,5 @@
 import { LoggerService } from '../logs/logger.service.js';
+import { DEFESA_CIVIL_TAGS_DATA_QUERY } from './defesa-civil-query.js';
 import { SupabaseService, DBCity, DBStation } from '../services/supabase.service.js';
 import { ValidationService, RawStationPayload } from '../services/validation.service.js';
 import { AuditService } from '../services/audit.service.js';
@@ -381,21 +382,79 @@ export const HEADWATER_SLUGS = [
   ...Object.keys(DEFESA_CIVIL_STATION_CODES)
 ];
 
-const DEFESA_CIVIL_CLIENT = 'casa-militar-defesa-civil-rs';
+const DEFESA_CIVIL_GRAPHQL_URL = 'https://redehidrometeorologica.defesacivil.rs.gov.br/graphql';
 const DEFESA_CIVIL_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 
+/**
+ * Chuva MEDIDA pela Defesa Civil RS. Só os acumulados que a API oferece hoje: 1 h, 6 h, 24 h e 7 dias (h168). Ausência de valor é `null`,
+ * NUNCA zero. A chuva de 72 h NÃO existe na API atual (o campo h072 foi removido; h048 é de 48 h e não substitui): fica indisponível (`null`)
+ * até haver uma forma comprovada de calculá-la. Não se aproxima 72 h por h048 nem por soma do "Historic".
+ */
 export interface DefesaCivilRain {
-  rain1h: number;
-  rain6h: number;
+  rain1h: number | null;
+  rain6h: number | null;
   rain24h: number;
-  rain72h: number;
+  rain72h: null;
+  rain7d: number | null;
   lastMs: number;
 }
 
 /**
- * Chuva MEDIDA pela Rede Hidrometeorológica da Defesa Civil RS, por slug de cidade. Ao contrário da
- * ANA (que devolve incrementos de 15 min e exige somar), essa API já devolve os acumulados prontos
- * (h001, h006, h024, h072) por estação, numa única requisição para todos os códigos de uma vez.
+ * O timestamp da Defesa Civil ("2026-11-06T19:05:00.000") NÃO traz fuso, mas é horário de Brasília (UTC-3, sem horário de verão desde 2019).
+ * Sem fuso, `new Date(texto)` usa o fuso do servidor (UTC na Railway) e erraria 3 h. Aqui o fuso de Brasília é aplicado de forma explícita,
+ * independentemente do fuso do servidor; se o texto JÁ traz fuso (Z ou ±hh:mm), é respeitado, sem deslocamento duplo.
+ */
+export function parseBrasiliaLocalTimestamp(text: unknown): number {
+  if (typeof text !== 'string') return NaN;
+  const s = text.trim();
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(s)) return NaN;
+  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/.test(s);
+  return new Date(hasZone ? s : `${s.replace(' ', 'T')}-03:00`).getTime();
+}
+
+/**
+ * Interpreta a resposta da consulta Tags_data: filtra SÓ as estações pedidas (a API devolve ~130), rejeita leitura antiga/futura/sem horário válido
+ * e mapeia os acumulados disponíveis. Função pura (usada pelo coletor e pelos testes).
+ */
+export function parseDefesaCivilTagsData(
+  json: any,
+  wanted: Array<[string, string]>,
+  nowMs: number,
+  failures?: Map<string, string>
+): Map<string, DefesaCivilRain> {
+  const out = new Map<string, DefesaCivilRain>();
+  const stations: any[] = json?.data?.tags_data?.qualle_meteorologia || [];
+  const byCode = new Map(stations.map((st) => [st?.codigo, st] as const));
+  const num = (v: any) => (typeof v?.value === 'number' && Number.isFinite(v.value) && v.value >= 0 ? v.value : null);
+  for (const [slug, code] of wanted) {
+    const station = byCode.get(code);
+    if (!station) {
+      failures?.set(slug, `Defesa Civil RS sem estação para ${code}`);
+      continue;
+    }
+    const lastMs = parseBrasiliaLocalTimestamp(station.timestamp);
+    if (isNaN(lastMs) || lastMs > nowMs + 5 * 60_000) {
+      failures?.set(slug, 'leitura da Defesa Civil RS sem horário válido');
+      continue;
+    }
+    if (nowMs - lastMs > DEFESA_CIVIL_MAX_AGE_MS) {
+      failures?.set(slug, `última leitura da Defesa Civil RS com mais de ${DEFESA_CIVIL_MAX_AGE_MS / 3600000}h`);
+      continue;
+    }
+    const acumulado = station.data?.chuva?.acumulado || {};
+    const rain24h = num(acumulado.h024);
+    if (rain24h === null) {
+      failures?.set(slug, 'Defesa Civil RS sem chuva acumulada de 24h');
+      continue;
+    }
+    out.set(slug, { rain1h: num(acumulado.h001), rain6h: num(acumulado.h006), rain24h, rain72h: null, rain7d: num(acumulado.h168), lastMs });
+  }
+  return out;
+}
+
+/**
+ * Chuva MEDIDA pela Rede Hidrometeorológica da Defesa Civil RS, por slug de cidade. Uma única requisição (consulta Tags_data do portal, que devolve
+ * todas as estações); o filtro dos códigos que usamos é feito aqui no servidor. Falha, resposta vazia ou estação ausente => sem dado (nunca zero).
  */
 export async function fetchDefesaCivilRain(catalogCities: DBCity[] = [], failures?: Map<string, string>): Promise<Map<string, DefesaCivilRain>> {
   const out = new Map<string, DefesaCivilRain>();
@@ -403,26 +462,15 @@ export async function fetchDefesaCivilRain(catalogCities: DBCity[] = [], failure
   const wanted = Object.entries(DEFESA_CIVIL_STATION_CODES).filter(([slug]) => bySlug.has(slug));
   if (wanted.length === 0) return out;
 
-  const codes = wanted.map(([, code]) => code);
-  const query = `query Discover($codes: [String!]!, $clients: [String!]!) {
-    tags_data(station: $codes, clients: $clients) {
-      qualle_meteorologia {
-        codigo
-        timestamp
-        data { chuva { acumulado { h001 { value } h006 { value } h024 { value } h072 { value } } } }
-      }
-    }
-  }`;
-
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
     let response: Response;
     try {
-      response = await fetch('https://redehidrometeorologica.defesacivil.rs.gov.br/graphql', {
+      response = await fetch(DEFESA_CIVIL_GRAPHQL_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, variables: { codes, clients: [DEFESA_CIVIL_CLIENT] } }),
+        headers: { 'Content-Type': 'application/json', Accept: 'application/graphql-response+json,application/json;q=0.9' },
+        body: JSON.stringify({ query: DEFESA_CIVIL_TAGS_DATA_QUERY }),
         signal: controller.signal
       });
     } finally {
@@ -432,35 +480,9 @@ export async function fetchDefesaCivilRain(catalogCities: DBCity[] = [], failure
     if (!response.ok) throw new Error(`HTTP ${response.status} - ${text.slice(0, 200)}`);
     const json = JSON.parse(text);
     if (json.errors) throw new Error(`GraphQL: ${JSON.stringify(json.errors).slice(0, 200)}`);
-
-    const stations: any[] = json?.data?.tags_data?.qualle_meteorologia || [];
-    const byCode = new Map(stations.map((s) => [s.codigo, s] as const));
-    const nowMs = Date.now();
-
-    for (const [slug, code] of wanted) {
-      const station = byCode.get(code);
-      if (!station) {
-        failures?.set(slug, `Defesa Civil RS sem estação para ${code}`);
-        continue;
-      }
-      const lastMs = new Date(station.timestamp).getTime();
-      if (isNaN(lastMs) || nowMs - lastMs > DEFESA_CIVIL_MAX_AGE_MS) {
-        failures?.set(slug, `última leitura da Defesa Civil RS com mais de ${DEFESA_CIVIL_MAX_AGE_MS / 3600000}h`);
-        continue;
-      }
-      const acumulado = station.data?.chuva?.acumulado || {};
-      const num = (v: any) => (typeof v?.value === 'number' && !isNaN(v.value) ? v.value : null);
-      const rain1h = num(acumulado.h001);
-      const rain6h = num(acumulado.h006);
-      const rain24h = num(acumulado.h024);
-      const rain72h = num(acumulado.h072);
-      if (rain24h === null) {
-        failures?.set(slug, 'Defesa Civil RS sem chuva acumulada de 24h');
-        continue;
-      }
-      out.set(slug, { rain1h: rain1h ?? 0, rain6h: rain6h ?? 0, rain24h, rain72h: rain72h ?? rain24h, lastMs });
-    }
+    for (const [slug, rain] of parseDefesaCivilTagsData(json, wanted, Date.now(), failures)) out.set(slug, rain);
   } catch (err: any) {
+    out.clear();
     for (const [slug] of wanted) failures?.set(slug, err?.message || String(err));
   }
   return out;
