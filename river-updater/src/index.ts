@@ -9,6 +9,7 @@ import { CronService } from './scheduler/cron.service.js';
 import { HEADWATER_SLUGS } from './collectors/river.collector.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
 import { checkRequest, rateLimitStats } from './services/ratelimit.service.js';
+import { publicCache, browserOnlyCache } from './services/cache-policy.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
 import { sendJson, sendStaticCompressed, isCompressibleStatic } from './services/http-respond.js';
@@ -133,7 +134,7 @@ const CITY_PARAMS: Record<string, string[]> = {
  * Sem s-maxage/proxy-revalidate/must-revalidate: a Cloudflare IGNORA o stale-if-error quando qualquer um deles existe.
  * O mesmo max-age vale para o navegador e para a borda.
  */
-const pub = (maxAgeSeconds: number) => `public, max-age=${maxAgeSeconds}, stale-if-error=21600`;
+const pub = publicCache;
 const MAX_CITY_IDS_PER_REQUEST = 40;
 const MAX_CHAT_BODY_BYTES = Number(process.env.MAX_CHAT_BODY_BYTES) > 0 ? Number(process.env.MAX_CHAT_BODY_BYTES) : 32 * 1024;
 const CLIENT_IP_CONFIG = configFromEnv();
@@ -386,7 +387,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getCityReadings(cityId, from, to)
-        .then((data) => sendJson(req, res, data, pub(30)))
+        .then((data) => sendJson(req, res, data, browserOnlyCache(30)))
         .catch((err) => {
           if (err?.code === 'BUSY') {
             res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '5' });
@@ -430,7 +431,7 @@ function startHttpServer() {
     // Configuração pública (identidade do site, layout das páginas, câmeras) em uma resposta só
     if (pathname === '/api/site-config') {
       CacheService.getPublicConfig()
-        .then((data) => sendJson(req, res, data, pub(60)))
+        .then((data) => sendJson(req, res, data, browserOnlyCache(60)))
         .catch((err) => sendJson(req, res, { error: err?.message || String(err) }, 'no-store', 500));
       return;
     }
@@ -444,7 +445,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getCityHistory(cityId, timeframe)
-        .then((data) => sendJson(req, res, data, pub(60)))
+        .then((data) => sendJson(req, res, data, browserOnlyCache(60)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || err }));
@@ -603,10 +604,17 @@ function startHttpServer() {
       });
     };
 
+    // Arquivos ocultos (.env, .git, ...) nunca são servidos nem caem na página do site (exceto /.well-known/)
+    if (/\/\.(?!well-known\/)/.test(pathname)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('404 Not Found');
+      return;
+    }
+
     let filePath = path.join(distDir, pathname);
 
     // Segurança contra Directory Traversal
-    if (!filePath.startsWith(distDir)) {
+    if (filePath !== distDir && !filePath.startsWith(distDir + path.sep)) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Acesso negado' }));
       return;
@@ -616,7 +624,7 @@ function startHttpServer() {
     tryServeStaticFile(filePath, () => {
       // 2. Se não estiver em distDir, tenta servir de publicDir
       const publicFilePath = path.join(publicDir, pathname);
-      if (publicFilePath.startsWith(publicDir)) {
+      if (publicFilePath === publicDir || publicFilePath.startsWith(publicDir + path.sep)) {
         tryServeStaticFile(publicFilePath, () => {
           handleFallback();
         });

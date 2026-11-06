@@ -70,7 +70,7 @@ try {
   const levelOf = (b) => JSON.parse(b).cities.find((c) => c.id === LAJ).current_level;
 
   console.log('\n=== Cabeçalhos emitidos pelo servidor (política)');
-  const routes = ['/api/telemetry', '/api/cities', '/api/news', '/api/alerts', '/api/site-config', `/api/history/series?cityId=${LAJ}&timeframe=24h`, `/api/history?cityId=${LAJ}&timeframe=24h`, `/api/weather?city=${LAJ}`, '/api/headwater-rain'];
+  const routes = ['/api/telemetry', '/api/cities', '/api/news', '/api/alerts', `/api/history/series?cityId=${LAJ}&timeframe=24h`, `/api/weather?city=${LAJ}`, '/api/headwater-rain'];
   const bad = [];
   for (const p of routes) {
     const cc = (await get(originPort, p)).cc || '';

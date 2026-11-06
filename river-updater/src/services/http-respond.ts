@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { BoundedCache } from './cache-kit.js';
+import { hardenCacheControl } from './cache-policy.js';
 
 /**
  * Respostas HTTP da camada de disponibilização: compressão (brotli/gzip), ETag e 304.
@@ -80,7 +81,7 @@ export async function sendJson(
     const encoding = pickEncoding(req);
     const headers: Record<string, string | number> = {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': cacheControl,
+      'Cache-Control': hardenCacheControl(req, cacheControl),
       Vary: 'Accept-Encoding'
     };
     if (status === 200) headers['ETag'] = enc.etag;

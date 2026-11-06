@@ -28,10 +28,12 @@ try {
   const r = await request(w.port, '/api/telemetry', { ip: '10.8.2.1' });
   const cc = r.headers['cache-control'] || '';
   check('telemetria: max-age=30 + stale-if-error=21600 e SEM s-maxage (que anularia o stale-if-error na Cloudflare)', /max-age=30,/.test(cc) && /stale-if-error=21600/.test(cc) && !/s-maxage|proxy-revalidate|must-revalidate/.test(cc), cc);
-  for (const p of ['/api/cities', '/api/news', '/api/alerts', '/api/site-config']) {
+  for (const p of ['/api/cities', '/api/news', '/api/alerts']) {
     const c = (await request(w.port, p, { ip: '10.8.2.2' })).headers['cache-control'] || '';
     check(`${p}: cacheável na borda sem s-maxage`, /max-age=\d+/.test(c) && /stale-if-error=21600/.test(c) && !/s-maxage/.test(c), c);
   }
+  const sc = (await request(w.port, '/api/site-config', { ip: '10.8.2.4' })).headers['cache-control'] || '';
+  check('/api/site-config fora do cache compartilhado (private, só o navegador)', /^private, max-age=60$/.test(sc), sc);
   const c404 = (await request(w.port, '/api/history/series?cityId=inventada&timeframe=24h', { ip: '10.8.2.3' })).headers['cache-control'] || '';
   check('erros não são cacheados (404 no-store)', /no-store/.test(c404), c404);
 } finally { w.stop(); killTree(mock); killAll(); }

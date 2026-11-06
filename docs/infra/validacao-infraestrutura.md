@@ -26,7 +26,8 @@ Atualização no servidor: nível a cada 5 min; vazão do rio e clima a cada 15 
 | Rota | max-age | Justificativa |
 |---|---|---|
 | `/api/telemetry`, `/api/bootstrap`, `/api/cities`, `/api/history/series`, `/api/history/readings`, `/api/alerts` | **30 s** | dados do nível/alertas, os mais sensíveis numa cheia; visitantes consultam a cada 60 s |
-| `/api/history`, `/api/site-config` | 60 s | agregado por hora / mudanças do painel |
+| `/api/site-config` | 60 s | mudanças do painel |
+| `/api/history` (legado) e `/api/history/readings` | `private` (60 s / 30 s só no navegador) | **fora do cache público** (datas/parâmetros livres) |
 | `/api/news`, `/api/weather`, `/api/weather-series`, `/api/headwater-rain`, `/api/flood-events` | 120 s | atualização de 15 min ou mais lenta; eventos derivados do nível |
 | `/api/weather-models`, `/api/weather-history`, `/api/river-flow`, `/api/river-flow-history`, `/api/dam-flow`, `/api/dam-history` | 300 s | atualização de 15 a 60 min |
 | `/api/chat`, `/api/gemini/chat`, `/api/news/collect`, `/health`, erros (400/404/429/5xx), respostas provisórias | `no-store` | nunca guardar |

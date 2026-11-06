@@ -27,18 +27,20 @@ try {
     const before = await healthTotal(w.port);
     const t0 = Date.now();
     let errs = 0;
+    const failKinds: Record<string, number> = {};
     await Promise.all(Array.from({ length: VISITORS }, (_, i) => new Promise<void>((res) => setTimeout(async () => {
       const ip = fakeIp(i + 1);
       for (let round = 0; round < 2; round++) {
         const rs = await Promise.all(routes.map((p) => get(port, p, { ip })));
-        errs += rs.filter((r: any) => r.status !== 200).length;
+        for (const r of rs as any[]) if (r.status !== 200) { errs++; const k = `${r.status}${r.error ? ':' + r.error : ''}`; failKinds[k] = (failKinds[k] || 0) + 1; }
         if (round === 0) await sleep(31000); // próximo ciclo de atualização depois que o frescor de 30 s venceu
       }
       res();
     }, Math.random() * 40000))));
     const total = (await healthTotal(w.port)) - before - 1; // -1: a própria consulta ao /health
     console.log(`     ${label}: ${VISITORS * routes.length * 2} pedidos de visitantes → ${total} chegaram ao Railway (${errs} erros) em ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-    return { total, errs };
+    if (errs) console.log(`     falhas por tipo: ${JSON.stringify(failKinds)}`);
+    return { total, errs, failKinds };
   }
 
   console.log('\n=== 1. Pedidos que chegam ao Railway: sem borda (hoje) x com borda de cache');
