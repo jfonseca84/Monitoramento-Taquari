@@ -69,6 +69,19 @@ function bodyFor(enc: Encoded, encoding: Encoding): Promise<Buffer> | Buffer {
 }
 
 /** Envia JSON com compressão, ETag e suporte a If-None-Match (304). */
+/**
+ * If-None-Match, comparação FRACA (RFC 9110): o navegador pode enviar o ETag como W/"x" (a Cloudflare transforma o ETag em fraco
+ * ao comprimir), uma lista ("a", "b") ou "*". Comparar a string inteira fazia todo pedido condicional atrás da Cloudflare virar 200.
+ */
+export function etagMatches(header: string | string[] | undefined, etag: string): boolean {
+  if (!header) return false;
+  const raw = Array.isArray(header) ? header.join(',') : header;
+  if (raw.trim() === '*') return true;
+  const strip = (v: string) => v.trim().replace(/^W\//i, '');
+  const mine = strip(etag);
+  return raw.split(',').some((v) => strip(v) === mine);
+}
+
 export async function sendJson(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -86,7 +99,7 @@ export async function sendJson(
     };
     if (status === 200) headers['ETag'] = enc.etag;
 
-    if (status === 200 && req.headers['if-none-match'] === enc.etag) {
+    if (status === 200 && etagMatches(req.headers['if-none-match'], enc.etag)) {
       res.writeHead(304, headers);
       res.end();
       return;
@@ -152,7 +165,7 @@ export async function sendStaticCompressed(
 
     const ifNoneMatch = req.headers['if-none-match'];
     const ifModifiedSince = req.headers['if-modified-since'];
-    if (ifNoneMatch === out['ETag'] || (!ifNoneMatch && ifModifiedSince && new Date(ifModifiedSince) >= stats.mtime)) {
+    if (etagMatches(ifNoneMatch, out['ETag'] as string) || (!ifNoneMatch && ifModifiedSince && new Date(ifModifiedSince) >= stats.mtime)) {
       res.writeHead(304, out);
       res.end();
       return true;

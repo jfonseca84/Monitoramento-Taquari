@@ -930,15 +930,19 @@ export class CacheService {
           client.from('page_layout_config').select('*'),
           client.from('city_cameras').select('*').order('ordem_exibicao', { ascending: true })
         ]);
-        const err = settings.error || layout.error || cameras.error;
-        if (err) throw new Error(err.message);
+        // Cada tabela é independente (como era quando o site as lia direto): se UMA falhar (por exemplo, a tabela de layout
+        // ainda não existe no banco real), as outras continuam sendo entregues. Só falha por inteiro se TODAS falharem.
+        const parts = [['site_settings', settings], ['page_layout_config', layout], ['city_cameras', cameras]] as const;
+        const failed = parts.filter(([, r]) => r.error);
+        if (failed.length === parts.length) throw new Error(failed[0][1].error!.message);
+        for (const [name, r] of failed) LoggerService.warn(this.PREFIX, `Configuração pública: tabela ${name} indisponível (${r.error!.message}); entregue sem ela`);
         const data = {
-          site_settings: settings.data ?? null,
-          layout: layout.data ?? [],
-          cameras: cameras.data ?? [],
+          site_settings: settings.error ? null : settings.data ?? null,
+          layout: layout.error ? [] : layout.data ?? [],
+          cameras: cameras.error ? [] : cameras.data ?? [],
           cachedAt: new Date().toISOString()
         };
-        this.writeSnapshot('config', data);
+        if (failed.length === 0) this.writeSnapshot('config', data); // a cópia em disco só guarda configuração completa
         return data;
       });
     } catch (err: any) {
