@@ -48,6 +48,7 @@ import { LayoutBehaviorWrapper } from './components/LayoutBehaviorWrapper';
 import { City, NewsItem, Timeframe, ChartDataPoint, AlertItem } from './types';
 import { fetchBootstrapData, fetchCities, fetchNews, fetchCityHistory, fetchAlerts, localStore, ConnectionStatusType } from './lib/supabase';
 import { REFRESH_MS, firstRefreshDelay, nextRefreshDelay, wakeDelay } from './lib/refreshSchedule';
+import { emitRefresh, useRefreshTick } from './lib/refreshBus';
 import { getBrasiliaFullDateTimeString } from './lib/dateUtils';
 import { AlertTriangle, X, Radio, Video, ChevronRight } from 'lucide-react';
 
@@ -112,23 +113,24 @@ export default function App() {
   // Barragem selecionada quando basin === 'barragens' (compartilhada pelo mapa e pelo menu lateral)
   const [selectedDamName, setSelectedDamName] = useState<string>(DAM_LOCATIONS[0].name);
   const [damFlows, setDamFlows] = useState<DamFlow[]>([]);
+  const refreshTick = useRefreshTick();
   useEffect(() => {
     if (basin !== 'barragens') return;
     let alive = true;
-    fetchDamFlow().then((data) => alive && setDamFlows(data));
+    fetchDamFlow().then((data) => alive && data.length > 0 && setDamFlows(data));
     return () => {
       alive = false;
     };
-  }, [basin]);
+  }, [basin, refreshTick]);
   const [headwaterRain, setHeadwaterRain] = useState<HeadwaterRainSummary[]>([]);
   useEffect(() => {
     if (basin !== 'cabeceiras') return;
     let alive = true;
-    fetchHeadwaterRain().then((data) => alive && setHeadwaterRain(data));
+    fetchHeadwaterRain().then((data) => alive && data.length > 0 && setHeadwaterRain(data));
     return () => {
       alive = false;
     };
-  }, [basin]);
+  }, [basin, refreshTick]);
   const handleBasinChange = (next: BasinKey) => {
     setBasin(next);
     if (next === 'barragens') return;
@@ -325,6 +327,8 @@ export default function App() {
       // válido, marca "offline" e NÃO atualiza a hora (ela continua sendo a da última atualização real).
       if (bootstrap.source === 'server') {
         ok = true;
+        // Avisa as telas que carregam dados próprios (cabeceiras, barragens, vazão, eventos de cheia, previsão, histórico): elas refazem a busca
+        if (isRealtimeTrigger) emitRefresh();
         // A hora exibida é a da leitura MAIS RECENTE medida (não a de quando o navegador buscou): uma cópia antiga entregue pelo
         // cache nunca "rejuvenesce" o horário. Sem horário de medição válido, mantém o anterior.
         const newestMs = Math.max(0, ...(bootstrap.cities || []).map((c: any) => Date.parse(c?.updated_at)).filter((n: number) => !Number.isNaN(n)));

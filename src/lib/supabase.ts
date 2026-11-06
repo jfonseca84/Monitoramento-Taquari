@@ -681,10 +681,14 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
 
     const trend = (latestMeasurement?.trend || dbCity?.trend || initCity.trend || 'estavel') as LevelTrend;
 
-    const rawLastUpdated = latestMeasurement?.recorded_at || dbCity?.last_updated || dbCity?.updated_at || initCity.last_updated;
-    const last_updated = rawLastUpdated && rawLastUpdated !== 'Atualizando...'
-      ? getReadingLabel(rawLastUpdated)
-      : getReadingLabel(null);
+    // Sem horário de medição confirmado (registro antigo com horário de consulta): nenhum horário é apresentado como o da medição
+    const timeUnconfirmed = dbCity?.reading_time_confirmed === false;
+    const rawLastUpdated = timeUnconfirmed ? null : (latestMeasurement?.recorded_at || dbCity?.last_updated || dbCity?.updated_at || initCity.last_updated);
+    const last_updated = timeUnconfirmed
+      ? 'Sem horário de medição confirmado (dado histórico)'
+      : rawLastUpdated && rawLastUpdated !== 'Atualizando...'
+        ? getReadingLabel(rawLastUpdated)
+        : getReadingLabel(null);
 
     const status_level = calculateStatusLevel(current_level, { normal: normal_level, attention: attention_level, alert: alert_level, flood: flood_level }, trend, rate_of_change);
 
@@ -713,6 +717,10 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
       status_level,
       last_updated,
       updated_at: rawLastUpdated,
+      reading_source: dbCity?.reading_source,
+      reading_fallback: dbCity?.reading_fallback,
+      reading_time_confirmed: dbCity?.reading_time_confirmed,
+      shared_gauge: dbCity?.shared_gauge,
       normal_level,
       attention_level,
       alert_level,
@@ -770,6 +778,10 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
         status_level,
         last_updated: getReadingLabel(rawLastUpdated),
         updated_at: rawLastUpdated,
+        reading_source: dbCity.reading_source,
+        reading_fallback: dbCity.reading_fallback,
+        reading_time_confirmed: dbCity.reading_time_confirmed,
+        shared_gauge: dbCity.shared_gauge,
         normal_level,
         attention_level,
         alert_level,
@@ -820,8 +832,10 @@ export async function fetchBootstrapData(
       // servidor indisponível: segue para o último dado válido
     }
 
-    // 2. Servidor falhou: mantém o último dado válido (memória ou guardado neste navegador)
-    if (cachedBootstrap) return cachedBootstrap;
+    // 2. Servidor falhou: mantém o último dado válido (memória ou guardado neste navegador). A cópia devolvida NÃO se declara
+    // 'server': assim a tela marca "offline", a agenda de atualização usa o recuo por falha e a hora exibida continua sendo a da última
+    // medição real (antes, a falha era mascarada como sucesso e a atualização automática não se recuperava com o recuo correto).
+    if (cachedBootstrap) return { ...cachedBootstrap, source: 'snapshot' as BootstrapSource };
 
     // 3. Painel administrativo (autenticado): pode consultar o banco direto, como antes
     if (opts.allowDirect) {
@@ -1103,7 +1117,7 @@ export async function fetchWeatherModels(cityId: string, headwaterIds: string[] 
     return lastGoodModels.get(url) ?? null;
   }
 }
-const WEATHER_BUNDLE_MEMO_MS = 60_000;
+const WEATHER_BUNDLE_MEMO_MS = 20_000;
 const weatherBundleMemo = new Map<string, { at: number; promise: Promise<WeatherBundle | null> }>();
 
 /** Devolve null se o endpoint não existir/falhar; quem chama volta para a consulta direta ao Supabase. */

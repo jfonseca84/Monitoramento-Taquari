@@ -4,12 +4,13 @@ import path from 'path';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { LoggerService } from './logs/logger.service.js';
+import { gatesSnapshot } from './services/source-gates.js';
 import { SupabaseService } from './services/supabase.service.js';
 import { CronService } from './scheduler/cron.service.js';
 import { HEADWATER_SLUGS } from './collectors/river.collector.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
 import { checkRequest, rateLimitStats } from './services/ratelimit.service.js';
-import { publicCache, browserOnlyCache } from './services/cache-policy.js';
+import { publicCacheRefreshSafe, browserOnlyCache } from './services/cache-policy.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
 import { sendJson, sendStaticCompressed, isCompressibleStatic, etagMatches } from './services/http-respond.js';
@@ -78,23 +79,37 @@ const httpStats = {
   since: Date.now(),
   total: 0,
   byStatus: {} as Record<string, number>,
-  byRoute: new Map<string, { n: number; s304: number }>(),
+  byRoute: new Map<string, { n: number; s304: number; s5xx: number }>(),
+  /** Últimas respostas 5xx (rota SEM query string, método, status, duração): o painel da Railway só mostra contagens por janela */
+  recent5xx: [] as Array<{ at: string; method: string; route: string; status: number; ms: number }>,
+  log5xxStamp: 0,
+  log5xxCount: 0,
   perSec: new Uint32Array(60),
   perSecStamp: new Float64Array(60)
 };
-function recordHttp(pathname: string, status: number): void {
+function recordHttp(pathname: string, status: number, method = 'GET', ms = 0): void {
   httpStats.total++;
   const st = String(status);
   httpStats.byStatus[st] = (httpStats.byStatus[st] || 0) + 1;
   const route = pathname.startsWith('/api/') ? pathname : pathname === '/health' ? '/health' : 'site';
   let r = httpStats.byRoute.get(route);
   if (!r && httpStats.byRoute.size < 60) {
-    r = { n: 0, s304: 0 };
+    r = { n: 0, s304: 0, s5xx: 0 };
     httpStats.byRoute.set(route, r);
   }
   if (r) {
     r.n++;
     if (status === 304) r.s304++;
+    if (status >= 500) r.s5xx++;
+  }
+  if (status >= 500) {
+    // Identifica a rota de cada 5xx. A rota é só o caminho (sem parâmetros, que podem trazer ids); no máximo 20 linhas por minuto no log
+    const entry = { at: new Date().toISOString(), method, route, status, ms };
+    httpStats.recent5xx.push(entry);
+    if (httpStats.recent5xx.length > 20) httpStats.recent5xx.shift();
+    const minute = Math.floor(Date.now() / 60000);
+    if (httpStats.log5xxStamp !== minute) { httpStats.log5xxStamp = minute; httpStats.log5xxCount = 0; }
+    if (httpStats.log5xxCount++ < 20) LoggerService.warn('HTTP', JSON.stringify({ evento: 'resposta_5xx', metodo: method, rota: route, status, ms }));
   }
   const sec = Math.floor(Date.now() / 1000);
   const i = sec % 60;
@@ -119,7 +134,8 @@ function httpStatsSummary() {
     total: httpStats.total,
     byStatus: httpStats.byStatus,
     last60s: { requests: sum, avgPerSecond: Number((sum / 60).toFixed(1)), peakPerSecond: peak },
-    routes: Object.fromEntries(Array.from(httpStats.byRoute.entries()).sort((a, b) => b[1].n - a[1].n).slice(0, 25))
+    routes: Object.fromEntries(Array.from(httpStats.byRoute.entries()).sort((a, b) => b[1].n - a[1].n).slice(0, 25)),
+    recent5xx: httpStats.recent5xx
   };
 }
 
@@ -134,7 +150,7 @@ const CITY_PARAMS: Record<string, string[]> = {
  * Sem s-maxage/proxy-revalidate/must-revalidate: a Cloudflare IGNORA o stale-if-error quando qualquer um deles existe.
  * O mesmo max-age vale para o navegador e para a borda.
  */
-const pub = publicCache;
+const pub = publicCacheRefreshSafe;
 const MAX_CITY_IDS_PER_REQUEST = 40;
 const MAX_CHAT_BODY_BYTES = Number(process.env.MAX_CHAT_BODY_BYTES) > 0 ? Number(process.env.MAX_CHAT_BODY_BYTES) : 32 * 1024;
 const CLIENT_IP_CONFIG = configFromEnv();
@@ -167,7 +183,8 @@ function startHttpServer() {
     const rawUrl = req.url || '/';
     const parsedUrl = new URL(rawUrl, `http://${req.headers.host || 'localhost'}`);
     const pathname = parsedUrl.pathname;
-    if (!gated) res.on('finish', () => recordHttp(pathname, res.statusCode));
+    const reqStart = Date.now();
+    if (!gated) res.on('finish', () => recordHttp(pathname, res.statusCode, req.method || 'GET', Date.now() - reqStart));
 
     // Headers CORS padrão
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -246,6 +263,8 @@ function startHttpServer() {
         stations: HealthService.getStations(),
         cache: CacheService.getStats(),
         http: { ...httpStatsSummary(), rateLimit: rateLimitStats(), clientIp: clientIpStats },
+        // Estado de cada fonte externa (disjuntor, fila, falhas): só contadores e nomes, sem URL, chave ou conteúdo
+        sourceGates: gatesSnapshot(),
         memory: {
           rssMB: Math.round(process.memoryUsage().rss / 1048576),
           heapUsedMB: Math.round(process.memoryUsage().heapUsed / 1048576)
@@ -485,7 +504,8 @@ function startHttpServer() {
         return;
       }
       CacheService.getRiverFlowHistory(cityId)
-        .then((data) => sendJson(req, res, data, pub(300)))
+        // Resposta vazia provisória (banco falhou) não é guardada pela Cloudflare como se fosse dado válido
+        .then((data) => sendJson(req, res, data, CacheService.hasCached('riverFlowHistory', cityId) ? pub(300) : 'no-store'))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -550,8 +570,9 @@ function startHttpServer() {
         res.end(JSON.stringify({ error: 'cityId é obrigatório' }));
         return;
       }
-      CacheService.getFloodEvents(cityId)
-        .then((data) => sendJson(req, res, data, pub(120)))
+      CacheService.getFloodEventsDetailed(cityId)
+        // Resultado parcial (chuva/vazão da ANA ainda faltando) é guardado por pouco tempo; o completo, por 2 min
+        .then((r) => sendJson(req, res, r.events, r.complete ? pub(120) : pub(30)))
         .catch((err) => {
           res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));

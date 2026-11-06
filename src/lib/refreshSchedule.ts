@@ -6,7 +6,10 @@
 //  - Falhando (servidor fora do ar ou sobrecarregado): o intervalo dobra a cada falha seguida (2, 4, 5 min no máximo)
 //    com sorteio de ±25%, para milhares de navegadores não voltarem juntos a um servidor que está se recuperando.
 //  - Voltou para a aba / a internet voltou: atualiza com atraso sorteado de até 15 s.
-export const REFRESH_MS = 60_000;
+// 60 s em produção. VITE_REFRESH_MS existe só para gerar um build de TESTE com intervalo curto (testes de tela em navegador); sem ela vale 60 s.
+// @ts-ignore (import.meta.env só existe no build do Vite; fora dele, como nos testes em Node, fica undefined)
+const TEST_REFRESH_MS = Number(import.meta.env && import.meta.env.VITE_REFRESH_MS);
+export const REFRESH_MS = Number.isFinite(TEST_REFRESH_MS) && TEST_REFRESH_MS >= 1000 ? TEST_REFRESH_MS : 60_000;
 export const MAX_BACKOFF_MS = 5 * 60_000;
 export const WAKE_SPREAD_MS = 15_000;
 

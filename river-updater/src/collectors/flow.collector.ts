@@ -1,6 +1,6 @@
 import { LoggerService } from '../logs/logger.service.js';
 import { SupabaseService } from '../services/supabase.service.js';
-import { fetchWithRetry } from './river.collector.js';
+import { anaGate, ANA_BASE_URL } from '../services/source-gates.js';
 
 // Vazão real do rio (m³/s), direto da telemetria da ANA. A mesma API já usada pras barragens
 // também devolve <Vazao> pras estações de nível dos rios, calculada pela curva-chave oficial da
@@ -44,9 +44,9 @@ export async function fetchAnaFlow(codEstacao: string): Promise<{ vazao: number 
   const brDate = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const dataFim = brDate(new Date());
   const dataInicio = brDate(new Date(Date.now() - 24 * 60 * 60 * 1000));
-  const url = `https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${codEstacao}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
-  const response = await fetchWithRetry(url, {}, 2, 800, 15000);
-  const xml = await response.text();
+  const url = `${ANA_BASE_URL}/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${codEstacao}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
+  // Mesmo portão da ANA usado pelo nível e pela chuva: limite de consultas simultâneas, fila, backoff e disjuntor
+  const xml = await anaGate.fetchText(url, {}, { priority: 1 });
   const latest = parseAnaLatest(xml);
   if (!latest) return null;
   return {
@@ -69,15 +69,14 @@ export interface AnaFlowWindow {
  * vazão: devolve a média e o volume escoado no período, integrando por trapézios entre leituras
  * sucessivas — nunca estimado, só o que a ANA mediu de fato.
  */
-export async function fetchAnaFlowWindow(stationCode: string, fromMs: number, toMs: number): Promise<AnaFlowWindow | null> {
+export async function fetchAnaFlowWindow(stationCode: string, fromMs: number, toMs: number, status?: { failed?: boolean }): Promise<AnaFlowWindow | null> {
   const brDate = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const dataInicio = brDate(fromMs - 24 * 60 * 60 * 1000);
   const dataFim = brDate(toMs + 24 * 60 * 60 * 1000);
-  const url = `https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${stationCode}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
+  const url = `${ANA_BASE_URL}/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${stationCode}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
 
   try {
-    const response = await fetchWithRetry(url, {}, 2, 800, 15000);
-    const xml = await response.text();
+    const xml = await anaGate.fetchText(url, {}, { priority: 2 });
     const samples: { ms: number; vazao: number }[] = [];
     for (const block of xml.matchAll(/<DadosHidrometereologicos[^>]*>([\s\S]*?)<\/DadosHidrometereologicos>/g)) {
       const dt = /<DataHora>\s*([^<]*?)\s*<\/DataHora>/.exec(block[1])?.[1];
@@ -108,6 +107,7 @@ export async function fetchAnaFlowWindow(stationCode: string, fromMs: number, to
       samples: samples.length
     };
   } catch {
+    if (status) status.failed = true;
     return null;
   }
 }

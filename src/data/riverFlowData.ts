@@ -14,7 +14,7 @@ export const riverFlowFmt = (v: number | null) =>
   typeof v === 'number' && isFinite(v) ? v.toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : 'N/D';
 
 let riverFlowMemo: { promise: Promise<RiverFlowReading[]>; at: number } | null = null;
-const RIVER_FLOW_MEMO_MS = 60 * 1000;
+const RIVER_FLOW_MEMO_MS = 20 * 1000;
 
 export function fetchRiverFlow(): Promise<RiverFlowReading[]> {
   const now = Date.now();

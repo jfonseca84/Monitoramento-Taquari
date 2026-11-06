@@ -24,6 +24,14 @@ export interface City {
   municipality?: string; // Município da estação
   influence_notes?: string; // Relação de influência na bacia
   source_origin?: string; // Origem da coleta (ex: SGB/SACE, nivelguaiba.com.br, etc.)
+  /** Fonte REAL da leitura exibida: "ANA", "Nível Guaíba (SGB)" ou "Nível dos Rios" (vem de river_levels.source_origin) */
+  reading_source?: string;
+  /** A leitura veio de uma fonte alternativa (a prioritária não estava fornecendo medição válida) */
+  reading_fallback?: boolean;
+  /** false = a última leitura gravada só tem horário de CONSULTA (registro antigo): o site não mostra horário de medição */
+  reading_time_confirmed?: boolean;
+  /** Régua física compartilhada por mais de uma cidade (Lajeado, Estrela e Cruzeiro do Sul: ANA 86879300, em Estrela) */
+  shared_gauge?: { code: string; name: string; members: string[] };
   current_level?: number;
   trend?: LevelTrend;
   rate_of_change?: number; // m/h

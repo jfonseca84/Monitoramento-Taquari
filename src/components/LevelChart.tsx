@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ReadingSourceNote } from './ReadingSourceNote';
 import { Timeframe, ChartDataPoint, City } from '../types';
 import { getCityThresholds } from '../data/cityThresholds';
 import { SURFACE_A, MUTED, SECTION_PAD, STATUS_COLORS, formatLevel, isRealHistory, isValidNumber } from './homeTheme';
@@ -20,7 +21,7 @@ const TZ = 'America/Sao_Paulo';
 
 // Leituras brutas de river_levels pelo endpoint de histórico que o worker já expõe.
 // timeframe=12h traz todas as leituras da janela; "all" traz as mais recentes existentes.
-async function fetchReadings(cityId: string, timeframe: '12h' | 'all', version?: number): Promise<Reading[] | null> {
+async function fetchReadings(cityId: string, timeframe: '12h' | 'all', version?: number | string): Promise<Reading[] | null> {
   try {
     const res = await fetch(
       `/api/history?cityId=${encodeURIComponent(cityId)}&timeframe=${timeframe}&v=${encodeURIComponent(String(version ?? ''))}`
@@ -53,14 +54,20 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
   const thresholds = getCityThresholds(selectedCity);
   const [hourly, setHourly] = useState<Reading[] | null>(null);
 
+  // Ao trocar de cidade limpa; a cada leitura nova (mesmo com o MESMO nível) a tabela é refeita sem piscar
+  const loadedCity = useRef('');
   useEffect(() => {
     let alive = true;
-    setHourly(null);
+    if (loadedCity.current !== selectedCity.id) {
+      loadedCity.current = selectedCity.id;
+      setHourly(null);
+    }
+    const readingVersion = `${selectedCity.updated_at ?? ''}|${selectedCity.current_level}`;
     (async () => {
-      let readings = await fetchReadings(selectedCity.id, '12h', selectedCity.current_level);
+      let readings = await fetchReadings(selectedCity.id, '12h', readingVersion);
       // Sem leitura nas últimas 12 h (estação parada): mostra as 12 horas mais recentes que existirem
       if (readings && readings.length === 0) {
-        readings = await fetchReadings(selectedCity.id, 'all', selectedCity.current_level);
+        readings = await fetchReadings(selectedCity.id, 'all', readingVersion);
       }
       // Sem o endpoint do worker: usa o histórico do banco já carregado (nunca o ilustrativo)
       if (!readings) {
@@ -75,7 +82,7 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
     };
     // chartData só é usado como alternativa quando o endpoint não responde
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCity.id, selectedCity.current_level]);
+  }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
   const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
   const rows = (hourly || []).slice(0, HOURS_TO_SHOW).map((r, i, list) => {
@@ -106,6 +113,7 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
       <div className="leading-[1.2]">
         <div className="text-lg font-light">Nível ao</div>
         <div className="text-[26px] font-extrabold">Longo do dia</div>
+        <ReadingSourceNote city={selectedCity} showSource className={`mt-1 text-[13px] font-normal leading-snug ${MUTED}`} />
       </div>
 
       {hourly === null ? (

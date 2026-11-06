@@ -3,6 +3,8 @@ import { LoggerService } from '../logs/logger.service.js';
 import { DAM_STATIONS, fetchCeranDamRows, parseCeranDate } from '../collectors/dam.collector.js';
 import { TAQUARI_HEADWATER_CODES, fetchAnaRainWindow, OFFICIAL_CATALOG_CITIES } from '../collectors/river.collector.js';
 import { fetchAnaFlowWindow } from '../collectors/flow.collector.js';
+import { STATION_RULES, SOURCE_ORIGIN, sourceLabelFromOrigin } from './station-sources.js';
+import { isQueryStamped } from './reading-time.js';
 import { BoundedCache, SingleFlight, approxBytes, envMs, allCacheStats, logKeptLastGood } from './cache-kit.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,25 +24,28 @@ export interface TelemetryPayload {
 // niveldosrios.guerreirosdohumaita.com.br) — isso equivale a publicar o "como replicar" da nossa
 // coleta. Troca pelo nome da fonte oficial por trás do dado, sem mudar o que fica salvo no banco
 // (a lógica de PREFERRED_SOURCE em river.collector.ts continua usando o valor real, internamente).
-const SOURCE_LABELS: Record<string, string> = {
-  'nivelguaiba.com.br': 'SGB/CPRM',
-  'niveldosrios.guerreirosdohumaita.com.br': 'Rede de Sensores Automáticos',
-  'telemetria.ana.gov.br': 'ANA',
-  'ana.gov.br': 'ANA',
-  'ceran.com.br': 'CERAN'
-};
+// Rótulo ÚNICO da fonte exibida (o mesmo texto vale para cities.source_origin, para o histórico e para reading_source): ANA, Nível Guaíba (SGB)
+// ou Nível dos Rios. Nunca o domínio, a URL ou detalhes técnicos da coleta.
 function publicSourceLabel(origin: string | null | undefined): string | null {
   if (!origin) return origin ?? null;
-  for (const [domain, label] of Object.entries(SOURCE_LABELS)) {
-    if (origin.includes(domain)) return label;
-  }
+  const label = sourceLabelFromOrigin(origin);
+  if (label) return label;
+  if (origin.includes('ceran.com.br')) return 'CERAN';
   return 'Fonte oficial';
 }
 
 // Entrada de cache. `version` liga o dado à "versão das leituras" (última leitura gravada em river_levels):
 // enquanto não chega leitura nova, o dado continua válido para todos, sem nova consulta ao banco.
 type Entry<T> = { data: T; cachedAt: number; bytes: number; version?: string; retryAt?: number };
+export interface FloodResult {
+  events: any[];
+  /** Chuva e vazão da ANA completas (nenhuma consulta falhou) */
+  complete: boolean;
+}
+
 interface LoadOpts<T> {
+  /** Validade que depende do conteúdo (ex.: resultado parcial vale menos que o completo). Se existir, substitui ttlMs. */
+  ttlFor?: (data: T) => number;
   /** Validade (ms) quando o dado NÃO depende da versão das leituras. */
   ttlMs: number;
   /** Dado derivado das leituras de nível: vale até chegar leitura nova (com teto de segurança). */
@@ -54,6 +59,23 @@ interface LoadOpts<T> {
    * fallback na hora e a carga segue em segundo plano preenchendo o cache. Evita que fonte externa lenta/fora do ar prenda os visitantes.
    */
   coldWaitMs?: number;
+}
+
+/**
+ * Fonte REAL da leitura exibida (a que foi gravada em river_levels.source_origin), se ela é uma fonte alternativa e se a régua é
+ * compartilhada entre cidades. Campos novos e opcionais: o site antigo os ignora.
+ */
+export function readingSourceInfo(slug: string, readingOrigin: string | null | undefined): Record<string, any> {
+  const label = sourceLabelFromOrigin(readingOrigin);
+  const rule = STATION_RULES[slug];
+  const out: Record<string, any> = {};
+  if (label) {
+    out.reading_source = label;
+    const primary = rule?.chain[0];
+    out.reading_fallback = !!(rule && rule.chain.length > 1 && primary && !String(readingOrigin || '').toLowerCase().includes(SOURCE_ORIGIN[primary.source].split('.')[0].toLowerCase()));
+  }
+  if (rule?.sharedGauge) out.shared_gauge = { code: rule.sharedGauge.code, name: rule.sharedGauge.name, members: rule.sharedGauge.members };
+  return out;
 }
 
 const SNAPSHOT_DIR = process.env.CACHE_SNAPSHOT_DIR || path.join(os.tmpdir(), 'taquari-cache');
@@ -79,7 +101,7 @@ export class CacheService {
   private static historyCache = new BoundedCache<Entry<any[]>>('history', 400, 48);
   private static seriesCache = new BoundedCache<Entry<any[]>>('series', 400, 64);
   private static readingsCache = new BoundedCache<Entry<any>>('readings', 150, 64);
-  private static floodEventsCache = new BoundedCache<Entry<any[]>>('flood-events', 100, 8);
+  private static floodEventsCache = new BoundedCache<Entry<FloodResult>>('flood-events', 100, 8);
   private static damFlowCache = new BoundedCache<Entry<any[]>>('dam-flow', 2, 1);
   private static damHistoryCache = new BoundedCache<Entry<any[]>>('dam-history', 50, 4);
   private static weatherHistoryCache = new BoundedCache<Entry<any[]>>('weather-history', 100, 8);
@@ -102,11 +124,18 @@ export class CacheService {
     load: (prev?: T) => Promise<T>
   ): Promise<T> {
     const now = Date.now();
-    const entry = store.get(key);
+    let entry = store.get(key);
+    // Resposta PROVISÓRIA (fallback guardado depois de uma falha, sem dado de verdade): vale só até a hora de tentar de novo. Depois
+    // disso é tratada como se não houvesse nada em cache (e não como "dado fresco" até o fim da validade normal), para que a
+    // recuperação da fonte apareça na próxima tentativa e não só quando o prazo de 15 min vencer.
+    if (entry && entry.bytes === 0 && entry.retryAt) {
+      if (now < entry.retryAt) return entry.data;
+      entry = undefined;
+    }
     if (entry) {
       if (entry.retryAt && now < entry.retryAt) return entry.data;
       const sameVersion = !o.versioned || entry.version === this.dataVersion;
-      const maxAge = o.versioned ? this.SAFETY_MAX_AGE_MS : o.ttlMs;
+      const maxAge = o.versioned ? this.SAFETY_MAX_AGE_MS : (o.ttlFor ? o.ttlFor(entry.data) : o.ttlMs);
       if (sameVersion && now - entry.cachedAt < maxAge) return entry.data;
       if (sameVersion) {
         // Só o tempo passou: ninguém espera, o dado atual segue sendo servido enquanto renova
@@ -126,9 +155,9 @@ export class CacheService {
   }
 
   /** O dado já está em cache (de verdade)? Usado para não deixar a Cloudflare guardar uma resposta provisória. */
-  public static hasCached(kind: 'riverFlow' | 'damFlow'): boolean {
-    const store = kind === 'riverFlow' ? this.riverFlowCache : this.damFlowCache;
-    const e = store.get('all');
+  public static hasCached(kind: 'riverFlow' | 'damFlow' | 'riverFlowHistory', key: string = 'all'): boolean {
+    const store = kind === 'riverFlow' ? this.riverFlowCache : kind === 'riverFlowHistory' ? this.riverFlowHistoryCache : this.damFlowCache;
+    const e = store.get(key);
     return !!e && !(e.bytes === 0 && e.retryAt); // entrada provisória (fallback após falha) não conta
   }
 
@@ -243,7 +272,7 @@ export class CacheService {
       // Mapeia medições mais recentes por cidade
       const latestMap = new Map<string, any>();
       for (const row of levels) {
-        if (row.city_id && !latestMap.has(String(row.city_id))) {
+        if (row.city_id && !latestMap.has(String(row.city_id)) && !isQueryStamped(row)) {
           latestMap.set(String(row.city_id), row);
         }
       }
@@ -251,26 +280,42 @@ export class CacheService {
       // Cidade sem leitura entre as 300 mais recentes (estação parada há horas): busca a ÚLTIMA leitura dela, para mostrar o horário
       // REAL da medição e não o do último processamento (cities.updated_at é renovado a cada ciclo da coleta, mesmo sem leitura nova).
       const lastReadingOf = new Map<string, any>();
-      const missing = dbCities.filter((c: any) => !latestMap.has(String(c.id))).slice(0, 12);
+      const unconfirmedOf = new Map<string, any>();
+      const missing = dbCities.filter((c: any) => !latestMap.has(String(c.id))).slice(0, 40);
       if (missing.length > 0) {
-        const found = await Promise.all(missing.map((c: any) =>
-          client.from('river_levels').select('city_id, level, recorded_at, trend, rate_of_change').eq('city_id', c.id).order('recorded_at', { ascending: false }).limit(1)
-            .then((r: any) => (r.error ? null : r.data?.[0] ?? null), () => null)
-        ));
-        for (const row of found) if (row?.city_id) lastReadingOf.set(String(row.city_id), row);
+        const cols = 'city_id, level, recorded_at, trend, rate_of_change, source_origin';
+        await Promise.all(missing.map(async (c: any) => {
+          const k = String(c.id);
+          try {
+            // Última leitura de horário CONFIRMADO: o filtro vale antes do limite (linhas legadas não escondem leituras válidas mais antigas)
+            const [row] = await this.fetchConfirmedRows((from, to) =>
+              client.from('river_levels').select(cols).eq('city_id', c.id).order('recorded_at', { ascending: false }).range(from, to), 1);
+            if (row) { lastReadingOf.set(k, row); return; }
+            // Nenhuma confirmada: só o NÍVEL da última gravada (sem apresentar horário de medição)
+            const r: any = await client.from('river_levels').select(cols).eq('city_id', c.id).order('recorded_at', { ascending: false }).limit(1);
+            if (!r.error && r.data?.[0]) unconfirmedOf.set(k, r.data[0]);
+          } catch { /* mantém o que já havia: a cidade segue sem leitura nova */ }
+        }));
       }
 
       // Mescla cidades com as últimas leituras de nível
       const citiesMerged = dbCities.map((city: any) => {
-        const latest = latestMap.get(String(city.id)) ?? lastReadingOf.get(String(city.id));
+        const confirmed = latestMap.get(String(city.id)) ?? lastReadingOf.get(String(city.id));
+        // Sem leitura de horário confirmado: usa a última leitura gravada só pelo NÍVEL (histórico) e NÃO apresenta nenhum horário como o da
+        // medição (nem o da consulta, nem o do último ciclo da coleta): reading_time_confirmed = false.
+        const latest = confirmed ?? unconfirmedOf.get(String(city.id));
         return {
           ...city,
           current_level: latest?.level ?? city.current_level ?? 0,
           rate_of_change: latest?.rate_of_change ?? city.rate_of_change ?? 0,
           trend: latest?.trend ?? city.trend ?? 'estavel',
-          last_updated: latest?.recorded_at || city.updated_at || city.last_updated,
-          source_origin: publicSourceLabel(city.source_origin),
-          estacao_ana: undefined // código interno da ANA: não expor na API pública
+          last_updated: confirmed ? confirmed.recorded_at : null,
+          updated_at: confirmed ? confirmed.recorded_at : null,
+          ...(confirmed ? {} : { reading_time_confirmed: false }),
+          // Rótulo ÚNICO: a fonte EFETIVA da leitura exibida; sem leitura identificada, o rótulo da cidade (cities.source_origin)
+          source_origin: sourceLabelFromOrigin(confirmed?.source_origin) ?? publicSourceLabel(city.source_origin),
+          estacao_ana: undefined, // código interno da ANA: não expor na API pública
+          ...readingSourceInfo(city.slug, confirmed?.source_origin)
         };
       });
 
@@ -391,6 +436,27 @@ export class CacheService {
     );
   }
 
+  /**
+   * Devolve até `limit` leituras com horário de medição CONFIRMADO (mais recentes primeiro), aplicando o filtro ANTES do limite:
+   * registros antigos da Nível dos Rios com horário de consulta (`isQueryStamped`) não ocupam posições da quantidade pedida.
+   * Lê em páginas ordenadas por recorded_at desc; só pede página extra quando a anterior trouxe linhas descartadas e ainda faltam pontos.
+   * Sem linhas legadas (caso comum) é UMA consulta, como antes. Teto de páginas: não varre a tabela se a estação só tem linhas legadas.
+   * Nada é alterado no banco. `makeQuery(from, to)` deve devolver a consulta já ordenada, com `range(from, to)`.
+   */
+  private static async fetchConfirmedRows(makeQuery: (from: number, to: number) => any, limit: number): Promise<any[]> {
+    const MAX_PAGES = 4;
+    const pageSize = Math.min(1000, Math.max(limit, 100));
+    const out: any[] = [];
+    for (let page = 0; page < MAX_PAGES && out.length < limit; page++) {
+      const { data, error } = await makeQuery(page * pageSize, page * pageSize + pageSize - 1);
+      if (error) throw new Error(error.message);
+      const rows: any[] = data || [];
+      for (const r of rows) { if (!isQueryStamped(r)) { out.push(r); if (out.length >= limit) break; } }
+      if (rows.length < pageSize) break; // acabaram as linhas
+    }
+    return out;
+  }
+
   private static async loadCityHistory(cityId: string, timeframe: string): Promise<any[]> {
     const now = Date.now();
     const client = SupabaseService.getClient();
@@ -402,14 +468,14 @@ export class CacheService {
 
     // Leituras mais RECENTES da janela pedida (ordem decrescente + limit), devolvidas em ordem cronológica
     const windowMs: Record<string, number> = { '6h': 6, '12h': 12, '24h': 24, '7d': 168, '30d': 720 };
-    let query = client.from('river_levels').select('*').eq('city_id', cityId);
-    if (windowMs[timeframe]) {
-      query = query.gte('recorded_at', new Date(now - windowMs[timeframe] * 60 * 60 * 1000).toISOString());
-    }
-    const { data, error } = await query.order('recorded_at', { ascending: false }).limit(limit);
-    if (error) throw new Error(error.message);
+    const sinceIso = windowMs[timeframe] ? new Date(now - windowMs[timeframe] * 60 * 60 * 1000).toISOString() : undefined;
+    const data = await this.fetchConfirmedRows((from, to) => {
+      let q = client.from('river_levels').select('*').eq('city_id', cityId);
+      if (sinceIso) q = q.gte('recorded_at', sinceIso);
+      return q.order('recorded_at', { ascending: false }).range(from, to);
+    }, limit);
 
-    return (data || [])
+    return data
       .slice()
       .reverse()
       .map((row: any) => ({ ...row, source_origin: publicSourceLabel(row.source_origin), station_id: undefined }));
@@ -501,20 +567,18 @@ export class CacheService {
       const win = this.SERIES_WINDOWS[timeframe];
       const client = SupabaseService.getClient();
       const query = (limit: number, since?: string) => {
-        let q = client.from('river_levels').select('recorded_at, level').eq('city_id', cityId);
-        if (since) q = q.gte('recorded_at', since);
-        return q.order('recorded_at', { ascending: false }).limit(limit);
+        // Linhas antigas da niveldosrios com hora de CONSULTA não são medições com horário real: o filtro vale ANTES do limite (continuam no banco)
+        return this.fetchConfirmedRows((from, to) => {
+          let q = client.from('river_levels').select('recorded_at, level, source_origin').eq('city_id', cityId);
+          if (since) q = q.gte('recorded_at', since);
+          return q.order('recorded_at', { ascending: false }).range(from, to);
+        }, limit);
       };
       const since = win.hours ? new Date(Date.now() - win.hours * 60 * 60 * 1000).toISOString() : undefined;
-      let { data, error } = await query(win.limit, since);
-      if (error) throw new Error(error.message);
+      let data = await query(win.limit, since);
       // Sem leituras na janela (estação parada): devolve as mais recentes existentes
-      if ((!data || data.length === 0) && since) {
-        const fb = await query(100);
-        if (fb.error) throw new Error(fb.error.message);
-        data = fb.data;
-      }
-      return (data || []).slice().reverse();
+      if (data.length === 0 && since) data = await query(100);
+      return data.map((r: any) => ({ recorded_at: r.recorded_at, level: r.level })).reverse();
     });
   }
 
@@ -557,7 +621,7 @@ export class CacheService {
       if (rows.length >= this.READINGS_MAX_ROWS) { truncated = true; break; }
       const { data, error } = await client
         .from('river_levels')
-        .select('recorded_at, level, trend, rate_of_change, station:stations(name)')
+        .select('recorded_at, level, trend, rate_of_change, source_origin, station:stations(name)')
         .eq('city_id', cityId)
         .gte('recorded_at', new Date(fromMs).toISOString())
         .lte('recorded_at', new Date(toMs).toISOString())
@@ -578,7 +642,9 @@ export class CacheService {
         level: Number(r.level),
         trend: r.trend,
         rate_of_change: r.rate_of_change,
-        station: r.station?.name ?? null
+        station: r.station?.name ?? null,
+        // Horário de CONSULTA (registro antigo da niveldosrios), não o da medição: o site mostra como "coleta"
+        ...(isQueryStamped(r) ? { time_confirmed: false } : {})
       }))
     };
   }
@@ -586,7 +652,7 @@ export class CacheService {
   // ------------------------------------------------------------------------------------------
   // Eventos de cheia
   // ------------------------------------------------------------------------------------------
-  private static FLOOD_EVENTS_TTL_MS = 15 * 60 * 1000; // 15 minutos
+  private static FLOOD_EVENTS_TTL_MS = envMs('FLOOD_EVENTS_TTL_MS', 15 * 60 * 1000); // 15 minutos
   private static FLOOD_EVENTS_MAX_ROWS = 20000;
   // Gap entre duas leituras acima da cota que ainda conta como a MESMA cheia (o rio não teve tempo
   // de descer abaixo da cota entre elas, mesmo sem uma leitura registrada nesse intervalo exato).
@@ -604,12 +670,68 @@ export class CacheService {
    * válido continua sendo servido.
    */
   public static getFloodEvents(cityId: string): Promise<any[]> {
-    return this.cachedLoad(this.floodEventsCache, cityId, { ttlMs: this.FLOOD_EVENTS_TTL_MS, label: 'Eventos de cheia' }, () =>
-      this.loadFloodEvents(cityId)
+    return this.getFloodEventsDetailed(cityId).then((r) => r.events);
+  }
+
+  /**
+   * Eventos de cheia com a indicação de que o enriquecimento (chuva e vazão da ANA) está completo ou parcial.
+   * O pedido NUNCA fica preso à ANA: a parte essencial vem do banco e o enriquecimento tem um tempo máximo de espera
+   * (FLOOD_ENRICH_WAIT_MS, padrão 5 s); passado isso responde o essencial marcado como "parcial" e o enriquecimento termina em
+   * segundo plano. Resultado parcial vale por pouco tempo e nunca substitui um resultado completo que já existia.
+   */
+  public static getFloodEventsDetailed(cityId: string): Promise<FloodResult> {
+    return this.cachedLoad(
+      this.floodEventsCache,
+      cityId,
+      { ttlMs: this.FLOOD_EVENTS_TTL_MS, ttlFor: (d: FloodResult) => (d.complete ? this.FLOOD_EVENTS_TTL_MS : this.FLOOD_PARTIAL_TTL_MS), label: 'Eventos de cheia' },
+      (prev) => this.loadFloodEventsBudgeted(cityId, prev)
     );
   }
 
-  private static async loadFloodEvents(cityId: string): Promise<any[]> {
+  private static FLOOD_PARTIAL_TTL_MS = envMs('FLOOD_PARTIAL_TTL_MS', 2 * 60 * 1000);
+
+  /**
+   * Combina o resultado NOVO com o anterior. O núcleo (início, pico, fim, nível médio, duração) é SEMPRE o do banco no resultado novo:
+   * um pico antigo nunca é apresentado como o atual. Quando o novo resultado ficou parcial (a ANA falhou), a chuva e a vazão do
+   * resultado anterior só são reaproveitadas para o MESMO evento (mesmo `startAt`), continuam marcadas como parciais e mantêm o
+   * horário em que foram calculadas (`enrichedAt`), para o site mostrar de quando elas são.
+   */
+  private static pickFloodResult(next: FloodResult, prev?: FloodResult): FloodResult {
+    if (next.complete || !prev) return next;
+    const FIELDS = ['accumulatedRainMm', 'accumulatedRainPeriod', 'maxRain24hMm', 'maxRain24hDate', 'avgFlowM3s', 'volumeDischargedBillionM3', 'enrichedAt'];
+    const prevByStart = new Map<string, any>(prev.events.map((e: any) => [e.startAt, e]));
+    const events = next.events.map((e: any) => {
+      const p = prevByStart.get(e.startAt);
+      const out: any = { ...e, enrichment: 'parcial' };
+      if (p) for (const f of FIELDS) if (p[f] !== undefined && out[f] === undefined) out[f] = p[f];
+      return out;
+    });
+    return { events, complete: false };
+  }
+
+  private static async loadFloodEventsBudgeted(cityId: string, prev?: FloodResult): Promise<FloodResult> {
+    const core = await this.loadFloodEventsCore(cityId);
+    const job = this.enrichFloodEvents(core);
+    job.catch(() => undefined);
+    const budget = envMs('FLOOD_ENRICH_WAIT_MS', 5000);
+    const done = await Promise.race([job, new Promise<null>((r) => setTimeout(() => r(null), budget))]).catch(() => null);
+    if (done) return this.pickFloodResult(done, prev);
+    // Passou do tempo: entrega já o essencial (marcado como parcial) e deixa o enriquecimento terminar em segundo plano
+    LoggerService.warn(this.PREFIX, `Eventos de cheia ${cityId}: ANA lenta (>${budget} ms); respondendo o essencial (parcial) e enriquecendo em segundo plano`);
+    job.then((full) => {
+      LoggerService.info(this.PREFIX, `Eventos de cheia ${cityId}: enriquecimento em segundo plano concluído (${full.complete ? 'completo' : 'parcial: houve falha ao consultar a ANA'})`);
+      const current = this.floodEventsCache.get(cityId)?.data as FloodResult | undefined;
+      const final = this.pickFloodResult(full, current ?? prev);
+      if (final === current) return;
+      const bytes = approxBytes(final);
+      this.floodEventsCache.set(cityId, { data: final, cachedAt: Date.now(), bytes }, bytes);
+    }).catch(() => undefined);
+    const partial: FloodResult = { events: core.enriched.map((e: any) => ({ ...e, enrichment: 'parcial' })), complete: false };
+    return this.pickFloodResult(partial, prev);
+  }
+
+  /** Parte ESSENCIAL (só banco de dados): episódios, pico, duração, nível médio. Rápida e sem depender da ANA. */
+  private static async loadFloodEventsCore(cityId: string): Promise<{ enriched: any[]; city: any; cityBasin: string }> {
     const client = SupabaseService.getClient();
 
     const { data: city, error: cityErr } = await client
@@ -706,6 +828,15 @@ export class CacheService {
       };
     });
 
+    return { enriched, city, cityBasin: cityBasin as string };
+  }
+
+  /**
+   * Enriquecimento com dado MEDIDO pela ANA (chuva nas cabeceiras e vazão). Pode demorar ou falhar quando a ANA está lenta; por isso
+   * roda sob o portão da ANA e com prazo total. `complete` só é verdadeiro se NENHUMA consulta à ANA falhou.
+   */
+  private static async enrichFloodEvents(core: { enriched: any[]; city: any; cityBasin: string }): Promise<FloodResult> {
+    const { enriched, city, cityBasin } = core;
     // Chuva medida nas cabeceiras do Vale do Taquari (bacia do Taquari) e vazão/volume reais (cidade
     // com estacao_ana) durante cada evento. Dado real medido, não estimado — fica ausente quando a ANA
     // não responde, em vez de inventar um número.
@@ -715,6 +846,9 @@ export class CacheService {
     // do resto do worker (níveis, clima, vazão em tempo real) e, numa cidade com vários eventos, disparar
     // tudo de uma vez só gerava timeout bem na cheia mais recente — a mais importante de todas.
     const windowsByEvent = new Map<number, { rain: Awaited<ReturnType<typeof fetchAnaRainWindow>>[]; flow: Awaited<ReturnType<typeof fetchAnaFlowWindow>> | null }>();
+    // Falha da ANA (timeout, 429, disjuntor aberto) é diferente de "sem dado": se alguma consulta falhar, o resultado NÃO é completo
+    let anyFailed = false;
+    const deadline = Date.now() + envMs('FLOOD_ENRICH_MAX_MS', 120_000);
     enriched.forEach((_, idx) => windowsByEvent.set(idx, { rain: [], flow: null }));
 
     type AnaJob = { eventIdx: number; kind: 'rain'; code: string } | { eventIdx: number; kind: 'flow' };
@@ -729,16 +863,21 @@ export class CacheService {
     let next = 0;
     const runners = Array.from({ length: Math.min(this.FLOOD_ANA_CONCURRENCY, jobs.length) }, async () => {
       while (next < jobs.length) {
+        if (Date.now() > deadline) { anyFailed = true; break; }
         const job = jobs[next++];
         const e = enriched[job.eventIdx];
         const fromMs = new Date(e.startAt).getTime();
         const toMs = e.ongoing ? Date.now() : new Date(e.endAt).getTime();
         const bucket = windowsByEvent.get(job.eventIdx)!;
         if (job.kind === 'rain') {
-          const w = await fetchAnaRainWindow(job.code, fromMs, toMs);
+          const st: { failed?: boolean } = {};
+          const w = await fetchAnaRainWindow(job.code, fromMs, toMs, st);
+          if (st.failed) anyFailed = true;
           if (w) bucket.rain.push(w);
         } else {
-          bucket.flow = await fetchAnaFlowWindow(city.estacao_ana as string, fromMs, toMs);
+          const st: { failed?: boolean } = {};
+          bucket.flow = await fetchAnaFlowWindow(city.estacao_ana as string, fromMs, toMs, st);
+          if (st.failed) anyFailed = true;
         }
       }
     });
@@ -771,8 +910,17 @@ export class CacheService {
       return out;
     });
 
-    return withRain;
+    const complete = !anyFailed;
+    const stamp = new Date().toISOString();
+    // `enrichedAt`: quando a chuva/vazão deste evento foram calculadas (só nos eventos que têm algum dado da ANA)
+    const events = withRain.map((e: any) => ({
+      ...e,
+      enrichment: complete ? 'completo' : 'parcial',
+      ...(e.accumulatedRainMm !== undefined || e.avgFlowM3s !== undefined ? { enrichedAt: stamp } : {})
+    }));
+    return { events, complete };
   }
+
 
   // ------------------------------------------------------------------------------------------
   // Barragens, vazão e clima (leituras de apoio)
@@ -780,7 +928,7 @@ export class CacheService {
   private static DAM_FLOW_TTL_MS = 20 * 60 * 1000; // 20 minutos (a CERAN publica leituras novas a cada hora)
   private static DAM_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
   private static WEATHER_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
-  private static RIVER_FLOW_TTL_MS = 15 * 60 * 1000; // 15 minutos (a ANA publica leitura nova a cada 15 min)
+  private static RIVER_FLOW_TTL_MS = envMs('RIVER_FLOW_TTL_MS', 15 * 60 * 1000); // 15 minutos (a ANA publica leitura nova a cada 15 min)
   private static RIVER_FLOW_HISTORY_TTL_MS = 10 * 60 * 1000; // 10 minutos
 
   /**
@@ -906,9 +1054,18 @@ export class CacheService {
    * escreve em cities/river_levels. Uma ida à ANA por vez, mesmo com milhares de acessos.
    */
   public static getRiverFlow(): Promise<any[]> {
-    return this.cachedLoad(this.riverFlowCache, 'all', { ttlMs: this.RIVER_FLOW_TTL_MS, fallback: [], label: 'Vazão do rio', coldWaitMs: envMs('COLD_WAIT_MS', 4000) }, async () => {
+    return this.cachedLoad(this.riverFlowCache, 'all', { ttlMs: this.RIVER_FLOW_TTL_MS, fallback: [], label: 'Vazão do rio', coldWaitMs: envMs('COLD_WAIT_MS', 4000) }, async (prev?: any[]) => {
       const { FlowCollector } = await import('../collectors/flow.collector.js');
-      return FlowCollector.collectAll();
+      const fresh = await FlowCollector.collectAll();
+      // A coleta devolve vazão null quando a ANA falha. Isso NÃO é medição: nunca substitui uma leitura válida anterior e nunca
+      // é guardado como resultado válido. Estação que falhou mantém a última leitura válida (com o horário real dela).
+      const prevById = new Map<string, any>((prev || []).map((r: any) => [r.cityId, r]));
+      const merged = fresh.map((r: any) => (r.vazaoM3s === null || r.vazaoM3s === undefined ? prevById.get(r.cityId) || r : r));
+      if (!merged.some((r: any) => r.vazaoM3s !== null && r.vazaoM3s !== undefined)) {
+        // Nenhuma leitura válida neste ciclo: falha (mantém o último dado válido, ou a resposta provisória sem guardar como válida)
+        throw new Error('ANA sem leitura de vazão válida neste ciclo');
+      }
+      return merged;
     });
   }
 

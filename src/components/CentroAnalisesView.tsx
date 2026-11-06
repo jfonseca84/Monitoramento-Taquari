@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useRefreshTick } from '../lib/refreshBus';
+import { ReadingSourceNote } from './ReadingSourceNote';
 import { CotasLibrarySection } from './CotasLibrarySection';
 import { ChuvaAcumuladaBacia } from './ChuvaAcumuladaBacia';
 import { EditableComponent } from './visualEditor/EditableComponent';
@@ -1278,7 +1280,10 @@ export const CentroAnalisesView: React.FC<CentroAnalisesViewProps> = ({
         rate_of_change: foundCity.rate_of_change ?? baseMock?.rate_of_change ?? 0.01,
         status_level: (foundCity.status_level as any) || baseMock?.status_level || 'normal',
         trend: (foundCity.trend as any) || baseMock?.trend || 'estavel',
-        last_updated: foundCity.last_updated || baseMock?.last_updated || 'Em tempo real',
+        last_updated: foundCity.reading_time_confirmed === false ? 'Sem horário de medição confirmado' : (foundCity.last_updated || baseMock?.last_updated || 'Em tempo real'),
+        reading_source: foundCity.reading_source,
+        reading_fallback: foundCity.reading_fallback,
+        shared_gauge: foundCity.shared_gauge,
         transit_time: baseMock?.transit_time || 'Monitoramento telemétrico SGB/ANA',
         temp: baseMock?.temp || 22.0,
         humidity: baseMock?.humidity || 85,
@@ -1295,6 +1300,7 @@ export const CentroAnalisesView: React.FC<CentroAnalisesViewProps> = ({
   }, [selectedStationId, availableCities]);
 
   // --- DADOS METEOROLÓGICOS REAIS (Open-Meteo, coletados a cada 30 min) ---
+  const refreshTick = useRefreshTick();
   const [weatherNow, setWeatherNow] = useState<WeatherReadingRow | null>(null);
   const [weatherHistory, setWeatherHistory] = useState<WeatherReadingRow[]>([]);
   const [weatherForecast, setWeatherForecast] = useState<WeatherForecastRow[]>([]);
@@ -1347,7 +1353,7 @@ export const CentroAnalisesView: React.FC<CentroAnalisesViewProps> = ({
       }
     })();
     return () => { cancelled = true; };
-  }, [currentStation.db_id]);
+  }, [currentStation.db_id, refreshTick]);
 
   const realVariableChartsData = useMemo(() => {
     const toSeries = (key: keyof WeatherReadingRow) => weatherHistory.map((row) => ({
@@ -2173,9 +2179,10 @@ export const CentroAnalisesView: React.FC<CentroAnalisesViewProps> = ({
 
             {/* RIGHT HEADER ACTIONS */}
             <div className="flex items-center gap-3 text-xs font-medium flex-wrap justify-end">
+              <ReadingSourceNote city={currentStation as any} showSource className="w-full text-right text-[10px] text-slate-500 dark:text-slate-400 leading-snug" />
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-[#040814] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800">
                 <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                <span>Atualizado em: <strong className="text-slate-800 dark:text-slate-200 font-semibold">
+                <span>{lastRefreshedAt ? 'Dados consultados em' : 'Última leitura'}: <strong className="text-slate-800 dark:text-slate-200 font-semibold">
                   {lastRefreshedAt
                     ? lastRefreshedAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
                     : (currentStation.last_updated || 'Em tempo real')}
