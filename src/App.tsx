@@ -325,7 +325,10 @@ export default function App() {
       // válido, marca "offline" e NÃO atualiza a hora (ela continua sendo a da última atualização real).
       if (bootstrap.source === 'server') {
         ok = true;
-        setLastUpdatedText(getBrasiliaFullDateTimeString());
+        // A hora exibida é a da leitura MAIS RECENTE medida (não a de quando o navegador buscou): uma cópia antiga entregue pelo
+        // cache nunca "rejuvenesce" o horário. Sem horário de medição válido, mantém o anterior.
+        const newestMs = Math.max(0, ...(bootstrap.cities || []).map((c: any) => Date.parse(c?.updated_at)).filter((n: number) => !Number.isNaN(n)));
+        if (newestMs > 0) setLastUpdatedText(getBrasiliaFullDateTimeString(newestMs));
         setConnectionStatus('online');
       } else {
         setConnectionStatus('offline');

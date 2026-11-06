@@ -1,5 +1,5 @@
 // Testes da identificação de IP (clientip.service.ts), com a cadeia REAL observada no Railway. npx tsx tests/mock/clientip.test.ts
-import { resolveClientIp, configFromEnv, parseCidrList, bucketKey, DEFAULT_TRUSTED, type ClientIpConfig } from '../../river-updater/src/services/clientip.service.ts';
+import { resolveClientIp, configFromEnv, parseCidrList, bucketKey, isUnattributed, DEFAULT_TRUSTED, type ClientIpConfig } from '../../river-updater/src/services/clientip.service.ts';
 
 const checks: Array<{ ok: boolean }> = [];
 const eq = (name: string, got: any, want: any) => { const ok = JSON.stringify(got) === JSON.stringify(want); checks.push({ ok }); console.log(`  ${ok ? '✔' : '✘'} ${name}${ok ? '' : `  — obtido ${JSON.stringify(got)}, esperado ${JSON.stringify(want)}`}`); };
@@ -59,6 +59,23 @@ const fakeCf = run(PEER, `198.51.100.7, ${EDGE}`, { 'cf-connecting-ip': '1.2.3.4
 eq('CF-Connecting-IP forjado por quem NÃO é Cloudflare: ignorado e marcado', [fakeCf.ip, fakeCf.suspicious], ['198.51.100.7', true]);
 eq('Cloudflare em IPv6', run(PEER, `2001:db8::7, 2400:cb00::1, ${EDGE}`, {}, cf).ip, '2001:db8:0:0:0:0:0:7');
 eq('ATENÇÃO: Cloudflare na frente e CLOUDFLARE_CIDRS vazio: todos virariam o IP da Cloudflare (a lista é obrigatória)', run(PEER, `198.51.100.7, 173.245.48.1, ${EDGE}`).ip, '173.245.48.1');
+
+
+console.log('\n=== Produção real: nivelriotaquari.com.br JÁ passa pela Cloudflare (configuração padrão do código)');
+const prod = configFromEnv({} as any);
+eq('a configuração padrão traz as faixas da Cloudflare e 1 salto de XFF', [prod.cloudflare.length > 15, prod.xffHops], [true, 1]);
+const viaCf1 = resolveClientIp('100.64.0.2', { 'x-forwarded-for': `104.16.10.20, ${EDGE}`, 'x-real-ip': '104.16.10.20', 'cf-connecting-ip': '179.127.139.57' }, prod);
+eq('forma A (Railway vê a Cloudflare como cliente): vale o CF-Connecting-IP', [viaCf1.ip, viaCf1.source, isUnattributed(viaCf1, prod)], ['179.127.139.57', 'cf-connecting-ip', false]);
+const viaCf2 = resolveClientIp('100.64.0.2', { 'x-forwarded-for': `179.127.139.57, ${EDGE}`, 'x-real-ip': '179.127.139.57', 'cf-connecting-ip': '179.127.139.57' }, prod);
+eq('forma B (Railway já entrega o visitante no XFF): o visitante, sem alarme', [viaCf2.ip, isUnattributed(viaCf2, prod)], ['179.127.139.57', false]);
+const noHdr = resolveClientIp('100.64.0.2', { 'x-forwarded-for': `104.16.10.20, ${EDGE}` }, prod);
+eq('Cloudflare sem CF-Connecting-IP: visitante NÃO identificado -> grupo "sem-ip" (não divide o contador da Cloudflare)', [noHdr.ip, isUnattributed(noHdr, prod)], ['104.16.10.20', true]);
+const bypass = resolveClientIp('100.64.0.2', { 'x-forwarded-for': `198.51.100.9, ${EDGE}`, 'x-real-ip': '198.51.100.9', 'cf-connecting-ip': '1.2.3.4' }, prod);
+eq('acesso DIRETO ao domínio do Railway (sem Cloudflare) com CF-Connecting-IP forjado: ignorado', [bypass.ip, bypass.suspicious, isUnattributed(bypass, prod)], ['198.51.100.9', true, false]);
+const none = resolveClientIp('100.64.0.2', {}, prod);
+eq('sem nenhum cabeçalho atrás do proxy: grupo "sem-ip"', isUnattributed(none, prod), true);
+eq('CLOUDFLARE_CIDRS=none desliga a Cloudflare', configFromEnv({ CLOUDFLARE_CIDRS: 'none' } as any).cloudflare.length, 0);
+
 
 console.log('\n=== Agrupamento IPv6');
 eq('IPv4 inalterado', bucketKey('198.51.100.7'), '198.51.100.7');

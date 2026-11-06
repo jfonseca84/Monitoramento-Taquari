@@ -9,7 +9,7 @@ import { CronService } from './scheduler/cron.service.js';
 import { HEADWATER_SLUGS } from './collectors/river.collector.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
 import { checkRequest, rateLimitStats } from './services/ratelimit.service.js';
-import { resolveClientIp, configFromEnv, bucketKey } from './services/clientip.service.js';
+import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
 import { sendJson, sendStaticCompressed, isCompressibleStatic } from './services/http-respond.js';
 import { WeatherCacheService } from './services/weather-cache.service.js';
@@ -128,8 +128,28 @@ const CITY_PARAMS: Record<string, string[]> = {
   '/api/weather-series': ['cityId'], '/api/river-flow-history': ['cityId'], '/api/weather-history': ['cityId'],
   '/api/flood-events': ['cityId'], '/api/weather': ['city', 'hw'], '/api/weather-models': ['city', 'hw']
 };
+/**
+ * Cache-Control das leituras públicas: frescor CURTO (max-age) + última cópia válida por 6 h se a origem falhar (stale-if-error).
+ * Sem s-maxage/proxy-revalidate/must-revalidate: a Cloudflare IGNORA o stale-if-error quando qualquer um deles existe.
+ * O mesmo max-age vale para o navegador e para a borda.
+ */
+const pub = (maxAgeSeconds: number) => `public, max-age=${maxAgeSeconds}, stale-if-error=21600`;
 const MAX_CITY_IDS_PER_REQUEST = 40;
+const MAX_CHAT_BODY_BYTES = Number(process.env.MAX_CHAT_BODY_BYTES) > 0 ? Number(process.env.MAX_CHAT_BODY_BYTES) : 32 * 1024;
 const CLIENT_IP_CONFIG = configFromEnv();
+const UNATTRIBUTED_SCALE = Number(process.env.RL_UNATTRIBUTED_SCALE) > 0 ? Number(process.env.RL_UNATTRIBUTED_SCALE) : 50;
+// Como o IP do visitante foi obtido (contadores no /health) e, só com CLIENT_IP_DIAG=1, as 5 primeiras amostras (IPs mascarados, só em memória/log do processo)
+const clientIpStats = { bySource: {} as Record<string, number>, unattributed: 0, suspicious: 0, samples: 0 };
+function maskIp(v: unknown): string { return String(v ?? '').replace(/(\d+\.\d+\.)\d+\.\d+/g, '$1x.x').replace(/([0-9a-f]+:[0-9a-f]+:)[0-9a-f:]+/gi, '$1x'); }
+function recordClientIp(req: http.IncomingMessage, source: string, unattributed: boolean, suspicious: boolean): void {
+  clientIpStats.bySource[source] = (clientIpStats.bySource[source] || 0) + 1;
+  if (unattributed) clientIpStats.unattributed++;
+  if (suspicious) clientIpStats.suspicious++;
+  if (process.env.CLIENT_IP_DIAG === '1' && clientIpStats.samples < 5) {
+    clientIpStats.samples++;
+    LoggerService.info('CLIENT-IP', `amostra ${clientIpStats.samples}/5 | conexão=${maskIp(req.socket.remoteAddress)} | xff=${maskIp(req.headers['x-forwarded-for'])} | x-real-ip=${maskIp(req.headers['x-real-ip'])} | cf-connecting-ip=${req.headers['cf-connecting-ip'] ? 'presente' : 'ausente'} | origem=${source} | sem-ip=${unattributed}`);
+  }
+}
 function cityIdsOf(pathname: string, url: URL, method: string | undefined): string[] {
   const params = CITY_PARAMS[pathname];
   if (!params || (method !== 'GET' && method !== 'HEAD')) return [];
@@ -158,6 +178,12 @@ function startHttpServer() {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat'))) {
+      res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Allow: 'GET, HEAD, OPTIONS' });
+      res.end(JSON.stringify({ error: 'Método não permitido' }));
+      return;
+    }
+
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
@@ -168,10 +194,13 @@ function startHttpServer() {
     // GETs públicos servidos do cache não sofrem o limite de 120/min; rotas caras, administrativas e escritas seguem rigorosas.
     if (pathname.startsWith('/api/') && !gated) {
       // IP do visitante pela cadeia de proxies validada no Railway (services/clientip.service.ts): nunca o valor escrito pelo cliente
-      const ip = bucketKey(resolveClientIp(req.socket.remoteAddress, req.headers as any, CLIENT_IP_CONFIG).ip);
-      const verdict = checkRequest(ip, req.method, pathname);
+      const who = resolveClientIpMemo(req.socket.remoteAddress, req.headers as any, CLIENT_IP_CONFIG);
+      const unattributed = isUnattributed(who, CLIENT_IP_CONFIG);
+      recordClientIp(req, who.source, unattributed, who.suspicious);
+      const ip = unattributed ? 'sem-ip' : bucketKey(who.ip);
+      const verdict = checkRequest(ip, req.method, pathname, unattributed ? UNATTRIBUTED_SCALE : 1);
       if (!verdict.allowed) {
-        res.writeHead(verdict.status!, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(verdict.retryAfter ?? 60) });
+        res.writeHead(verdict.status!, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': String(verdict.retryAfter ?? 60) });
         res.end(JSON.stringify({ error: verdict.status === 503 ? 'Servidor ocupado. Tente novamente em instantes.' : 'Muitas requisições. Tente novamente em instantes.' }));
         return;
       }
@@ -215,13 +244,13 @@ function startHttpServer() {
         staleStations: HealthService.getStations().filter((s) => s.ageMinutes > STATION_STALE_MINUTES),
         stations: HealthService.getStations(),
         cache: CacheService.getStats(),
-        http: { ...httpStatsSummary(), rateLimit: rateLimitStats() },
+        http: { ...httpStatsSummary(), rateLimit: rateLimitStats(), clientIp: clientIpStats },
         memory: {
           rssMB: Math.round(process.memoryUsage().rss / 1048576),
           heapUsedMB: Math.round(process.memoryUsage().heapUsed / 1048576)
         }
       };
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(response, null, 2));
       return;
     }
@@ -230,16 +259,27 @@ function startHttpServer() {
     if (pathname === '/api/chat' || pathname === '/api/gemini/chat') {
       if (req.method === 'POST') {
         let body = '';
-        req.on('data', chunk => { body += chunk; });
+        let tooBig = false;
+        req.on('data', chunk => {
+          if (tooBig) return;
+          body += chunk;
+          if (body.length > MAX_CHAT_BODY_BYTES) {
+            tooBig = true;
+            res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' });
+            res.end(JSON.stringify({ error: 'Pergunta grande demais' }));
+            req.destroy();
+          }
+        });
         req.on('end', async () => {
+          if (tooBig) return;
           try {
             const { askHydrologicalAssistant } = await import('../../src/server/geminiService.js');
             const { question, context } = JSON.parse(body || '{}');
             const answer = await askHydrologicalAssistant(question, context);
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
             res.end(JSON.stringify({ text: answer }));
           } catch (err: any) {
-            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
             res.end(JSON.stringify({ error: err?.message || 'Erro ao processar requisição do assistente' }));
           }
         });
@@ -249,7 +289,7 @@ function startHttpServer() {
 
     if (pathname === '/api/telemetry' || pathname === '/api/bootstrap') {
       CacheService.getTelemetryData()
-        .then((data) => sendJson(req, res, data, 'public, max-age=30, s-maxage=60, stale-while-revalidate=60'))
+        .then((data) => sendJson(req, res, data, pub(30)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'Erro ao buscar telemetria', details: err?.message || err }));
@@ -262,7 +302,7 @@ function startHttpServer() {
       const cityId = parsedUrl.searchParams.get('city') || '';
       const headwaterIds = (parsedUrl.searchParams.get('hw') || '').split(',').filter(Boolean);
       WeatherCacheService.getBundle(cityId, headwaterIds)
-        .then(({ status, body }) => sendJson(req, res, body, status === 200 ? 'public, max-age=60, s-maxage=300, stale-while-revalidate=600' : 'no-store', status))
+        .then(({ status, body }) => sendJson(req, res, body, status === 200 ? pub(120) : 'no-store', status))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -276,13 +316,13 @@ function startHttpServer() {
         parsedUrl.searchParams.get('city') || '',
         (parsedUrl.searchParams.get('hw') || '').split(',').filter(Boolean)
       );
-      void sendJson(req, res, body, status === 200 ? 'public, max-age=60, s-maxage=300, stale-while-revalidate=600' : 'no-store', status);
+      void sendJson(req, res, body, status === 200 ? pub(300) : 'no-store', status);
       return;
     }
 
     if (pathname === '/api/cities') {
       CacheService.getTelemetryData()
-        .then((data) => sendJson(req, res, data.cities, 'public, max-age=60, s-maxage=300'))
+        .then((data) => sendJson(req, res, data.cities, pub(30)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || err }));
@@ -292,7 +332,7 @@ function startHttpServer() {
 
     if (pathname === '/api/news') {
       CacheService.getTelemetryData()
-        .then((data) => sendJson(req, res, data.news, 'public, max-age=120'))
+        .then((data) => sendJson(req, res, data.news, pub(120)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || err }));
@@ -315,7 +355,7 @@ function startHttpServer() {
           if (!result) return;
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-cache'
+            'Cache-Control': 'no-store'
           });
           res.end(JSON.stringify({ success: true, ...result }));
         })
@@ -328,7 +368,7 @@ function startHttpServer() {
 
     if (pathname === '/api/alerts') {
       CacheService.getTelemetryData()
-        .then((data) => sendJson(req, res, data.alerts, 'public, max-age=60'))
+        .then((data) => sendJson(req, res, data.alerts, pub(30)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || err }));
@@ -346,7 +386,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getCityReadings(cityId, from, to)
-        .then((data) => sendJson(req, res, data, 'public, max-age=30'))
+        .then((data) => sendJson(req, res, data, pub(30)))
         .catch((err) => {
           if (err?.code === 'BUSY') {
             res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '5' });
@@ -368,7 +408,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getCitySeries(cityId, timeframe)
-        .then((data) => sendJson(req, res, data, 'public, max-age=30, s-maxage=30, stale-while-revalidate=30'))
+        .then((data) => sendJson(req, res, data, pub(30)))
         .catch((err) => sendJson(req, res, { error: err?.message || String(err) }, 'no-store', 500));
       return;
     }
@@ -382,7 +422,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getWeatherSeries(cityId, limit)
-        .then((data) => sendJson(req, res, data, 'public, max-age=60, s-maxage=120'))
+        .then((data) => sendJson(req, res, data, pub(120)))
         .catch((err) => sendJson(req, res, { error: err?.message || String(err) }, 'no-store', 500));
       return;
     }
@@ -390,7 +430,7 @@ function startHttpServer() {
     // Configuração pública (identidade do site, layout das páginas, câmeras) em uma resposta só
     if (pathname === '/api/site-config') {
       CacheService.getPublicConfig()
-        .then((data) => sendJson(req, res, data, 'public, max-age=60, s-maxage=120, stale-while-revalidate=300'))
+        .then((data) => sendJson(req, res, data, pub(60)))
         .catch((err) => sendJson(req, res, { error: err?.message || String(err) }, 'no-store', 500));
       return;
     }
@@ -404,7 +444,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getCityHistory(cityId, timeframe)
-        .then((data) => sendJson(req, res, data, 'public, max-age=180'))
+        .then((data) => sendJson(req, res, data, pub(60)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || err }));
@@ -414,7 +454,7 @@ function startHttpServer() {
 
     if (pathname === '/api/dam-flow') {
       CacheService.getDamFlow()
-        .then((data) => sendJson(req, res, data, 'public, max-age=600'))
+        .then((data) => sendJson(req, res, data, CacheService.hasCached('damFlow') ? pub(300) : 'no-store'))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -424,7 +464,7 @@ function startHttpServer() {
 
     if (pathname === '/api/river-flow') {
       CacheService.getRiverFlow()
-        .then((data) => sendJson(req, res, data, 'public, max-age=600'))
+        .then((data) => sendJson(req, res, data, CacheService.hasCached('riverFlow') ? pub(300) : 'no-store'))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -440,7 +480,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getRiverFlowHistory(cityId)
-        .then((data) => sendJson(req, res, data, 'public, max-age=300'))
+        .then((data) => sendJson(req, res, data, pub(300)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -454,7 +494,7 @@ function startHttpServer() {
           const headwaterCities = (telemetry.cities || []).filter((c: any) => HEADWATER_SLUGS.includes(c.slug));
           return WeatherCacheService.getHeadwaterSummaries(headwaterCities);
         })
-        .then((data) => sendJson(req, res, data, 'public, max-age=300'))
+        .then((data) => sendJson(req, res, data, pub(120)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -470,7 +510,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getWeatherHistory(cityId)
-        .then((data) => sendJson(req, res, data, 'public, max-age=300'))
+        .then((data) => sendJson(req, res, data, pub(300)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -490,7 +530,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getDamHistory(stationCode)
-        .then((data) => sendJson(req, res, data, 'public, max-age=300'))
+        .then((data) => sendJson(req, res, data, pub(300)))
         .catch((err) => {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -506,7 +546,7 @@ function startHttpServer() {
         return;
       }
       CacheService.getFloodEvents(cityId)
-        .then((data) => sendJson(req, res, data, 'public, max-age=300'))
+        .then((data) => sendJson(req, res, data, pub(120)))
         .catch((err) => {
           res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
@@ -618,6 +658,7 @@ function startHttpServer() {
 
   // Conexões reutilizadas: o Node fecha as ociosas após 5 s, e proxies/CDN (Railway, Cloudflare) mantêm as
   // delas por mais tempo; esse descompasso gera "connection reset" intermitentes. O prazo do servidor fica maior.
+  server.requestTimeout = 30_000; // pedido inteiro (cabeçalho + corpo) em até 30 s: barra conexões lentas que ficam presas
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
 
@@ -775,8 +816,9 @@ async function bootstrapWorker() {
       LoggerService.info('HTTP', 'Servidor HTTP encerrado com sucesso.');
       process.exit(0);
     });
+    httpServer.closeIdleConnections?.(); // as ociosas fecham já; as que estão respondendo terminam (até 8 s)
 
-    setTimeout(() => process.exit(0), 3000);
+    setTimeout(() => process.exit(0), 8000);
   };
 
   process.on('SIGINT', () => gracefulShutdown('SIGINT'));

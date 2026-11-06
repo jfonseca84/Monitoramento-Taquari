@@ -77,6 +77,17 @@ export function inCidrs(raw: string, list: Cidr[]): boolean {
 /** Rede privada do Railway (CGNAT 100.64.0.0/10 e fd12::/16), loopback local */
 export const DEFAULT_TRUSTED = '100.64.0.0/10, 127.0.0.0/8, ::1/128, fd00::/8';
 
+/**
+ * Faixas oficiais da Cloudflare (https://www.cloudflare.com/ips-v4 e /ips-v6), conferidas em 2026-11-05. O site de produção
+ * (nivelriotaquari.com.br) já passa pela Cloudflare, então a lista precisa estar ativa. Podem ser substituídas por
+ * CLOUDFLARE_CIDRS (ou desligadas com CLOUDFLARE_CIDRS=none). Revisar a lista de vez em quando.
+ */
+export const DEFAULT_CLOUDFLARE = [
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20',
+  '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+  '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32'
+].join(', ');
+
 export interface ClientIpConfig {
   /** proxies cujo cabeçalho pode ser lido (o salto imediato e os saltos intermediários da cadeia) */
   trusted: Cidr[];
@@ -88,7 +99,7 @@ export interface ClientIpConfig {
 
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ClientIpConfig {
   const hops = Number(env.CLIENT_IP_XFF_HOPS);
-  return { trusted: parseCidrList(env.TRUSTED_PROXY_CIDRS ?? DEFAULT_TRUSTED), cloudflare: parseCidrList(env.CLOUDFLARE_CIDRS), xffHops: Number.isInteger(hops) && hops >= 0 ? hops : 1 };
+  return { trusted: parseCidrList(env.TRUSTED_PROXY_CIDRS ?? DEFAULT_TRUSTED), cloudflare: env.CLOUDFLARE_CIDRS === 'none' ? [] : parseCidrList(env.CLOUDFLARE_CIDRS ?? DEFAULT_CLOUDFLARE), xffHops: Number.isInteger(hops) && hops >= 0 ? hops : 1 };
 }
 
 export interface ClientIp {
@@ -151,6 +162,15 @@ export function resolveClientIp(
   return { ip: lastValid, source: chain.length ? 'x-forwarded-for' : 'peer', viaTrustedProxy: true, suspicious };
 }
 
+/**
+ * O visitante não pôde ser identificado? (o IP resolvido é um proxy: da Cloudflare, da rede interna ou da conexão).
+ * Nesse caso o servidor NÃO atribui os pedidos a esse IP (senão todos os visitantes dividiriam um contador): usa o grupo
+ * "sem-ip" com limites ampliados e deixa a proteção para os tetos globais.
+ */
+export function isUnattributed(r: ClientIp, cfg: ClientIpConfig): boolean {
+  return inCidrs(r.ip, [...cfg.trusted, ...cfg.cloudflare]) || (r.viaTrustedProxy && r.source === 'peer');
+}
+
 /** Chave do contador: IPv4 inteiro; IPv6 pelo prefixo /64 */
 export function bucketKey(ip: string): string {
   const p = parseIp(ip);
@@ -158,4 +178,24 @@ export function bucketKey(ip: string): string {
   const hextets: string[] = [];
   for (let i = 7; i >= 4; i--) hextets.push(((p.value >> BIG(i * 16)) & 0xffffn).toString(16));
   return `${hextets.join(':')}::/64`;
+}
+
+// Memória da resolução: o mesmo visitante repete os mesmos cabeçalhos a cada atualização (a cada 60 s), então a conta
+// (comparação com faixas de IP) é refeita só quando algo muda. Limitada em tamanho; descartada por inteiro ao encher.
+const memo = new WeakMap<ClientIpConfig, Map<string, ClientIp>>();
+const MEMO_MAX = 20_000;
+export function resolveClientIpMemo(
+  peer: string | undefined,
+  headers: { 'x-forwarded-for'?: string | string[]; 'x-real-ip'?: string | string[]; 'cf-connecting-ip'?: string | string[] },
+  cfg: ClientIpConfig
+): ClientIp {
+  let m = memo.get(cfg);
+  if (!m) { m = new Map(); memo.set(cfg, m); }
+  const k = `${peer}|${headers['x-forwarded-for']}|${headers['x-real-ip']}|${headers['cf-connecting-ip']}`;
+  const hit = m.get(k);
+  if (hit) return hit;
+  const r = resolveClientIp(peer, headers, cfg);
+  if (m.size >= MEMO_MAX) m.clear();
+  m.set(k, r);
+  return r;
 }

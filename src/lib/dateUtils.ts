@@ -116,3 +116,24 @@ export function getBrasiliaLastUpdatedString(dateInput?: string | number | Date)
   return `Atualizado às ${time}`;
 }
 
+/** Acima disso (minutos) a leitura do rio é tratada como desatualizada (a ANA publica a cada 15 min; mesmo corte do /health). */
+export const READING_STALE_MINUTES = 60;
+
+/**
+ * Texto do horário da leitura do rio: SEMPRE a hora real da medição (nunca a do servidor nem a do navegador).
+ * Leitura recente: "Atualizado às 15:30". Leitura velha: "Desatualizado: última leitura 05:15 (há 10 h)", com a data
+ * quando não é de hoje. Texto que não é data (valores antigos do banco) volta como veio.
+ */
+export function getReadingLabel(measuredAt?: string | number | Date | null, nowMs: number = Date.now()): string {
+  if (measuredAt === undefined || measuredAt === null || measuredAt === '') return 'Aguardando leitura';
+  const ms = new Date(measuredAt as any).getTime();
+  if (Number.isNaN(ms)) return typeof measuredAt === 'string' ? measuredAt : 'Aguardando leitura';
+  const ageMin = Math.max(0, Math.round((nowMs - ms) / 60000));
+  if (ageMin <= READING_STALE_MINUTES) return getBrasiliaLastUpdatedString(ms);
+  const time = getBrasiliaTimeString(ms);
+  const sameDay = new Date(ms).toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE }) === new Date(nowMs).toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE });
+  const when = sameDay ? time : `${new Date(ms).toLocaleDateString('pt-BR', { timeZone: BRASILIA_TIMEZONE, day: '2-digit', month: '2-digit' })} ${time}`;
+  const ago = ageMin < 120 ? `${ageMin} min` : ageMin < 48 * 60 ? `${Math.round(ageMin / 60)} h` : `${Math.round(ageMin / 1440)} dias`;
+  return `Desatualizado: última leitura ${when} (há ${ago})`;
+}
+

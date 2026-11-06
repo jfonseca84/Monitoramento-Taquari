@@ -175,6 +175,28 @@ try {
     await ctl('/__fail?on=0');
   }
 
+  section('8. Atrás da Cloudflare (produção real): visitante identificado pelo CF-Connecting-IP; não identificado vai para o grupo "sem-ip"');
+  {
+    const wg = await startWorker({});
+    await request(wg.port, '/api/telemetry', { ip: '10.4.0.1' }); await sleep(300);
+    const raw = (headers, p = `/api/history/series?cityId=${LAJ}&timeframe=24h`) => new Promise((res) => { const r = http.request({ host: '127.0.0.1', port: wg.port, path: p, headers }, (x) => { x.resume(); x.on('end', () => res(x.statusCode)); }); r.on('error', () => res(0)); r.end(); });
+    const cfHeaders = (client) => ({ 'x-forwarded-for': '104.16.10.20, 46.151.194.130', 'x-real-ip': '104.16.10.20', ...(client ? { 'cf-connecting-ip': client } : {}) });
+    // Cloudflare entrega o visitante: o limite de 300/min vale POR VISITANTE, e visitantes diferentes não se atrapalham
+    const same = {}; for (let i = 0; i < 350; i++) { const s = await raw(cfHeaders('179.127.139.57')); same[s] = (same[s] || 0) + 1; }
+    check('mesmo visitante (CF-Connecting-IP) passa de 300/min: 429 a partir do 301º', same[200] === 300 && same[429] === 50, JSON.stringify(same));
+    const other = await raw(cfHeaders('179.127.139.58'));
+    check('outro visitante pela MESMA Cloudflare não é afetado (200)', other === 200, `status ${other}`);
+    // visitantes diferentes, mesmo IP de Cloudflare: cada um com seu contador
+    const many2 = {}; for (let i = 0; i < 400; i++) { const s = await raw(cfHeaders(fakeIp(i + 300000))); many2[s] = (many2[s] || 0) + 1; }
+    check('400 visitantes diferentes pela mesma Cloudflare: nenhum 429', many2[200] === 400, JSON.stringify(many2));
+    // sem CF-Connecting-IP: não identificado -> grupo "sem-ip" com limite ampliado (300 x 50), em vez de derrubar todos no IP da Cloudflare
+    const un = {}; for (let i = 0; i < 1200; i += 100) { const rs = await Promise.all(Array.from({ length: 100 }, () => raw(cfHeaders(null)))); rs.forEach((s) => { un[s] = (un[s] || 0) + 1; }); }
+    check('visitantes NÃO identificados (sem CF-Connecting-IP): 1.200 pedidos sem 429 (grupo "sem-ip" com limite ampliado)', un[200] === 1200, JSON.stringify(un));
+    const h = await health(wg);
+    check('/health informa como o IP foi obtido e quantos ficaram sem identificação', h.http.clientIp.unattributed >= 1200 && h.http.clientIp.bySource['cf-connecting-ip'] > 700, JSON.stringify(h.http.clientIp));
+    wg.stop();
+  }
+
   if (PEAK) {
     section('6. Pico de pedidos simultâneos com 10 mil visitantes (chegada em 30 s)');
     const we = await startWorker({});

@@ -49,6 +49,11 @@ interface LoadOpts<T> {
   fallback?: T;
   /** Rótulo para o registro de falhas. */
   label?: string;
+  /**
+   * Só quando NÃO há dado anterior e há `fallback`: espera a carga por no máximo este tempo (ms). Passado o prazo, responde o
+   * fallback na hora e a carga segue em segundo plano preenchendo o cache. Evita que fonte externa lenta/fora do ar prenda os visitantes.
+   */
+  coldWaitMs?: number;
 }
 
 const SNAPSHOT_DIR = process.env.CACHE_SNAPSHOT_DIR || path.join(os.tmpdir(), 'taquari-cache');
@@ -109,7 +114,22 @@ export class CacheService {
         return entry.data;
       }
     }
+    if (!entry && o.coldWaitMs && o.fallback !== undefined) {
+      const job = this.refreshEntry(store, key, o, load, entry);
+      job.catch(() => undefined);
+      const quick = await Promise.race([job.then((data) => ({ data })), new Promise<null>((r) => setTimeout(() => r(null), o.coldWaitMs))]);
+      if (quick) return quick.data;
+      LoggerService.warn(this.PREFIX, `${o.label || store.name}: fonte lenta no primeiro pedido (>${o.coldWaitMs} ms); respondendo vazio por ora e carregando em segundo plano`);
+      return o.fallback;
+    }
     return this.refreshEntry(store, key, o, load, entry);
+  }
+
+  /** O dado já está em cache (de verdade)? Usado para não deixar a Cloudflare guardar uma resposta provisória. */
+  public static hasCached(kind: 'riverFlow' | 'damFlow'): boolean {
+    const store = kind === 'riverFlow' ? this.riverFlowCache : this.damFlowCache;
+    const e = store.get('all');
+    return !!e && !(e.bytes === 0 && e.retryAt); // entrada provisória (fallback após falha) não conta
   }
 
   private static refreshEntry<T>(
@@ -228,9 +248,21 @@ export class CacheService {
         }
       }
 
+      // Cidade sem leitura entre as 300 mais recentes (estação parada há horas): busca a ÚLTIMA leitura dela, para mostrar o horário
+      // REAL da medição e não o do último processamento (cities.updated_at é renovado a cada ciclo da coleta, mesmo sem leitura nova).
+      const lastReadingOf = new Map<string, any>();
+      const missing = dbCities.filter((c: any) => !latestMap.has(String(c.id))).slice(0, 12);
+      if (missing.length > 0) {
+        const found = await Promise.all(missing.map((c: any) =>
+          client.from('river_levels').select('city_id, level, recorded_at, trend, rate_of_change').eq('city_id', c.id).order('recorded_at', { ascending: false }).limit(1)
+            .then((r: any) => (r.error ? null : r.data?.[0] ?? null), () => null)
+        ));
+        for (const row of found) if (row?.city_id) lastReadingOf.set(String(row.city_id), row);
+      }
+
       // Mescla cidades com as últimas leituras de nível
       const citiesMerged = dbCities.map((city: any) => {
-        const latest = latestMap.get(String(city.id));
+        const latest = latestMap.get(String(city.id)) ?? lastReadingOf.get(String(city.id));
         return {
           ...city,
           current_level: latest?.level ?? city.current_level ?? 0,
@@ -762,7 +794,7 @@ export class CacheService {
    * última leitura válida dela em vez de trocar por "indisponível".
    */
   public static getDamFlow(): Promise<any[]> {
-    return this.cachedLoad(this.damFlowCache, 'all', { ttlMs: this.DAM_FLOW_TTL_MS, label: 'Vazão das barragens', fallback: [] }, async (prev) => {
+    return this.cachedLoad(this.damFlowCache, 'all', { ttlMs: this.DAM_FLOW_TTL_MS, label: 'Vazão das barragens', fallback: [], coldWaitMs: envMs('COLD_WAIT_MS', 4000) }, async (prev) => {
     const BOLETIM_THRESHOLD_M3S = 1000;
 
     const results = await Promise.all(
@@ -874,7 +906,7 @@ export class CacheService {
    * escreve em cities/river_levels. Uma ida à ANA por vez, mesmo com milhares de acessos.
    */
   public static getRiverFlow(): Promise<any[]> {
-    return this.cachedLoad(this.riverFlowCache, 'all', { ttlMs: this.RIVER_FLOW_TTL_MS, fallback: [], label: 'Vazão do rio' }, async () => {
+    return this.cachedLoad(this.riverFlowCache, 'all', { ttlMs: this.RIVER_FLOW_TTL_MS, fallback: [], label: 'Vazão do rio', coldWaitMs: envMs('COLD_WAIT_MS', 4000) }, async () => {
       const { FlowCollector } = await import('../collectors/flow.collector.js');
       return FlowCollector.collectAll();
     });

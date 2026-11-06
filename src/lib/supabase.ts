@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { City, Station, NewsItem, NewsSource, AlertItem, SystemLog, Sponsor, LevelTrend, LevelStatus, AdminUser, AlertSubscriber, AlertNotification, AlertStats, AlertHistoryItem, AlertDispatchItem, CityCamera, SiteSettings, PageLayoutConfig } from '../types';
 import { INITIAL_CITIES, INITIAL_STATIONS, INITIAL_NEWS, INITIAL_ALERTS, INITIAL_LOGS, INITIAL_SPONSORS, INITIAL_CITY_CAMERAS, INITIAL_SUBSCRIBERS, generateHistoryForCity, calculateStatusLevel } from '../data/initialData';
 import { getCityThresholds } from '../data/cityThresholds';
-import { BRASILIA_TIMEZONE, getBrasiliaLastUpdatedString, getBrasiliaTimeString } from './dateUtils';
+import { BRASILIA_TIMEZONE, getBrasiliaLastUpdatedString, getBrasiliaTimeString, getReadingLabel } from './dateUtils';
 
 const getEnvVar = (key: string): string => {
   try {
@@ -681,10 +681,10 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
 
     const trend = (latestMeasurement?.trend || dbCity?.trend || initCity.trend || 'estavel') as LevelTrend;
 
-    const rawLastUpdated = latestMeasurement?.recorded_at || dbCity?.updated_at || dbCity?.last_updated || initCity.last_updated;
+    const rawLastUpdated = latestMeasurement?.recorded_at || dbCity?.last_updated || dbCity?.updated_at || initCity.last_updated;
     const last_updated = rawLastUpdated && rawLastUpdated !== 'Atualizando...'
-      ? getBrasiliaLastUpdatedString(rawLastUpdated)
-      : getBrasiliaLastUpdatedString();
+      ? getReadingLabel(rawLastUpdated)
+      : getReadingLabel(null);
 
     const status_level = calculateStatusLevel(current_level, { normal: normal_level, attention: attention_level, alert: alert_level, flood: flood_level }, trend, rate_of_change);
 
@@ -743,7 +743,7 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
       const rawRate = latestMeasurement?.rate_of_change ?? dbCity.rate_of_change;
       const rate_of_change = typeof rawRate === 'number' && !isNaN(rawRate) ? rawRate : (Number(rawRate) || 0);
       const trend = (latestMeasurement?.trend || dbCity.trend || 'estavel') as LevelTrend;
-      const rawLastUpdated = latestMeasurement?.recorded_at || dbCity.updated_at || dbCity.last_updated;
+      const rawLastUpdated = latestMeasurement?.recorded_at || dbCity.last_updated || dbCity.updated_at;
       const status_level = calculateStatusLevel(current_level, { normal: normal_level, attention: attention_level, alert: alert_level, flood: flood_level }, trend, rate_of_change);
 
       const cityImage = getBestImage(dbCity.image, dbCity.image_url, 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1200&q=80');
@@ -768,7 +768,7 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
         rate_of_change,
         trend,
         status_level,
-        last_updated: getBrasiliaLastUpdatedString(rawLastUpdated),
+        last_updated: getReadingLabel(rawLastUpdated),
         updated_at: rawLastUpdated,
         normal_level,
         attention_level,

@@ -48,7 +48,14 @@ function encode(data: unknown): Encoded {
     if (memo) return memo;
   }
   const json = Buffer.from(JSON.stringify(data) ?? 'null', 'utf8');
-  const etag = `"${crypto.createHash('sha1').update(json).digest('base64url').slice(0, 20)}"`;
+  // O ETag identifica o CONTEÚDO: as horas de renovação do cache (cachedAt/expiresAt, diferentes em cada instância) ficam
+  // de fora. Assim, duas instâncias com o mesmo conteúdo geram o mesmo ETag e o navegador recebe 304 de qualquer uma delas.
+  let basis: Buffer = json;
+  if (isObj && !Array.isArray(data) && typeof (data as any).cachedAt === 'string' && typeof (data as any).expiresAt === 'string') {
+    const { cachedAt: _c, expiresAt: _e, ...content } = data as Record<string, unknown>;
+    basis = Buffer.from(JSON.stringify(content) ?? 'null', 'utf8');
+  }
+  const etag = `"${crypto.createHash('sha1').update(basis).digest('base64url').slice(0, 20)}"`;
   const enc: Encoded = { json, etag };
   if (isObj) encodedMemo.set(data as object, enc);
   return enc;

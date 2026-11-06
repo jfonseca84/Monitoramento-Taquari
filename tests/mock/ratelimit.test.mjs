@@ -102,7 +102,7 @@ try {
     check('rota desconhecida: 121º pedido recebe 429', r.limited === 10, JSON.stringify(r));
     const ip2 = newIp();
     const st = []; for (let i = 0; i < 125; i++) st.push(await post('/api/telemetry', ip2));
-    check('POST numa rota pública NÃO ganha a isenção (cai no limite de 120/min)', st.filter((s) => s === 429).length === 5, `${st.filter((s) => s === 429).length} bloqueios em 125`);
+    check('POST numa rota pública nunca é atendido: 405 em todas as 125 tentativas (antes caía no limite de 120/min)', st.every((s) => s === 405), `405 em ${st.filter((s) => s === 405).length} de 125`);
   }
 
   section('7. Controle de concorrência');

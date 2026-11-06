@@ -89,7 +89,7 @@ function once(port, urlPath, ip, headers) {
       let bytes = 0;
       const chunks = [];
       res.on('data', (c) => { bytes += c.length; chunks.push(c); });
-      res.on('end', () => resolve({ status: res.statusCode, ms: performance.now() - t0, bytes, hbytes: res.rawHeaders.reduce((a, h) => a + h.length + 2, 0) + 17, body: Buffer.concat(chunks), etag: res.headers['etag'], encoding: res.headers['content-encoding'] }));
+      res.on('end', () => resolve({ status: res.statusCode, ms: performance.now() - t0, bytes, hbytes: res.rawHeaders.reduce((a, h) => a + h.length + 2, 0) + 17, body: Buffer.concat(chunks), etag: res.headers['etag'], encoding: res.headers['content-encoding'], headers: res.headers }));
     });
     // Recusas na hora de CONECTAR vêm do limite de conexões novas simultâneas do sistema operacional de teste (Windows)
     req.on('error', (e) => resolve({ status: 0, ms: performance.now() - t0, bytes: 0, body: Buffer.alloc(0), error: e.message, code: e.code }));

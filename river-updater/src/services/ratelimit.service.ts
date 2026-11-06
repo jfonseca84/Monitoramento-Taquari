@@ -36,6 +36,10 @@ export const POLICY: Record<RouteClass, { perIpPerMin: number; globalPerMin?: nu
   admin: { perIpPerMin: envInt('RL_ADMIN_PER_MIN', 10), globalPerMin: envInt('RL_ADMIN_GLOBAL_PER_MIN', 30) },
   default: { perIpPerMin: envInt('RL_DEFAULT_PER_MIN', 120) }
 };
+/** Chamadas ao assistente de IA (serviço pago) por dia, somando todos os IPs: limita o custo máximo mesmo sob ataque */
+export const COSTLY_DAILY_MAX = envInt('RL_COSTLY_DAILY', 3000);
+let costlyDay = { day: '', n: 0 };
+
 /** Requisições /api/* em andamento ao mesmo tempo no processo inteiro (acima disso: 503 imediato, sem trabalho) */
 export const MAX_INFLIGHT_GLOBAL = envInt('RL_GLOBAL_CONCURRENT', 2000);
 /** Requisições simultâneas por IP (todas as rotas /api/*) */
@@ -96,7 +100,8 @@ export interface Verdict {
 }
 
 /** Decide se a requisição pode seguir. Se allowed, chame `release()` quando a resposta acabar. */
-export function checkRequest(ip: string, method: string | undefined, pathname: string): Verdict {
+/** `scale` multiplica os limites POR IP (usado só pelo grupo "sem-ip", quando o visitante não pôde ser identificado). */
+export function checkRequest(ip: string, method: string | undefined, pathname: string, scale = 1): Verdict {
   const klass = classifyRoute(method, pathname);
   const pol = POLICY[klass];
   const now = Date.now();
@@ -110,14 +115,19 @@ export function checkRequest(ip: string, method: string | undefined, pathname: s
     return { allowed: false, klass, reason, status, retryAfter };
   };
 
-  if (bump(hits, `${klass}|${ip}`, now) > pol.perIpPerMin) return deny('ip-rate', 429);
+  if (bump(hits, `${klass}|${ip}`, now) > pol.perIpPerMin * scale) return deny('ip-rate', 429);
+  if (klass === 'costly') {
+    const day = new Date(now).toISOString().slice(0, 10);
+    if (costlyDay.day !== day) costlyDay = { day, n: 0 };
+    if (++costlyDay.n > COSTLY_DAILY_MAX) return deny('global-rate', 429, 3600);
+  }
   if (pol.globalPerMin) {
     const g = globalHits.get(klass);
     if (!g || now - g.windowStart > WINDOW_MS) globalHits.set(klass, { count: 1, windowStart: now });
     else if (++g.count > pol.globalPerMin) return deny('global-rate', 429);
   }
   if (inflightTotal >= MAX_INFLIGHT_GLOBAL) return deny('process-concurrency', 503, 2);
-  if ((inflightByIp.get(ip) || 0) >= MAX_CONCURRENT_PER_IP) return deny('ip-concurrency', 429, 5);
+  if ((inflightByIp.get(ip) || 0) >= MAX_CONCURRENT_PER_IP * scale) return deny('ip-concurrency', 429, 5);
   if (pol.maxConcurrentGlobal && (inflightGlobal.get(klass) || 0) >= pol.maxConcurrentGlobal) return deny('global-concurrency', 503, 5);
 
   inflightByIp.set(ip, (inflightByIp.get(ip) || 0) + 1);
@@ -141,6 +151,8 @@ export function rateLimitStats() {
     policy: Object.fromEntries(Object.entries(POLICY).map(([k, v]) => [k, { ...v }])),
     maxConcurrentPerIp: MAX_CONCURRENT_PER_IP,
     maxInflightGlobal: MAX_INFLIGHT_GLOBAL,
+    costlyToday: costlyDay.n,
+    costlyDailyMax: COSTLY_DAILY_MAX,
     inflightNow: inflightTotal,
     inflightPeak,
     trackedIps: hits.size,
