@@ -109,7 +109,7 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
           : STATUS_COLORS.normal;
 
   return (
-    <section className={`${SURFACE_A} ${SECTION_PAD} pt-8 pb-14 flex flex-col gap-[30px]`}>
+    <section className={`${SURFACE_A} ${SECTION_PAD} pt-4 pb-14 flex flex-col gap-3`}>
       <div className="leading-[1.2]">
         <div className="text-lg font-light">Nível ao</div>
         <div className="text-[26px] font-extrabold">Longo do dia</div>
