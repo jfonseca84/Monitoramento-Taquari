@@ -150,7 +150,7 @@ export const RiverLevelDetailModal: React.FC<RiverLevelDetailModalProps> = ({
                 {selectedCity.river || 'Rio Taquari'}
               </span>
               <span>•</span>
-              <span className="truncate">atualizado {selectedCity.last_updated && selectedCity.last_updated !== 'Atualizando...' ? selectedCity.last_updated : getBrasiliaLastUpdatedString()}</span>
+              <span className="truncate">{selectedCity.last_updated && selectedCity.last_updated !== 'Atualizando...' ? selectedCity.last_updated : getBrasiliaLastUpdatedString()}{selectedCity.check_stale && selectedCity.measure_line ? ` · ${selectedCity.measure_line}` : ''}</span>
             </div>
             <ReadingSourceNote city={selectedCity} showSource className="text-[11px] text-slate-400 mt-1 leading-snug" />
             <p className="text-[11px] sm:text-xs font-semibold text-red-400/90 mt-1">

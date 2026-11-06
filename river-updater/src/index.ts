@@ -307,6 +307,14 @@ function startHttpServer() {
       }
     }
 
+    // Época dos dados em cache: o navegador pergunta só por ela a cada ciclo e busca o conteúdo apenas quando ela muda. Nunca guardada em cache.
+    if (pathname === '/api/epoch') {
+      CacheService.getTelemetryData().catch(() => undefined); // mantém a renovação por validade como antes (não espera)
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ epoch: CacheService.getEpoch() }));
+      return;
+    }
+
     if (pathname === '/api/telemetry' || pathname === '/api/bootstrap') {
       CacheService.getTelemetryData()
         .then((data) => sendJson(req, res, data, pub(30)))

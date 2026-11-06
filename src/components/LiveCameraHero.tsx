@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { City } from '../types';
-import { getBrasiliaDateString, getBrasiliaTimeString, getReadingLabel } from '../lib/dateUtils';
+import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { fetchCityHistory } from '../lib/supabase';
 import { getCityThresholds } from '../data/cityThresholds';
 import { Layers } from 'lucide-react';
 import { hasFloodMaps } from '../data/floodMaps';
 import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlowData';
-import { readingSourceNote } from '../lib/readingSource';
+import { checkInfo } from '../lib/checkTime';
 import { useRefreshTick } from '../lib/refreshBus';
 import { CitySearchHeader } from './CitySearchHeader';
 import {
@@ -171,15 +171,13 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   const reading = latestReading;
   // Hora REAL da última medição da cidade (vem na telemetria). Antes vinha só de uma busca que procurava a leitura com o MESMO nível na
   // tela e só era refeita quando o nível mudava: com o rio parado no mesmo valor, o horário ficava velho até recarregar a página.
-  const cityReadingIso = selectedCity.updated_at && !isNaN(new Date(selectedCity.updated_at).getTime()) ? selectedCity.updated_at : null;
-  const readingDate = cityReadingIso ?? (reading && !isNaN(new Date(reading.recorded_at).getTime()) ? reading.recorded_at : null);
-  const sourceNote = readingSourceNote(selectedCity);
+  // Horário principal = última CONSULTA bem-sucedida (checked_at); o horário real da medição só aparece quando a consulta está desatualizada
+  const checkIso = selectedCity.checked_at && !isNaN(new Date(selectedCity.checked_at).getTime()) ? selectedCity.checked_at : null;
+  const checkState = checkInfo(selectedCity);
   // Formato: "23/09/2026 • Última atualização às 06h40" (a fonte fica no rodapé)
-  const readingLabel = selectedCity.reading_time_confirmed === false
-    ? 'Última leitura: sem horário de medição confirmado (dado histórico)'
-    : readingDate
-      ? `${getBrasiliaDateString(readingDate)} • Última atualização às ${getBrasiliaTimeString(readingDate).replace(':', 'h')}`
-      : 'Última atualização: --';
+  const readingLabel = checkIso && !checkState.stale
+    ? `${getBrasiliaDateString(checkIso)} • Atualizado às ${getBrasiliaTimeString(checkIso).replace(':', 'h')}`
+    : checkState.label;
 
   const quotas = [
     { label: 'Cota normal', value: thresholds.attention, prefix: 'até ', color: STATUS_COLORS.normal },
@@ -244,12 +242,8 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           {readingLabel}
         </div>
 
-        {(sourceNote.sourceLine || sourceNote.sharedGaugeLine || sourceNote.fallbackLine) && (
-          <div className={`text-[13px] leading-snug ${MUTED}`} data-testid="reading-source">
-            {sourceNote.sourceLine && <div>{sourceNote.sourceLine}</div>}
-            {sourceNote.sharedGaugeLine && <div>{sourceNote.sharedGaugeLine}</div>}
-            {sourceNote.fallbackLine && <div>{sourceNote.fallbackLine}</div>}
-          </div>
+        {checkState.stale && checkState.measureLine && (
+          <div className={`text-[13px] leading-snug ${MUTED}`} data-testid="measure-line">{checkState.measureLine}</div>
         )}
 
         {(() => {
@@ -258,7 +252,6 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           return (
             <div className={`text-[15px] ${MUTED}`}>
               Vazão do rio: <strong className="font-extrabold text-[var(--hm-text)]">{riverFlowFmt(flow.vazaoM3s)} m³/s</strong>
-              <span className="text-[13px]" data-testid="flow-time"> · {getReadingLabel(flow.recordedAt)}</span>
             </div>
           );
         })()}

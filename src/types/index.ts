@@ -30,6 +30,13 @@ export interface City {
   reading_fallback?: boolean;
   /** false = a última leitura gravada só tem horário de CONSULTA (registro antigo): o site não mostra horário de medição */
   reading_time_confirmed?: boolean;
+  /** Última consulta bem-sucedida do sistema a esta estação (ISO). Nunca é o horário da medição. */
+  checked_at?: string | null;
+  /** Horário REAL da última medição da régua (ISO). Não muda quando só consultamos de novo. */
+  measured_at?: string | null;
+  /** "Última leitura na régua: HH:mm": só quando a consulta está desatualizada */
+  measure_line?: string | null;
+  check_stale?: boolean;
   /** Régua física compartilhada por mais de uma cidade (Lajeado, Estrela e Cruzeiro do Sul: ANA 86879300, em Estrela) */
   shared_gauge?: { code: string; name: string; members: string[] };
   current_level?: number;

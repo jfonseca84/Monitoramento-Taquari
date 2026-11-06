@@ -89,16 +89,17 @@ export class CronService {
 
         // Leituras e gráficos históricos em cache ficariam até 5-10 min atrás da coleta: descarta agora
         CacheService.invalidateReadings();
-
-        // Renovação automática do cache em memória após atualização do worker
-        try {
-          await CacheService.refreshTelemetryCache();
-        } catch (cacheErr: any) {
-          LoggerService.warn('SYNC', `Erro ao renovar cache pós-coleta: ${cacheErr?.message || cacheErr}`);
-        }
       } else {
         LoggerService.error('ERROR', `Falha na sincronização: ${result.errors.join('; ')}`);
         HealthService.markExecutionFailure(result.errors.join('; '), result.durationMs);
+      }
+
+      // Renovação do cache em memória depois de QUALQUER ciclo concluído (também com erro em alguma estação): as estações que responderam
+      // já tiveram nível e/ou horário da consulta gravados, e o site precisa vê-los. Se nada mudou, o cache mantém o mesmo conteúdo (e a época).
+      try {
+        await CacheService.refreshTelemetryCache();
+      } catch (cacheErr: any) {
+        LoggerService.warn('SYNC', `Erro ao renovar cache pós-coleta: ${cacheErr?.message || cacheErr}`);
       }
 
       this.isExecuting = false;

@@ -232,6 +232,20 @@ export class SupabaseService {
     return existingSet;
   }
 
+  /**
+   * Registra SÓ o horário da última consulta bem-sucedida da estação (cities.updated_at), sem tocar em nível, tendência nem status.
+   * Usado quando a fonte respondeu com leitura válida mas ela não é mais nova que a já gravada (a régua ainda não mediu de novo):
+   * o nível e o horário da medição ficam como estão, e o site mostra que continuamos consultando.
+   */
+  public static async touchCityCheckTime(cityId: string, isoTime: string): Promise<boolean> {
+    const { error } = await this.getClient().from('cities').update({ updated_at: isoTime }).eq('id', cityId);
+    if (error) {
+      LoggerService.warn(this.PREFIX, `Erro ao registrar a hora da consulta da cidade ${cityId}: ${error.message}`);
+      return false;
+    }
+    return true;
+  }
+
   public static async updateCityState(cityId: string, payload: {
     current_level: number;
     trend: string;

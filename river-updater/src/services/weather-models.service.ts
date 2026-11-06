@@ -1,5 +1,6 @@
 import { SupabaseService, DBCity } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
+import { bumpDataEpoch } from './data-epoch.js';
 
 /**
  * Resumo da previsão por modelo (europeu, alemão, americano) e avaliação de qual deles mais se aproxima da
@@ -87,10 +88,12 @@ export class WeatherModelsService {
     const nowMs = Date.now();
     const snapshots: any[] = [];
     const today = brtDate(nowMs);
+    let changed = false;
 
     for (const [cityId, series] of seriesByCity) {
       const models = summarize(series, nowMs);
       this.cities.set(cityId, { cityId, updatedAt: issuedAtIso, models });
+      changed = true;
       for (const model of MODELS) {
         for (const d of models[model].days) {
           const lead = Math.round((Date.parse(`${d.date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000);
@@ -99,6 +102,7 @@ export class WeatherModelsService {
         }
       }
     }
+    if (changed) bumpDataEpoch(); // modelos de previsão renovados em memória: o navegador deve buscar de novo
 
     try {
       for (let i = 0; i < snapshots.length; i += 500) {

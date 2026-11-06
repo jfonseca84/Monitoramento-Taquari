@@ -1,3 +1,4 @@
+import { getDataEpoch, bumpDataEpoch } from './data-epoch.js';
 import { SupabaseService } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { DAM_STATIONS, fetchCeranDamRows, parseCeranDate } from '../collectors/dam.collector.js';
@@ -161,6 +162,16 @@ export class CacheService {
     return !!e && !(e.bytes === 0 && e.retryAt); // entrada provisória (fallback após falha) não conta
   }
 
+  // ---- Época dos dados: muda SEMPRE que o servidor passa a ter conteúdo novo em algum cache (telemetria com leitura nova ou nova consulta
+  // bem-sucedida da estação; vazão, barragens, chuva, previsão, eventos de cheia). O navegador pergunta só por ela (GET /api/epoch, ~30 bytes,
+  // sem consulta ao banco) e só então busca e redesenha as telas: a atualização é disparada pelo cache, não pelo relógio do navegador.
+  public static getEpoch(): string { return getDataEpoch(); }
+  private static bumpEpoch(): void { bumpDataEpoch(); }
+  private static sameContent(a: unknown, b: unknown): boolean {
+    if (a === b) return true;
+    try { const sa = JSON.stringify(a); return sa.length < 2_000_000 && sa === JSON.stringify(b); } catch { return false; }
+  }
+
   private static refreshEntry<T>(
     store: BoundedCache<Entry<T>>,
     key: string,
@@ -174,6 +185,8 @@ export class CacheService {
         const data = await load(prev?.data);
         const bytes = approxBytes(data);
         store.set(key, { data, cachedAt: Date.now(), bytes, version }, bytes);
+        // Dados derivados das leituras (gráficos, histórico) são versionados e acompanham a telemetria; os demais avisam o navegador quando mudam
+        if (!o.versioned && !(prev && this.sameContent(prev.data, data))) this.bumpEpoch();
         return data;
       } catch (err: any) {
         const retryAt = Date.now() + this.RETRY_AFTER_FAIL_MS;
@@ -309,8 +322,13 @@ export class CacheService {
           current_level: latest?.level ?? city.current_level ?? 0,
           rate_of_change: latest?.rate_of_change ?? city.rate_of_change ?? 0,
           trend: latest?.trend ?? city.trend ?? 'estavel',
+          // DOIS horários distintos (nunca um no lugar do outro):
+          //  - measured_at: quando a régua registrou a última medição (horário real, não muda quando só consultamos de novo)
+          //  - checked_at:  última consulta bem-sucedida desta estação (cities.updated_at, renovado a cada ciclo com resposta válida, com ou sem nível novo)
+          measured_at: confirmed ? confirmed.recorded_at : null,
+          checked_at: city.updated_at ?? null,
           last_updated: confirmed ? confirmed.recorded_at : null,
-          updated_at: confirmed ? confirmed.recorded_at : null,
+          updated_at: city.updated_at ?? null,
           ...(confirmed ? {} : { reading_time_confirmed: false }),
           // Rótulo ÚNICO: a fonte EFETIVA da leitura exibida; sem leitura identificada, o rótulo da cidade (cities.source_origin)
           source_origin: sourceLabelFromOrigin(confirmed?.source_origin) ?? publicSourceLabel(city.source_origin),
@@ -332,6 +350,7 @@ export class CacheService {
         return this.telemetryCache;
       }
       this.telemetryContentKey = contentKey;
+      this.bumpEpoch();
 
       const cachedAt = new Date(now).toISOString();
       const expiresAt = new Date(now + this.TTL_MS).toISOString();

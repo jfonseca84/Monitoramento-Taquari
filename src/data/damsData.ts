@@ -49,7 +49,7 @@ const DAM_FLOW_MEMO_MS = 20 * 1000;
 export function fetchDamFlow(): Promise<DamFlow[]> {
   const now = Date.now();
   if (damFlowMemo && now - damFlowMemo.at < DAM_FLOW_MEMO_MS) return damFlowMemo.promise;
-  const promise = fetch('/api/dam-flow')
+  const promise = fetch('/api/dam-flow', { cache: 'no-cache' })
     .then((r) => (r.ok ? r.json() : []))
     .then((data) => (Array.isArray(data) ? (data as DamFlow[]) : []))
     .catch(() => []);

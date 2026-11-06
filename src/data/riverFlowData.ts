@@ -19,7 +19,7 @@ const RIVER_FLOW_MEMO_MS = 20 * 1000;
 export function fetchRiverFlow(): Promise<RiverFlowReading[]> {
   const now = Date.now();
   if (riverFlowMemo && now - riverFlowMemo.at < RIVER_FLOW_MEMO_MS) return riverFlowMemo.promise;
-  const promise = fetch('/api/river-flow')
+  const promise = fetch('/api/river-flow', { cache: 'no-cache' })
     .then((r) => (r.ok ? r.json() : []))
     .then((data) => (Array.isArray(data) ? (data as RiverFlowReading[]) : []))
     .catch(() => []);

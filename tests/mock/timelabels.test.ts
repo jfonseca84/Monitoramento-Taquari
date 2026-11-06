@@ -42,8 +42,8 @@ try {
 
   console.log('\n=== M3. Horário de consulta nunca aparece como horário de medição');
   check('Lajeado: a "última leitura" é a de horário CONFIRMADO (14,50 m, minuto cheio), não a linha de consulta mais nova (14,90 m)', cL.current_level === 14.5 && Date.parse(cL.last_updated) === real, JSON.stringify({ n: cL.current_level, t: cL.last_updated }));
-  check('Lajeado: updated_at também é o horário da medição (não o da coleta) e não há marca de "não confirmado"', Date.parse(cL.updated_at) === real && cL.reading_time_confirmed === undefined);
-  check('Estrela (só linhas de consulta): sem horário de medição confirmado (last_updated e updated_at nulos), com a marca reading_time_confirmed=false', cE.last_updated === null && cE.updated_at === null && cE.reading_time_confirmed === false, JSON.stringify({ l: cE.last_updated, u: cE.updated_at, c: cE.reading_time_confirmed }));
+  check('Lajeado: measured_at é o horário da MEDIÇÃO; checked_at/updated_at são a CONSULTA (cities.updated_at), sempre separados; sem marca de "não confirmado"', Date.parse(cL.measured_at) === real && Date.parse(cL.checked_at) !== real && cL.updated_at === cL.checked_at && cL.reading_time_confirmed === undefined, JSON.stringify({ m: cL.measured_at, c: cL.checked_at }));
+  check('Estrela (só linhas de consulta): sem horário de medição confirmado (last_updated e measured_at nulos; a CONSULTA continua informada), com a marca reading_time_confirmed=false', cE.last_updated === null && cE.measured_at === null && cE.reading_time_confirmed === false && typeof cE.checked_at === 'string', JSON.stringify({ l: cE.last_updated, u: cE.updated_at, c: cE.reading_time_confirmed }));
   check('Estrela continua aparecendo, com o último nível conhecido (14,80 m) só como dado histórico', cE.current_level === 14.8);
   const ser = j(await get(w.port, `/api/history/series?cityId=${LAJ.id}&timeframe=24h`));
   check('gráfico (série 24 h) NÃO traz a linha com horário de consulta', ser.length === 1 && ser[0].level === 14.5 && Date.parse(ser[0].recorded_at) === real, JSON.stringify(ser.map((p: any) => [p.recorded_at, p.level])));

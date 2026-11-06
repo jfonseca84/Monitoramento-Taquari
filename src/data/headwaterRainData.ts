@@ -25,7 +25,7 @@ const HEADWATER_RAIN_MEMO_MS = 20 * 1000;
 export function fetchHeadwaterRain(): Promise<HeadwaterRainSummary[]> {
   const now = Date.now();
   if (headwaterRainMemo && now - headwaterRainMemo.at < HEADWATER_RAIN_MEMO_MS) return headwaterRainMemo.promise;
-  const promise = fetch('/api/headwater-rain')
+  const promise = fetch('/api/headwater-rain', { cache: 'no-cache' })
     .then((r) => (r.ok ? r.json() : []))
     .then((data) => (Array.isArray(data) ? (data as HeadwaterRainSummary[]) : []))
     .catch(() => []);

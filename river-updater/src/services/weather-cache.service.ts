@@ -1,6 +1,7 @@
 import { SupabaseService, DBCity } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { BoundedCache, approxBytes } from './cache-kit.js';
+import { bumpDataEpoch } from './data-epoch.js';
 
 /**
  * Cache em memória da previsão do tempo, no mesmo modelo do cache dos níveis (CacheService).
@@ -108,7 +109,10 @@ export class WeatherCacheService {
       }
     });
 
-    if (renewed > 0) this.cachedAt = Date.now();
+    if (renewed > 0) {
+      this.cachedAt = Date.now();
+      bumpDataEpoch(); // chuva/previsão renovadas: o navegador deve buscar de novo
+    }
     LoggerService.info(PREFIX, `Cache do clima renovado: ${renewed} cidades atualizadas, ${kept} mantidas (${Date.now() - started}ms)`);
   }
 

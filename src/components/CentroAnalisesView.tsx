@@ -1280,7 +1280,11 @@ export const CentroAnalisesView: React.FC<CentroAnalisesViewProps> = ({
         rate_of_change: foundCity.rate_of_change ?? baseMock?.rate_of_change ?? 0.01,
         status_level: (foundCity.status_level as any) || baseMock?.status_level || 'normal',
         trend: (foundCity.trend as any) || baseMock?.trend || 'estavel',
-        last_updated: foundCity.reading_time_confirmed === false ? 'Sem horário de medição confirmado' : (foundCity.last_updated || baseMock?.last_updated || 'Em tempo real'),
+        last_updated: foundCity.last_updated || baseMock?.last_updated || 'Em tempo real',
+        checked_at: foundCity.checked_at,
+        measured_at: foundCity.measured_at,
+        measure_line: foundCity.measure_line,
+        check_stale: foundCity.check_stale,
         reading_source: foundCity.reading_source,
         reading_fallback: foundCity.reading_fallback,
         shared_gauge: foundCity.shared_gauge,
@@ -1518,7 +1522,7 @@ export const CentroAnalisesView: React.FC<CentroAnalisesViewProps> = ({
 
       try {
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m,precipitation,rain`;
-        const res = await fetch(url);
+        const res = await fetch(url, { cache: 'no-cache' });
         if (!res.ok) throw new Error('Falha na requisição de clima');
         const data = await res.json();
 
@@ -2182,11 +2186,11 @@ export const CentroAnalisesView: React.FC<CentroAnalisesViewProps> = ({
               <ReadingSourceNote city={currentStation as any} showSource className="w-full text-right text-[10px] text-slate-500 dark:text-slate-400 leading-snug" />
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-[#040814] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800">
                 <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                <span>{lastRefreshedAt ? 'Dados consultados em' : 'Última leitura'}: <strong className="text-slate-800 dark:text-slate-200 font-semibold">
+                <span>{lastRefreshedAt ? 'Dados consultados em: ' : ''}<strong className="text-slate-800 dark:text-slate-200 font-semibold">
                   {lastRefreshedAt
                     ? lastRefreshedAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
                     : (currentStation.last_updated || 'Em tempo real')}
-                </strong></span>
+                </strong>{(currentStation as any).check_stale && (currentStation as any).measure_line ? <span className="ml-2">{(currentStation as any).measure_line}</span> : null}</span>
                 <button
                   type="button"
                   onClick={() => refreshWeatherData(currentStation.db_id)}
