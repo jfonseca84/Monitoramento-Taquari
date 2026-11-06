@@ -210,7 +210,7 @@ export const SituationDetailModal: React.FC<SituationDetailModalProps> = ({
                 </div>
                 <div className="flex items-center gap-1 text-xs text-slate-400 font-mono">
                   <Clock className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{activeCity.reading_time_confirmed === false ? 'Sem horário de medição confirmado' : `Atualizado às ${getBrasiliaTimeString(activeCity.updated_at || activeCity.last_updated)}`}</span>
+                  <span>{activeCity.last_updated}{activeCity.check_stale && activeCity.measure_line ? ` · ${activeCity.measure_line}` : ''}</span>
                 </div>
                 <ReadingSourceNote city={activeCity} showSource className="text-[11px] text-slate-400 leading-snug" />
               </div>

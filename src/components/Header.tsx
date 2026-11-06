@@ -46,10 +46,11 @@ const LOGO_DARK_IMG = '/images/logo-full-dark.png';
 // PREVIEW: nova logo (texto branco, fundo transparente). Fica sobre fundo escuro nos dois temas.
 // PNG transparente: texto escuro no tema claro, texto branco no tema escuro.
 const NEW_LOGO_ALT = 'Nível Rio Taquari — Monitoramento em tempo real';
-const Logo: React.FC<{ className?: string; invert?: boolean }> = ({ className }) => (
+// invert: logo sobre o bloco do cabeçalho (escuro no tema claro, claro no tema escuro): usa a versão de texto oposta à do tema.
+const Logo: React.FC<{ className?: string; invert?: boolean }> = ({ className, invert }) => (
   <>
-    <img src="/logo-nivel-rio-taquari-light-small.png" alt={NEW_LOGO_ALT} className={`${className} dark:hidden`} />
-    <img src="/logo-nivel-rio-taquari-small.png" alt={NEW_LOGO_ALT} className={`${className} hidden dark:block`} />
+    <img src="/logo-nivel-rio-taquari-light-small.png" alt={NEW_LOGO_ALT} className={`${className} ${invert ? 'hidden dark:block' : 'dark:hidden'}`} />
+    <img src="/logo-nivel-rio-taquari-small.png" alt={NEW_LOGO_ALT} className={`${className} ${invert ? 'dark:hidden' : 'hidden dark:block'}`} />
   </>
 );
 
@@ -121,7 +122,7 @@ export const Header: React.FC<HeaderProps> = ({
       <button
         type="button"
         onClick={() => setActiveTab('inicio')}
-        className="max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:justify-center lg:justify-self-stretch lg:self-stretch lg:-mb-px"
+        className="max-lg:hidden flex items-center min-w-[70px] flex-1 md:flex-none md:shrink-0 cursor-pointer lg:justify-center lg:justify-self-stretch lg:self-stretch lg:-mb-px lg:border-b lg:border-[#2B333D] lg:bg-[#1B222B] dark:lg:border-[#D5DAE0] dark:lg:bg-[#EFF1F3]"
       >
         <Logo className="h-10 w-auto" invert />
       </button>

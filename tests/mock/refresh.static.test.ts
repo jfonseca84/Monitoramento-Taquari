@@ -48,7 +48,6 @@ check('nenhum deles usa supabase.from nem createClient', touched.every((f) => !/
 
 console.log('\n=== Origem da medição consistente em todos os painéis');
 const withNote: Array<[string, string, RegExp]> = [
-  ['Início (hero)', 'src/components/LiveCameraHero.tsx', /readingSourceNote\(selectedCity\)/],
   ['Gráfico "Nível ao longo do dia"', 'src/components/LevelChart.tsx', /<ReadingSourceNote city=\{selectedCity\}/],
   ['Detalhes técnicos da estação (cartão do mapa)', 'src/components/StationInfoCard.tsx', /readingSourceNote\(city\)/],
   ['Dados técnicos da estação', 'src/components/TechnicalData.tsx', /<ReadingSourceNote city=\{selectedCity\}/],
@@ -59,7 +58,8 @@ const withNote: Array<[string, string, RegExp]> = [
 ];
 for (const [name, file, re] of withNote) check(name, re.test(read(file)), file);
 check('o horário de coleta da tela do Centro de Análises não se chama mais "Atualizado em" (é o horário da consulta do navegador)', !/Atualizado em: <strong/.test(read('src/components/CentroAnalisesView.tsx')));
-check('registro sem horário de medição confirmado é identificado como tal no Início, no modal da situação e no Histórico', /sem horário de medição confirmado/.test(read('src/components/LiveCameraHero.tsx')) && /Sem horário de medição confirmado/.test(read('src/components/SituationDetailModal.tsx')) && /\(coleta\)/.test(read('src/components/HistoricoPage.tsx')));
+check('Início, modal da situação e Centro usam o horário da CONSULTA (checkInfo/last_updated) e mostram a medição só quando desatualizado; o Histórico marca "(coleta)" nas linhas legadas', /checkInfo\(selectedCity\)/.test(read('src/components/LiveCameraHero.tsx')) && /checkState\.stale && checkState\.measureLine/.test(read('src/components/LiveCameraHero.tsx')) && /check_stale && activeCity\.measure_line/.test(read('src/components/SituationDetailModal.tsx')) && /\(coleta\)/.test(read('src/components/HistoricoPage.tsx')));
+check('as linhas de origem da medição (fonte, régua compartilhada, fonte alternativa) NÃO são exibidas (SHOW_SOURCE_NOTES = false) e o Início não as renderiza', /SHOW_SOURCE_NOTES = false/.test(read('src/lib/readingSource.ts')) && !/reading-source/.test(read('src/components/LiveCameraHero.tsx')) && /if \(!SHOW_SOURCE_NOTES\) return null/.test(read('src/components/ReadingSourceNote.tsx')));
 
 const bad = checks.filter((c) => !c).length;
 console.log(`\nResumo: ${checks.length - bad}/${checks.length} verificações passaram.`);

@@ -276,7 +276,7 @@ async function main() {
     ];
     // Campos NOVOS e opcionais acrescentados depois (fonte real da leitura, aviso de fonte alternativa, régua compartilhada, estado do
     // enriquecimento). A comparação confere que NADA ALÉM deles mudou nas respostas dos endpoints existentes.
-    const NEW_FIELDS = ['reading_source', 'reading_fallback', 'shared_gauge', 'reading_time_confirmed', 'enrichment', 'enrichedAt'];
+    const NEW_FIELDS = ['reading_source', 'reading_fallback', 'shared_gauge', 'reading_time_confirmed', 'checked_at', 'measured_at', 'enrichment', 'enrichedAt'];
     const dropNew = (c) => { if (c && typeof c === 'object' && !Array.isArray(c)) { const k = { ...c }; for (const f of NEW_FIELDS) delete k[f]; return k; } return c; };
     const strip = (u, j) => {
       if (Array.isArray(j)) return j.map(dropNew);

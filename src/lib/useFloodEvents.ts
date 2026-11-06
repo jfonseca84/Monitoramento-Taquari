@@ -101,7 +101,7 @@ export function useFloodEvents(city: City | null | undefined): HistoricalFloodEv
   useEffect(() => {
     if (!city) return;
     let alive = true;
-    fetch(`/api/flood-events?cityId=${encodeURIComponent(city.id)}`)
+    fetch(`/api/flood-events?cityId=${encodeURIComponent(city.id)}`, { cache: 'no-cache' })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();

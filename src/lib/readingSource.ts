@@ -6,6 +6,9 @@
 //    continuam sendo localidades distintas na tela; só a origem da medição é identificada.
 import type { City } from '../types';
 
+/** As linhas de origem da medição (fonte, régua compartilhada, fonte alternativa) NÃO são exibidas no site (decisão do produto). Os dados continuam na API; mude para true só se for pedido. */
+export const SHOW_SOURCE_NOTES = false;
+
 export interface ReadingSourceNote {
   /** "Fonte: ANA" (ou null se a leitura não tem fonte identificada) */
   sourceLine: string | null;

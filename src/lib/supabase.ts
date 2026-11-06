@@ -1,3 +1,4 @@
+import { checkInfo } from './checkTime';
 import { createClient } from '@supabase/supabase-js';
 import { City, Station, NewsItem, NewsSource, AlertItem, SystemLog, Sponsor, LevelTrend, LevelStatus, AdminUser, AlertSubscriber, AlertNotification, AlertStats, AlertHistoryItem, AlertDispatchItem, CityCamera, SiteSettings, PageLayoutConfig } from '../types';
 import { INITIAL_CITIES, INITIAL_STATIONS, INITIAL_NEWS, INITIAL_ALERTS, INITIAL_LOGS, INITIAL_SPONSORS, INITIAL_CITY_CAMERAS, INITIAL_SUBSCRIBERS, generateHistoryForCity, calculateStatusLevel } from '../data/initialData';
@@ -681,14 +682,13 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
 
     const trend = (latestMeasurement?.trend || dbCity?.trend || initCity.trend || 'estavel') as LevelTrend;
 
-    // Sem horário de medição confirmado (registro antigo com horário de consulta): nenhum horário é apresentado como o da medição
-    const timeUnconfirmed = dbCity?.reading_time_confirmed === false;
-    const rawLastUpdated = timeUnconfirmed ? null : (latestMeasurement?.recorded_at || dbCity?.last_updated || dbCity?.updated_at || initCity.last_updated);
-    const last_updated = timeUnconfirmed
-      ? 'Sem horário de medição confirmado (dado histórico)'
-      : rawLastUpdated && rawLastUpdated !== 'Atualizando...'
-        ? getReadingLabel(rawLastUpdated)
-        : getReadingLabel(null);
+    // Dois horários distintos: checked_at = última consulta bem-sucedida do sistema; measured_at = última medição real da régua.
+    // O texto principal usa a CONSULTA (só vira "Desatualizado" depois de CHECK_STALE_MIN sem consulta bem-sucedida); a medição só aparece nesse caso.
+    const measuredRaw = dbCity?.measured_at ?? (dbCity?.reading_time_confirmed === false ? null : (latestMeasurement?.recorded_at || null));
+    const checkedRaw = dbCity?.checked_at ?? dbCity?.updated_at ?? null;
+    const check = checkInfo({ checked_at: checkedRaw, measured_at: measuredRaw });
+    const rawLastUpdated = checkedRaw;
+    const last_updated = checkedRaw ? check.label : initCity.last_updated && initCity.last_updated !== 'Atualizando...' ? initCity.last_updated : check.label;
 
     const status_level = calculateStatusLevel(current_level, { normal: normal_level, attention: attention_level, alert: alert_level, flood: flood_level }, trend, rate_of_change);
 
@@ -717,6 +717,10 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
       status_level,
       last_updated,
       updated_at: rawLastUpdated,
+      checked_at: checkedRaw,
+      measured_at: measuredRaw,
+      measure_line: check.measureLine,
+      check_stale: check.stale,
       reading_source: dbCity?.reading_source,
       reading_fallback: dbCity?.reading_fallback,
       reading_time_confirmed: dbCity?.reading_time_confirmed,
@@ -751,7 +755,10 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
       const rawRate = latestMeasurement?.rate_of_change ?? dbCity.rate_of_change;
       const rate_of_change = typeof rawRate === 'number' && !isNaN(rawRate) ? rawRate : (Number(rawRate) || 0);
       const trend = (latestMeasurement?.trend || dbCity.trend || 'estavel') as LevelTrend;
-      const rawLastUpdated = latestMeasurement?.recorded_at || dbCity.last_updated || dbCity.updated_at;
+      const measuredRaw = dbCity.measured_at ?? (dbCity.reading_time_confirmed === false ? null : (latestMeasurement?.recorded_at || null));
+      const checkedRaw = dbCity.checked_at ?? dbCity.updated_at ?? null;
+      const check = checkInfo({ checked_at: checkedRaw, measured_at: measuredRaw });
+      const rawLastUpdated = checkedRaw;
       const status_level = calculateStatusLevel(current_level, { normal: normal_level, attention: attention_level, alert: alert_level, flood: flood_level }, trend, rate_of_change);
 
       const cityImage = getBestImage(dbCity.image, dbCity.image_url, 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1200&q=80');
@@ -776,8 +783,12 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
         rate_of_change,
         trend,
         status_level,
-        last_updated: getReadingLabel(rawLastUpdated),
+        last_updated: check.label,
         updated_at: rawLastUpdated,
+        checked_at: checkedRaw,
+        measured_at: measuredRaw,
+        measure_line: check.measureLine,
+        check_stale: check.stale,
         reading_source: dbCity.reading_source,
         reading_fallback: dbCity.reading_fallback,
         reading_time_confirmed: dbCity.reading_time_confirmed,
@@ -798,6 +809,26 @@ export function mergeDbCitiesWithCatalog(dbCities: any[], latestRiverLevelsMap =
  * Busca consolidada (Bootstrap) de todos os dados essenciais da página inicial em 1 única chamada.
  * Utiliza o endpoint /api/telemetry com fallback transparente para o Supabase.
  */
+/**
+ * Época dos dados no servidor (muda quando algum cache do servidor ganha conteúdo novo). Resposta de ~30 bytes, sem cache e sem consulta ao banco.
+ * Devolve null se o servidor não respondeu (a atualização cai para a busca completa, que trata a falha).
+ */
+export async function fetchServerEpoch(): Promise<string | null> {
+  try {
+    const res = await fetch('/api/epoch', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data && typeof data.epoch === 'string' ? data.epoch : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Há dados do servidor em memória (a primeira carga já aconteceu)? */
+export function hasBootstrapInMemory(): boolean {
+  return !!cachedBootstrap && cachedBootstrap.source === 'server';
+}
+
 export async function fetchBootstrapData(
   forceRefresh = false,
   opts: { allowDirect?: boolean } = {}
@@ -818,7 +849,8 @@ export async function fetchBootstrapData(
   bootstrapInflight = (async (): Promise<BootstrapData> => {
     // 1. Servidor (cache do worker): única fonte dos visitantes
     try {
-      const res = await fetch('/api/telemetry');
+      // Busca forçada (a época do servidor mudou): o navegador revalida com If-None-Match; só recebe 304 se o conteúdo é o mesmo
+      const res = await fetch('/api/telemetry', forceRefresh ? { cache: 'no-cache' } : undefined);
       if (res.ok) {
         const data = await res.json();
         if (data && Array.isArray(data.cities)) {
@@ -1105,7 +1137,7 @@ export async function fetchWeatherModels(cityId: string, headwaterIds: string[] 
   if (!cityId) return null;
   const url = `/api/weather-models?city=${encodeURIComponent(cityId)}${headwaterIds.length ? `&hw=${headwaterIds.map(encodeURIComponent).join(',')}` : ''}`;
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { cache: 'no-cache' });
     if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return lastGoodModels.get(url) ?? null;
     const data = await res.json();
     if (data && data.cityId && data.models) {
@@ -1133,7 +1165,7 @@ export function fetchWeatherBundle(cityId: string, headwaterIds: string[] = []):
   let failed = false;
   const promise = (async () => {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { cache: 'no-cache' });
       if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
         const data = await res.json();
         if (data && data.cityId) {

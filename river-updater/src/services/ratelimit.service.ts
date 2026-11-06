@@ -47,6 +47,7 @@ export const MAX_CONCURRENT_PER_IP = envInt('RL_CONCURRENT_PER_IP', 200);
 
 /** GET sem parâmetro livre, resposta pronta no cache em memória do servidor */
 export const PUBLIC_CACHED_ROUTES = [
+  '/api/epoch',
   '/api/telemetry', '/api/bootstrap', '/api/cities', '/api/news', '/api/alerts',
   '/api/site-config', '/api/dam-flow', '/api/river-flow', '/api/headwater-rain'
 ];

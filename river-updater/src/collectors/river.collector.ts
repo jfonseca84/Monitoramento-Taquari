@@ -1074,6 +1074,9 @@ export class RiverCollector {
           const baseline = latestByStation.get(stationId);
           if (baseline && new Date(stPayload.ts || 0).getTime() <= baseline.tsMs) {
             skippedCount++;
+            // A fonte respondeu com leitura VÁLIDA (já validada na cadeia), só não há medição mais nova: a consulta foi bem-sucedida,
+            // então registra o horário dela (checked_at) sem mexer em nível nem no horário da medição.
+            await SupabaseService.touchCityCheckTime(cityId, new Date().toISOString());
             continue;
           }
 

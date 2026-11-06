@@ -103,7 +103,7 @@ function loadGeo(url: string): Promise<BasinFeature[]> {
   if (cached) return Promise.resolve(cached);
   let req = geoRequests.get(url);
   if (!req) {
-    req = fetch(url)
+    req = fetch(url, { cache: 'no-cache' })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();

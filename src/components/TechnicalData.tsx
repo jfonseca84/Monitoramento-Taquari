@@ -7,6 +7,7 @@ interface TechnicalDataProps {
 }
 
 import { ReadingSourceNote } from './ReadingSourceNote';
+import { rulerReadingText } from '../lib/checkTime';
 
 export const TechnicalData: React.FC<TechnicalDataProps> = ({ selectedCity }) => {
   const sourceText = selectedCity.reading_source || selectedCity.source_origin || 'SGB/SACE';
@@ -80,13 +81,13 @@ export const TechnicalData: React.FC<TechnicalDataProps> = ({ selectedCity }) =>
           </span>
         </div>
 
-        {/* FREQUÊNCIA DE ATUALIZAÇÃO */}
+        {/* HORA DA LEITURA (medição real da régua) */}
         <div className="flex items-center justify-between pb-2 dark:border-slate-800/80 border-slate-200 border-b">
           <div className="flex items-center gap-2 dark:text-slate-400 text-slate-500">
             <RefreshCw className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
-            <span>Atualização</span>
+            <span>Hora da leitura</span>
           </div>
-          <span className="font-semibold dark:text-white text-slate-900">A cada 5 minutos</span>
+          <span className="font-semibold dark:text-white text-slate-900 text-right">{rulerReadingText(selectedCity)}</span>
         </div>
 
         {/* PRECISÃO DO SENSOR */}

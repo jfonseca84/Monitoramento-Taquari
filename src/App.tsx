@@ -46,9 +46,10 @@ import { ComponentConfigModal } from './components/visualEditor/ComponentConfigM
 import { LayoutBehaviorWrapper } from './components/LayoutBehaviorWrapper';
 
 import { City, NewsItem, Timeframe, ChartDataPoint, AlertItem } from './types';
-import { fetchBootstrapData, fetchCities, fetchNews, fetchCityHistory, fetchAlerts, localStore, ConnectionStatusType } from './lib/supabase';
+import { fetchBootstrapData, fetchServerEpoch, hasBootstrapInMemory, fetchCities, fetchNews, fetchCityHistory, fetchAlerts, localStore, ConnectionStatusType } from './lib/supabase';
 import { REFRESH_MS, firstRefreshDelay, nextRefreshDelay, wakeDelay } from './lib/refreshSchedule';
 import { emitRefresh, useRefreshTick } from './lib/refreshBus';
+import { relabelCities } from './lib/checkTime';
 import { getBrasiliaFullDateTimeString } from './lib/dateUtils';
 import { AlertTriangle, X, Radio, Video, ChevronRight } from 'lucide-react';
 
@@ -286,9 +287,21 @@ export default function App() {
   // Load & Refresh All Data
   // isRealtimeTrigger = true: atualização em segundo plano (a cada 60 s, ao voltar para a aba, ao abrir o Histórico)
   const lastLoadAt = useRef(0);
+  // Época dos dados do servidor vista por último. A atualização é disparada pelo CACHE do servidor: a cada ciclo o navegador pergunta só pela
+  // época (~30 bytes); se ela não mudou, não há nada novo (não busca nada e não redesenha as telas); se mudou, busca tudo e avisa as telas.
+  const lastEpoch = useRef<string | null>(null);
   const loadData = async (isRealtimeTrigger = false): Promise<boolean> => {
     lastLoadAt.current = Date.now();
     let ok = false;
+    const epoch = await fetchServerEpoch();
+    if (isRealtimeTrigger && epoch && epoch === lastEpoch.current && hasBootstrapInMemory()) {
+      // Servidor sem conteúdo novo desde a última busca: só reavalia os textos que dependem do relógio (ex.: "Desatualizado" depois de 60 min
+      // sem consulta bem-sucedida). Mesmos objetos quando nada muda: nenhuma tela é redesenhada e nenhum dado válido é tocado.
+      setCities((prev) => relabelCities(prev));
+      setSelectedCity((prev) => (prev ? relabelCities([prev])[0] : prev));
+      setConnectionStatus('online');
+      return true;
+    }
     if (isRealtimeTrigger) {
       setIsSyncing(true);
       setConnectionStatus('updating');
@@ -327,6 +340,8 @@ export default function App() {
       // válido, marca "offline" e NÃO atualiza a hora (ela continua sendo a da última atualização real).
       if (bootstrap.source === 'server') {
         ok = true;
+        // Registra a época lida ANTES da busca: mudança ocorrida durante a busca é percebida no próximo ciclo
+        if (epoch) lastEpoch.current = epoch;
         // Avisa as telas que carregam dados próprios (cabeceiras, barragens, vazão, eventos de cheia, previsão, histórico): elas refazem a busca
         if (isRealtimeTrigger) emitRefresh();
         // A hora exibida é a da leitura MAIS RECENTE medida (não a de quando o navegador buscou): uma cópia antiga entregue pelo
