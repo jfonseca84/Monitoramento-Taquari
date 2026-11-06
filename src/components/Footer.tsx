@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Building2, PhoneCall, Clock } from 'lucide-react';
 import { Sponsor } from '../types';
-import { fetchSponsors } from '../lib/supabase';
+import { fetchSponsorsPublic } from '../lib/supabase';
 import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { LegalPopup, readTermsAccepted, writeTermsAccepted } from './LegalPopup';
@@ -37,7 +37,7 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
 
   const loadSponsors = async () => {
     try {
-      const data = await fetchSponsors(false); // Only active sponsors
+      const data = await fetchSponsorsPublic(); // Only active sponsors
       setSponsors(data);
     } catch (err) {
       console.error('Error fetching sponsors:', err);

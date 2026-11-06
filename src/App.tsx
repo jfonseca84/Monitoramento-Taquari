@@ -46,7 +46,8 @@ import { ComponentConfigModal } from './components/visualEditor/ComponentConfigM
 import { LayoutBehaviorWrapper } from './components/LayoutBehaviorWrapper';
 
 import { City, NewsItem, Timeframe, ChartDataPoint, AlertItem } from './types';
-import { fetchBootstrapData, fetchCities, fetchNews, fetchCityHistory, fetchAlerts, localStore, subscribeToRealtimeChanges, ConnectionStatusType } from './lib/supabase';
+import { fetchBootstrapData, fetchCities, fetchNews, fetchCityHistory, fetchAlerts, localStore, ConnectionStatusType } from './lib/supabase';
+import { REFRESH_MS, firstRefreshDelay, nextRefreshDelay, wakeDelay } from './lib/refreshSchedule';
 import { getBrasiliaFullDateTimeString } from './lib/dateUtils';
 import { AlertTriangle, X, Radio, Video, ChevronRight } from 'lucide-react';
 
@@ -281,7 +282,11 @@ export default function App() {
   }, [activeTab, selectedCity?.slug, basin, isAdminOpen, notFound]);
 
   // Load & Refresh All Data
-  const loadData = async (isRealtimeTrigger = false) => {
+  // isRealtimeTrigger = true: atualização em segundo plano (a cada 60 s, ao voltar para a aba, ao abrir o Histórico)
+  const lastLoadAt = useRef(0);
+  const loadData = async (isRealtimeTrigger = false): Promise<boolean> => {
+    lastLoadAt.current = Date.now();
+    let ok = false;
     if (isRealtimeTrigger) {
       setIsSyncing(true);
       setConnectionStatus('updating');
@@ -316,43 +321,66 @@ export default function App() {
         }
       }
 
-      setLastUpdatedText(getBrasiliaFullDateTimeString());
-      setConnectionStatus('online');
+      // Dado do servidor: online e hora atualizada. Servidor indisponível: continua mostrando o último dado
+      // válido, marca "offline" e NÃO atualiza a hora (ela continua sendo a da última atualização real).
+      if (bootstrap.source === 'server') {
+        ok = true;
+        // A hora exibida é a da leitura MAIS RECENTE medida (não a de quando o navegador buscou): uma cópia antiga entregue pelo
+        // cache nunca "rejuvenesce" o horário. Sem horário de medição válido, mantém o anterior.
+        const newestMs = Math.max(0, ...(bootstrap.cities || []).map((c: any) => Date.parse(c?.updated_at)).filter((n: number) => !Number.isNaN(n)));
+        if (newestMs > 0) setLastUpdatedText(getBrasiliaFullDateTimeString(newestMs));
+        setConnectionStatus('online');
+      } else {
+        setConnectionStatus('offline');
+      }
     } catch (e) {
       console.error('Error loading realtime telemetry data:', e);
       setConnectionStatus('offline');
     } finally {
       setIsSyncing(false);
     }
+    return ok;
   };
 
-  // Setup Realtime & Periodic Telemetry Sync
+  // Atualização automática: SEM conexão em tempo real com o banco. Cada visitante busca no cache do servidor
+  // 1 vez por minuto; o primeiro disparo é sorteado dentro do próprio minuto, então os visitantes ficam
+  // espalhados por todo o intervalo. Se a busca falhar, o intervalo dobra (até 5 min) com sorteio de ±25%
+  // (ver src/lib/refreshSchedule.ts). Os dados que não mudaram não geram corpo novo: o navegador pergunta
+  // com ETag e o servidor responde 304; o gráfico só é buscado de novo quando a leitura da cidade muda.
   useEffect(() => {
     loadData(false);
 
-    // Subscribe to Supabase Realtime (river_levels, cities, alerts)
-    const unsubscribe = subscribeToRealtimeChanges(
-      (table, payload) => {
-        console.log(`[Supabase Realtime Event] ${table}:`, payload);
-        loadData(true);
-      },
-      (status) => {
-        setConnectionStatus(status);
-      }
-    );
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      let ok = true;
+      if (document.visibilityState !== 'hidden' && navigator.onLine !== false) ok = await loadData(true);
+      failures = ok ? 0 : failures + 1;
+      timer = setTimeout(tick, nextRefreshDelay(failures));
+    };
+    timer = setTimeout(tick, firstRefreshDelay());
 
-    // Periodic safety fallback poll every 3 minutes (180,000 ms)
-    const fallbackInterval = setInterval(() => {
-      loadData(false);
-    }, 180000);
+    // Voltou para a aba / a internet voltou: se os dados têm mais de 1 minuto, atualiza (com atraso sorteado de
+    // até 15 s, para vários aparelhos que acordam juntos não baterem no servidor no mesmo instante).
+    let wake: ReturnType<typeof setTimeout> | undefined;
+    const refreshIfStale = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastLoadAt.current <= REFRESH_MS) return;
+      clearTimeout(wake);
+      wake = setTimeout(() => loadData(true), wakeDelay());
+    };
+    document.addEventListener('visibilitychange', refreshIfStale);
+    window.addEventListener('online', refreshIfStale);
 
     return () => {
-      unsubscribe();
-      clearInterval(fallbackInterval);
+      clearTimeout(timer);
+      clearTimeout(wake);
+      document.removeEventListener('visibilitychange', refreshIfStale);
+      window.removeEventListener('online', refreshIfStale);
     };
   }, []);
 
-  // Ao abrir a aba Histórico, busca os níveis mais recentes na hora (sem esperar o ciclo de 3 min nem o cache)
+  // Ao abrir a aba Histórico, busca os níveis mais recentes na hora (sem esperar o próximo ciclo de 1 min)
   const firstHistoricoLoad = useRef(true);
   useEffect(() => {
     if (activeTab !== 'historico') return;

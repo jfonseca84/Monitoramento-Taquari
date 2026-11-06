@@ -18,7 +18,16 @@
     "worker:monitor": "tsx river-updater/src/monitor.ts",
     "worker:test": "tsx river-updater/src/tests/worker.test.ts",
     "worker:simulate": "tsx river-updater/src/tests/cron_simulation.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "mock:supabase": "node tests/mock/mock-supabase.mjs",
+    "mock:build": "node tests/mock/run.mjs build",
+    "mock:worker": "node tests/mock/run.mjs worker",
+    "mock:stats": "node tests/mock/stats.mjs",
+    "mock:reset": "node tests/mock/stats.mjs --reset",
+    "mock:assert": "node tests/mock/stats.mjs --assert-anon-zero",
+    "test:phase1": "node tests/mock/phase1.test.mjs",
+    "test:phase3": "node tests/mock/phase3.test.mjs",
+    "test:ratelimit": "node tests/mock/ratelimit.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

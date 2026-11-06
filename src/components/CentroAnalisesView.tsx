@@ -85,7 +85,7 @@ import {
   CartesianGrid,
   Brush
 } from 'recharts';
-import { fetchCitiesDirect, normalizeCitySlug, fetchLatestWeatherReading, fetchWeatherHistory, fetchWeatherForecast, WeatherReadingRow, WeatherForecastRow } from '../lib/supabase';
+import { fetchCitiesPublic, normalizeCitySlug, fetchLatestWeatherReading, fetchWeatherHistory, fetchWeatherForecast, WeatherReadingRow, WeatherForecastRow } from '../lib/supabase';
 import { INITIAL_CITIES } from '../data/initialData';
 import { StatusDot } from './StatusDot';
 import { City } from '../types';
@@ -1211,7 +1211,7 @@ export const CentroAnalisesView: React.FC<CentroAnalisesViewProps> = ({
     async function loadData() {
       try {
         setLoadingData(true);
-        const data = await fetchCitiesDirect();
+        const data = await fetchCitiesPublic();
         if (isMounted && data && data.length > 0) {
           setSupabaseCities(data);
         }

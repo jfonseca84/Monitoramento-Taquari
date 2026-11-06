@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, MessageSquare, X, Send, User, Bot, Plus, Mic, ArrowUp, HelpCircle } from 'lucide-react';
 import { City } from '../types';
-import { fetchCitiesDirect } from '../lib/supabase';
+import { fetchCitiesPublic } from '../lib/supabase';
 
 interface AssistantChatWidgetProps {
   currentCityName?: string;
@@ -43,7 +43,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({ curren
     let isMounted = true;
     async function loadTelemetry() {
       try {
-        const cities = await fetchCitiesDirect();
+        const cities = await fetchCitiesPublic();
         if (isMounted && cities && cities.length > 0) {
           const match = cities.find(c => c.name.toLowerCase().includes(activeCityName.toLowerCase())) ||
                         cities.find(c => activeCityName.toLowerCase().includes(c.name.toLowerCase()));

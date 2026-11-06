@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { City, CityCamera, Sponsor } from '../types';
 import { INITIAL_CITIES } from '../data/initialData';
-import { fetchCamerasByCity, fetchCameras, fetchSponsors, normalizeCitySlug } from '../lib/supabase';
+import { fetchCamerasByCityPublic, fetchCamerasPublic, fetchSponsorsPublic, normalizeCitySlug } from '../lib/supabase';
 import {
   Search,
   Waves,
@@ -72,7 +72,7 @@ export const LiveCamerasView: React.FC<LiveCamerasViewProps> = ({
     let isMounted = true;
     async function loadSponsors() {
       try {
-        const data = await fetchSponsors(false);
+        const data = await fetchSponsorsPublic();
         if (isMounted && Array.isArray(data)) {
           setSponsors(data);
         }
@@ -116,7 +116,7 @@ export const LiveCamerasView: React.FC<LiveCamerasViewProps> = ({
     let isMounted = true;
     async function checkCitiesCameras() {
       try {
-        const allCams = await fetchCameras('all');
+        const allCams = await fetchCamerasPublic('all');
         if (isMounted && Array.isArray(allCams)) {
           const activeSlugs = new Set<string>();
           allCams.forEach((cam) => {
@@ -166,7 +166,7 @@ export const LiveCamerasView: React.FC<LiveCamerasViewProps> = ({
 
     async function loadCityCameras() {
       try {
-        const cityCams = await fetchCamerasByCity(activeCitySlug);
+        const cityCams = await fetchCamerasByCityPublic(activeCitySlug);
         if (isMounted) {
           setCameras(cityCams);
           setSelectedCamera(cityCams.length > 0 ? cityCams[0] : null);
