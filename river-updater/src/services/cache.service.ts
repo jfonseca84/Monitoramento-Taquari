@@ -1,3 +1,4 @@
+import { getDataEpoch, bumpDataEpoch } from './data-epoch.js';
 import { SupabaseService } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { DAM_STATIONS, fetchCeranDamRows, parseCeranDate } from '../collectors/dam.collector.js';
@@ -164,10 +165,8 @@ export class CacheService {
   // ---- Época dos dados: muda SEMPRE que o servidor passa a ter conteúdo novo em algum cache (telemetria com leitura nova ou nova consulta
   // bem-sucedida da estação; vazão, barragens, chuva, previsão, eventos de cheia). O navegador pergunta só por ela (GET /api/epoch, ~30 bytes,
   // sem consulta ao banco) e só então busca e redesenha as telas: a atualização é disparada pelo cache, não pelo relógio do navegador.
-  private static bootId = Date.now().toString(36);
-  private static epochCounter = 0;
-  public static getEpoch(): string { return `${this.bootId}.${this.epochCounter}`; }
-  private static bumpEpoch(): void { this.epochCounter++; }
+  public static getEpoch(): string { return getDataEpoch(); }
+  private static bumpEpoch(): void { bumpDataEpoch(); }
   private static sameContent(a: unknown, b: unknown): boolean {
     if (a === b) return true;
     try { const sa = JSON.stringify(a); return sa.length < 2_000_000 && sa === JSON.stringify(b); } catch { return false; }
