@@ -1,61 +1,68 @@
-// Testes da PROPOSTA de identificação de IP (clientip.service.ts). npx tsx tests/mock/clientip.test.ts
+// Testes da identificação de IP (clientip.service.ts), com a cadeia REAL observada no Railway. npx tsx tests/mock/clientip.test.ts
 import { resolveClientIp, configFromEnv, parseCidrList, bucketKey, DEFAULT_TRUSTED, type ClientIpConfig } from '../../river-updater/src/services/clientip.service.ts';
 
 const checks: Array<{ ok: boolean }> = [];
 const eq = (name: string, got: any, want: any) => { const ok = JSON.stringify(got) === JSON.stringify(want); checks.push({ ok }); console.log(`  ${ok ? '✔' : '✘'} ${name}${ok ? '' : `  — obtido ${JSON.stringify(got)}, esperado ${JSON.stringify(want)}`}`); };
 
-const railway: ClientIpConfig = { trusted: parseCidrList(DEFAULT_TRUSTED), cloudflare: [] };
-// Faixas de exemplo da Cloudflare (produção: copiar a lista oficial de cloudflare.com/ips para CLOUDFLARE_CIDRS)
-const cf: ClientIpConfig = { trusted: railway.trusted, cloudflare: parseCidrList('173.245.48.0/20, 103.21.244.0/22, 2400:cb00::/32') };
-const RW = '100.64.0.5'; // salto do Railway (rede interna)
-const ip = (peer: string, xff: string | string[] | undefined, cfg = railway, extra: any = {}) => resolveClientIp(peer, { 'x-forwarded-for': xff, ...extra }, cfg);
+const railway: ClientIpConfig = { trusted: parseCidrList(DEFAULT_TRUSTED), cloudflare: [], xffHops: 1 };
+const cf: ClientIpConfig = { trusted: railway.trusted, cloudflare: parseCidrList('173.245.48.0/20, 103.21.244.0/22, 2400:cb00::/32'), xffHops: 1 };
+const PEER = '100.64.0.2';       // conexão TCP observada no Railway
+const EDGE = '46.151.194.130';   // IP público do edge do Railway, último valor do X-Forwarded-For (observado)
+const run = (peer: string, xff: string | string[] | undefined, extra: any = {}, cfg = railway) => resolveClientIp(peer, { 'x-forwarded-for': xff, ...extra }, cfg);
+
+console.log('\n=== Observado no Railway (2026-11-05)');
+eq('requisição normal: XFF "179.127.139.57, edge" e X-Real-IP', run(PEER, `179.127.139.57, ${EDGE}`, { 'x-real-ip': '179.127.139.57' }).ip, '179.127.139.57');
+const forged = run('100.64.0.3', `179.127.139.57, ${EDGE}`, { 'x-real-ip': '179.127.139.57' });
+eq('requisição com XFF/X-Real-IP forjados: o edge sobrescreveu, vale o IP real', [forged.ip, forged.suspicious], ['179.127.139.57', false]);
+eq('Forwarded, CF-Connecting-IP e True-Client-IP forjados (passam pelo edge) são ignorados', run(PEER, `179.127.139.57, ${EDGE}`, { 'x-real-ip': '179.127.139.57', 'cf-connecting-ip': '4.4.4.4', forwarded: 'for=3.3.3.3', 'true-client-ip': '5.5.5.5' }).ip, '179.127.139.57');
 
 console.log('\n=== Cabeçalho ausente');
-eq('atrás do proxy, sem cabeçalho: usa o IP do salto', ip(RW, undefined).ip, '100.64.0.5');
-eq('conexão direta (IP público), sem cabeçalho: usa o IP da conexão', ip('203.0.113.9', undefined).ip, '203.0.113.9');
-eq('cabeçalho vazio', ip(RW, '').ip, '100.64.0.5');
+eq('atrás do proxy, sem cabeçalhos: usa o IP da conexão', run(PEER, undefined).ip, PEER);
+eq('conexão direta (IP público), sem cabeçalho', run('203.0.113.9', undefined).ip, '203.0.113.9');
+eq('cabeçalho vazio', run(PEER, '').ip, PEER);
+eq('só o edge no XFF (nada à esquerda): cai para X-Real-IP', run(PEER, EDGE, { 'x-real-ip': '198.51.100.7' }).ip, '198.51.100.7');
 
-console.log('\n=== Cabeçalho com um IP');
-eq('proxy confiável + 1 IP: esse IP', ip(RW, '198.51.100.7').ip, '198.51.100.7');
-eq('IPv6 de visitante', ip(RW, '2001:db8:1:2:3:4:5:6').ip, '2001:db8:1:2:3:4:5:6');
-eq('IPv4 com porta', ip(RW, '198.51.100.7:51234').ip, '198.51.100.7');
-eq('IPv4-mapeado normalizado', ip('::ffff:100.64.0.5', '198.51.100.7').ip, '198.51.100.7');
+console.log('\n=== Cabeçalho com um ou vários IPs');
+eq('XFF "visitante, edge"', run(PEER, `198.51.100.7, ${EDGE}`).ip, '198.51.100.7');
+eq('IPv6 de visitante', run(PEER, `2001:db8:1:2:3:4:5:6, ${EDGE}`).ip, '2001:db8:1:2:3:4:5:6');
+eq('IPv4 com porta', run(PEER, `198.51.100.7:51234, ${EDGE}`).ip, '198.51.100.7');
+eq('IPv4-mapeado na conexão', run('::ffff:100.64.0.2', `198.51.100.7, ${EDGE}`).ip, '198.51.100.7');
+eq('cabeçalho repetido (array) é unido', run(PEER, ['198.51.100.7', EDGE]).ip, '198.51.100.7');
 
-console.log('\n=== Cabeçalho com vários IPs');
-eq('visitante + salto interno do Railway: o visitante', ip(RW, '198.51.100.7, 100.64.0.9').ip, '198.51.100.7');
-eq('cadeia com dois saltos internos', ip(RW, '198.51.100.7, 100.64.0.9, 100.64.0.11').ip, '198.51.100.7');
-eq('cabeçalho repetido (array) é unido', ip(RW, ['198.51.100.7', '100.64.0.9']).ip, '198.51.100.7');
-
-console.log('\n=== Cabeçalho falsificado pelo cliente');
-eq('cliente forja 1.2.3.4 e o proxy acrescenta o IP real: vale o real', ip(RW, '1.2.3.4, 198.51.100.7').ip, '198.51.100.7');
-eq('cliente forja vários IPs', ip(RW, '1.1.1.1, 2.2.2.2, 3.3.3.3, 198.51.100.7').ip, '198.51.100.7');
-eq('cliente forja IP interno para se passar por proxy', ip(RW, '100.64.0.1, 198.51.100.7').ip, '198.51.100.7');
-eq('cliente forja texto: ignorado', ip(RW, 'evil, 198.51.100.7').ip, '198.51.100.7');
-const junk = ip(RW, '198.51.100.7, <script>');
-eq('lixo À DIREITA (não pode vir do proxy): não usa o texto, marca suspeito', [junk.ip, junk.suspicious], ['100.64.0.5', true]);
-eq('conexão DIRETA com cabeçalho forjado: ignorado', ip('203.0.113.9', '1.2.3.4').ip, '203.0.113.9');
-eq('conexão direta de IP "interno" fora da lista: ignorado', ip('10.0.0.5', '1.2.3.4').ip, '10.0.0.5');
+console.log('\n=== Cabeçalho falsificado pelo cliente (caso em que o edge ACRESCENTA em vez de sobrescrever)');
+eq('cliente escreve 1.2.3.4 antes: o valor forjado fica à esquerda e não é lido', run(PEER, `1.2.3.4, 198.51.100.7, ${EDGE}`).ip, '198.51.100.7');
+eq('cliente escreve vários IPs', run(PEER, `1.1.1.1, 2.2.2.2, 3.3.3.3, 198.51.100.7, ${EDGE}`).ip, '198.51.100.7');
+eq('cliente escreve IP interno para se passar por proxy', run(PEER, `100.64.0.1, 198.51.100.7, ${EDGE}`).ip, '198.51.100.7');
+eq('cliente escreve texto', run(PEER, `evil, 198.51.100.7, ${EDGE}`).ip, '198.51.100.7');
+const junk = run(PEER, `198.51.100.7, <script>, ${EDGE}`);
+eq('lixo logo antes do edge: não usa o texto, marca suspeito', [junk.ip, junk.suspicious], [PEER, true]);
+eq('conexão DIRETA com cabeçalho forjado: ignorado', run('203.0.113.9', '1.2.3.4').ip, '203.0.113.9');
+eq('conexão de IP privado fora da lista confiável: ignorado', run('10.0.0.5', '1.2.3.4').ip, '10.0.0.5');
+const disagree = run(PEER, `198.51.100.7, ${EDGE}`, { 'x-real-ip': '9.9.9.9' });
+eq('X-Real-IP discordando da cadeia: vale a cadeia e marca suspeito', [disagree.ip, disagree.suspicious], ['198.51.100.7', true]);
 const old = (xff: string) => xff.split(',')[0].trim();
-eq('(comparação) a lógica ATUAL aceitaria o IP forjado', old('1.2.3.4, 198.51.100.7'), '1.2.3.4');
+eq('(comparação) a lógica antiga, num caso de acréscimo, aceitaria o IP forjado', old(`1.2.3.4, 198.51.100.7, ${EDGE}`), '1.2.3.4');
 
-console.log('\n=== Proxy confiável configurado por variável de ambiente');
+console.log('\n=== Proxy confiável por variável de ambiente');
 const envCfg = configFromEnv({ TRUSTED_PROXY_CIDRS: '192.0.2.0/24' } as any);
-eq('proxy da lista: lê o cabeçalho', resolveClientIp('192.0.2.10', { 'x-forwarded-for': '198.51.100.7' }, envCfg).ip, '198.51.100.7');
-eq('proxy fora da lista: ignora', resolveClientIp('100.64.0.5', { 'x-forwarded-for': '198.51.100.7' }, envCfg).ip, '100.64.0.5');
-eq('lista de CIDR inválida não quebra (cai em nenhum proxy confiável)', configFromEnv({ TRUSTED_PROXY_CIDRS: 'lixo' } as any).trusted.length, 0);
+eq('proxy da lista: lê o cabeçalho', resolveClientIp('192.0.2.10', { 'x-forwarded-for': `198.51.100.7, ${EDGE}` }, envCfg).ip, '198.51.100.7');
+eq('proxy fora da lista: ignora', resolveClientIp(PEER, { 'x-forwarded-for': `198.51.100.7, ${EDGE}` }, envCfg).ip, PEER);
+eq('lista inválida não quebra', configFromEnv({ TRUSTED_PROXY_CIDRS: 'lixo' } as any).trusted.length, 0);
+eq('padrão: 1 salto no XFF', configFromEnv({} as any).xffHops, 1);
+eq('CLIENT_IP_XFF_HOPS=0 (sem proxy acrescentando)', configFromEnv({ CLIENT_IP_XFF_HOPS: '0' } as any).xffHops, 0);
 
-console.log('\n=== Cenário futuro com Cloudflare na frente do Railway');
-eq('cadeia visitante → Cloudflare → Railway: XFF "visitante, IP_da_Cloudflare"', ip(RW, '198.51.100.7, 173.245.48.1', cf).ip, '198.51.100.7');
-eq('com CF-Connecting-IP vindo da Cloudflare', ip(RW, '198.51.100.7, 173.245.48.1', cf, { 'cf-connecting-ip': '198.51.100.7' }).source, 'cf-connecting-ip');
-eq('visitante forja XFF e CF-Connecting-IP: a Cloudflare sobrescreve o dela; o forjado fica à esquerda', ip(RW, '9.9.9.9, 198.51.100.7, 173.245.48.1', cf, { 'cf-connecting-ip': '198.51.100.7' }).ip, '198.51.100.7');
-const fakeCf = ip(RW, '198.51.100.7', cf, { 'cf-connecting-ip': '1.2.3.4' });
+console.log('\n=== Cenário futuro: Cloudflare na frente do Railway (cadeia: visitante, Cloudflare, edge)');
+eq('com CLOUDFLARE_CIDRS: o visitante', run(PEER, `198.51.100.7, 173.245.48.1, ${EDGE}`, {}, cf).ip, '198.51.100.7');
+eq('com CF-Connecting-IP vindo da Cloudflare', run(PEER, `198.51.100.7, 173.245.48.1, ${EDGE}`, { 'cf-connecting-ip': '198.51.100.7' }, cf).source, 'cf-connecting-ip');
+eq('visitante forja XFF e CF-Connecting-IP: o forjado fica à esquerda', run(PEER, `9.9.9.9, 198.51.100.7, 173.245.48.1, ${EDGE}`, { 'cf-connecting-ip': '198.51.100.7' }, cf).ip, '198.51.100.7');
+const fakeCf = run(PEER, `198.51.100.7, ${EDGE}`, { 'cf-connecting-ip': '1.2.3.4' }, cf);
 eq('CF-Connecting-IP forjado por quem NÃO é Cloudflare: ignorado e marcado', [fakeCf.ip, fakeCf.suspicious], ['198.51.100.7', true]);
-eq('Cloudflare em IPv6', ip(RW, '2001:db8::7, 2400:cb00::1', cf).ip, '2001:db8:0:0:0:0:0:7');
-eq('ATENÇÃO: com Cloudflare na frente e CLOUDFLARE_CIDRS vazio, todos virariam o IP da Cloudflare (por isso a lista é obrigatória)', ip(RW, '198.51.100.7, 173.245.48.1', railway).ip, '173.245.48.1');
+eq('Cloudflare em IPv6', run(PEER, `2001:db8::7, 2400:cb00::1, ${EDGE}`, {}, cf).ip, '2001:db8:0:0:0:0:0:7');
+eq('ATENÇÃO: Cloudflare na frente e CLOUDFLARE_CIDRS vazio: todos virariam o IP da Cloudflare (a lista é obrigatória)', run(PEER, `198.51.100.7, 173.245.48.1, ${EDGE}`).ip, '173.245.48.1');
 
 console.log('\n=== Agrupamento IPv6');
 eq('IPv4 inalterado', bucketKey('198.51.100.7'), '198.51.100.7');
-eq('dois endereços do mesmo /64 dividem o contador', bucketKey('2001:db8:1:2:aaaa::1') === bucketKey('2001:db8:1:2:bbbb::2'), true);
+eq('mesmo /64 divide o contador', bucketKey('2001:db8:1:2:aaaa::1') === bucketKey('2001:db8:1:2:bbbb::2'), true);
 eq('/64 diferentes têm contadores diferentes', bucketKey('2001:db8:1:2::1') === bucketKey('2001:db8:1:3::1'), false);
 
 const failed = checks.filter((c) => !c.ok).length;

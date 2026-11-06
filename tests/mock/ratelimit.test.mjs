@@ -29,13 +29,13 @@ async function burst(p, ip, n, batch = 50) {
   return { ok, limited, other, first429 };
 }
 const post = (p, ip) => new Promise((resolve) => {
-  const r = http.request({ host: '127.0.0.1', port: w.port, path: p, method: 'POST', headers: { 'x-forwarded-for': ip, 'content-type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+  const r = http.request({ host: '127.0.0.1', port: w.port, path: p, method: 'POST', headers: { 'x-forwarded-for': ip + ', 46.151.194.130', 'x-real-ip': ip, 'content-type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
   r.on('error', () => resolve(0));
   r.end('{}');
 });
 /** Abre um POST que nunca termina (corpo incompleto): fica "em andamento" no servidor até o socket ser fechado */
 const hang = (p, ip) => new Promise((resolve) => {
-  const r = http.request({ host: '127.0.0.1', port: w.port, path: p, method: 'POST', headers: { 'x-forwarded-for': ip, 'content-length': '1000' }, agent: false }, (res) => { res.resume(); resolve({ status: res.statusCode, close: () => r.destroy() }); });
+  const r = http.request({ host: '127.0.0.1', port: w.port, path: p, method: 'POST', headers: { 'x-forwarded-for': ip + ', 46.151.194.130', 'x-real-ip': ip, 'content-length': '1000' }, agent: false }, (res) => { res.resume(); resolve({ status: res.statusCode, close: () => r.destroy() }); });
   r.on('error', () => resolve({ status: 0, close() {} }));
   r.write('{');
   setTimeout(() => resolve({ status: 'preso', close: () => r.destroy() }), 700);
@@ -121,7 +121,7 @@ try {
     // teto de simultâneos por IP: segundo servidor com o teto reduzido a 3 (o padrão é 200)
     const wb = await startWorker({ RL_CONCURRENT_PER_IP: '3', RL_COSTLY_PER_MIN: '1000', RL_COSTLY_GLOBAL_PER_MIN: '1000' });
     const hangB = (ip) => new Promise((resolve) => {
-      const r = http.request({ host: '127.0.0.1', port: wb.port, path: '/api/chat', method: 'POST', headers: { 'x-forwarded-for': ip, 'content-length': '1000' }, agent: false }, (res) => { res.resume(); resolve({ status: res.statusCode, close: () => r.destroy() }); });
+      const r = http.request({ host: '127.0.0.1', port: wb.port, path: '/api/chat', method: 'POST', headers: { 'x-forwarded-for': ip + ', 46.151.194.130', 'x-real-ip': ip, 'content-length': '1000' }, agent: false }, (res) => { res.resume(); resolve({ status: res.statusCode, close: () => r.destroy() }); });
       r.on('error', () => resolve({ status: 0, close() {} }));
       r.write('{');
       setTimeout(() => resolve({ status: 'preso', close: () => r.destroy() }), 600);

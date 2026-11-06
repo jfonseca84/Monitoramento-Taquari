@@ -85,7 +85,7 @@ export let connectRetries = 0;
 function once(port, urlPath, ip, headers) {
   return new Promise((resolve) => {
     const t0 = performance.now();
-    const req = http.request({ host: '127.0.0.1', port, path: urlPath, agent, headers: { 'x-forwarded-for': ip, ...headers } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: urlPath, agent, headers: { 'x-forwarded-for': ip + ', 46.151.194.130', 'x-real-ip': ip, ...headers } }, (res) => {
       let bytes = 0;
       const chunks = [];
       res.on('data', (c) => { bytes += c.length; chunks.push(c); });

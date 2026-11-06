@@ -1,15 +1,21 @@
 /**
- * PROPOSTA (não ligada ao servidor): identificação segura do IP do visitante.
+ * Identificação segura do IP do visitante, ajustada com a cadeia REAL observada no Railway (ver docs/validacao-ip-railway.md):
+ *   conexão TCP vinda de 100.64.0.x; X-Forwarded-For = "<visitante>, <IP público do edge do Railway>"; X-Real-IP = visitante.
+ *   O edge SOBRESCREVE X-Forwarded-For e X-Real-IP (valores forjados pelo cliente não chegam). Forwarded, CF-Connecting-IP e
+ *   True-Client-IP passam sem validação, então são ignorados, salvo CF-Connecting-IP com Cloudflare configurada.
  *
  * Regras:
- *  1. Cabeçalhos de encaminhamento só são lidos quando a conexão vem de um proxy CONFIÁVEL (o IP de quem abriu o
- *     socket está na lista TRUSTED_PROXY_CIDRS). Conexão direta de IP público: cabeçalhos ignorados.
- *  2. Em X-Forwarded-For a cadeia é percorrida da DIREITA para a ESQUERDA, pulando proxies confiáveis; o primeiro IP
- *     que não é proxy confiável é o visitante. Cada proxy confiável acrescenta o IP de quem se conectou a ele, então
- *     o que o visitante escreve fica à esquerda e nunca é lido. Não depende de contar saltos.
- *  3. Entrada que não é IP válido interrompe a leitura: usa o último IP válido já visto (nunca o texto do cliente).
- *  4. CF-Connecting-IP só vale se o salto imediatamente anterior estiver nas faixas da Cloudflare (CLOUDFLARE_CIDRS).
- *  5. IPv4-mapeado (::ffff:a.b.c.d) é normalizado; IPv6 é agrupado por /64 (um visitante controla um /64 inteiro).
+ *  1. Cabeçalhos de encaminhamento só são lidos quando quem abriu o socket é um proxy CONFIÁVEL (TRUSTED_PROXY_CIDRS;
+ *     padrão: 100.64.0.0/10 do Railway, observado, e loopback). Conexão direta de IP público: cabeçalhos ignorados.
+ *  2. Do X-Forwarded-For descartam-se os últimos `xffHops` valores (acrescentados pelos proxies confiáveis; observado: 1,
+ *     o edge do Railway). Do que sobra, percorre-se da direita para a esquerda pulando faixas confiáveis (Cloudflare, se
+ *     configurada); o primeiro IP restante é o visitante. O que o visitante escreve fica à esquerda e nunca é lido, mesmo
+ *     que o edge passe a acrescentar em vez de sobrescrever.
+ *  3. Entrada inválida interrompe a leitura (nunca se usa texto do cliente); sem cadeia utilizável, usa X-Real-IP e, por fim,
+ *     o IP da conexão. X-Real-IP e cadeia discordando marca a requisição como suspeita (usa a cadeia).
+ *  4. CF-Connecting-IP só vale se o salto anterior estiver nas faixas da Cloudflare (CLOUDFLARE_CIDRS). Sem a lista, com
+ *     Cloudflare na frente todos os visitantes viram o IP da Cloudflare: NÃO ativar Cloudflare sem preencher a lista.
+ *  5. IPv4-mapeado é normalizado; IPv6 é agrupado por /64.
  */
 
 export interface Cidr { family: 4 | 6; net: bigint; bits: number }
@@ -76,15 +82,18 @@ export interface ClientIpConfig {
   trusted: Cidr[];
   /** faixas da Cloudflare; vazio = Cloudflare ainda não está na frente do site */
   cloudflare: Cidr[];
+  /** quantos valores do FIM do X-Forwarded-For foram acrescentados por proxies confiáveis (Railway observado: 1) */
+  xffHops: number;
 }
 
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ClientIpConfig {
-  return { trusted: parseCidrList(env.TRUSTED_PROXY_CIDRS ?? DEFAULT_TRUSTED), cloudflare: parseCidrList(env.CLOUDFLARE_CIDRS) };
+  const hops = Number(env.CLIENT_IP_XFF_HOPS);
+  return { trusted: parseCidrList(env.TRUSTED_PROXY_CIDRS ?? DEFAULT_TRUSTED), cloudflare: parseCidrList(env.CLOUDFLARE_CIDRS), xffHops: Number.isInteger(hops) && hops >= 0 ? hops : 1 };
 }
 
 export interface ClientIp {
   ip: string;
-  source: 'peer' | 'x-forwarded-for' | 'cf-connecting-ip';
+  source: 'peer' | 'x-forwarded-for' | 'x-real-ip' | 'cf-connecting-ip';
   /** a conexão veio de um proxy confiável */
   viaTrustedProxy: boolean;
   /** cabeçalho presente porém inválido/incoerente: o valor lido não foi usado */
@@ -102,7 +111,7 @@ const norm = (raw: string): string => {
 
 export function resolveClientIp(
   peer: string | undefined,
-  headers: { 'x-forwarded-for'?: string | string[]; 'cf-connecting-ip'?: string | string[] },
+  headers: { 'x-forwarded-for'?: string | string[]; 'x-real-ip'?: string | string[]; 'cf-connecting-ip'?: string | string[] },
   cfg: ClientIpConfig
 ): ClientIp {
   const peerIp = norm(peer || 'unknown');
@@ -110,7 +119,8 @@ export function resolveClientIp(
   if (!inCidrs(peerIp, cfg.trusted)) return { ip: peerIp, source: 'peer', viaTrustedProxy: false, suspicious: false };
 
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v.join(',') : v ?? '');
-  const chain = first(headers['x-forwarded-for']).split(',').map((s) => s.trim()).filter(Boolean);
+  const full = first(headers['x-forwarded-for']).split(',').map((s) => s.trim()).filter(Boolean);
+  const chain = cfg.xffHops > 0 ? full.slice(0, Math.max(0, full.length - cfg.xffHops)) : full;
   let lastValid = peerIp;
   let suspicious = false;
   let found: string | null = null;
@@ -121,6 +131,12 @@ export function resolveClientIp(
     if (inCidrs(lastValid, allTrusted)) continue;
     found = lastValid;
     break;
+  }
+  const realIpRaw = first(headers['x-real-ip']).trim();
+  const realIp = realIpRaw && parseIp(realIpRaw) ? norm(realIpRaw) : null;
+  if (found && realIp && realIp !== found && !cfg.cloudflare.length) suspicious = true;
+  if (!found && realIp && !inCidrs(realIp, allTrusted) && !cfg.cloudflare.length) {
+    return { ip: realIp, source: 'x-real-ip', viaTrustedProxy: true, suspicious };
   }
 
   // Cloudflare: o IP do visitante vem em CF-Connecting-IP, mas só se o salto anterior é mesmo da Cloudflare
