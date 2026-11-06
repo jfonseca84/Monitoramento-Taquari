@@ -59,7 +59,16 @@ async function scenarioEtag(cities) {
   const s3 = await ser();
   check('leitura nova: o ETag da telemetria MUDA', t3.etag !== t2.etag, `em ~${waited} ms`);
   check('leitura nova: o conteúdo da telemetria é diferente', semOf(t3) !== semOf(t2));
-  check('leitura nova: o ETag da série do gráfico MUDA e o conteúdo traz o ponto novo', s3.etag !== s2.etag && JSON.parse(s3.body.toString()).length === JSON.parse(s2.body.toString()).length + 1);
+  // A série cobre uma janela deslizante de 24 h: se o relógio cruzar a fronteira de 5 min entre as duas leituras, o ponto mais
+  // antigo sai da janela ao mesmo tempo em que o novo entra (tamanho igual). Por isso o teste confere o que entrou e o que saiu,
+  // e não "tamanho + 1". (Causa comprovada: a janela deslizante, não o cache.)
+  const pts2 = JSON.parse(s2.body.toString()); const pts3 = JSON.parse(s3.body.toString());
+  const keys2 = new Set(pts2.map((p) => p.recorded_at)); const keys3 = new Set(pts3.map((p) => p.recorded_at));
+  const entrou = pts3.filter((p) => !keys2.has(p.recorded_at));
+  const saiu = pts2.filter((p) => !keys3.has(p.recorded_at));
+  check('leitura nova: o ETag da série do gráfico MUDA e o conteúdo traz o ponto novo (exatamente 1 ponto novo; só saem pontos antigos da borda da janela de 24 h)',
+    s3.etag !== s2.etag && entrou.length === 1 && entrou[0].recorded_at > pts2[pts2.length - 1].recorded_at && saiu.every((p) => p.recorded_at < pts3[0].recorded_at),
+    `entrou ${entrou.length}, saíram ${saiu.length}`);
   check('depois da leitura nova, a pergunta com o ETag antigo recebe 200 (conteúdo novo)', (await request(w.port, '/api/telemetry', { enc: 'identity', etag: t2.etag })).status === 200);
   const t3b = await tel();
   check('leitura nova: estabiliza (o ETag novo permanece igual nas leituras seguintes)', t3b.etag === t3.etag);

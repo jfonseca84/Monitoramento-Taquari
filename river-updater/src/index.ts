@@ -12,7 +12,7 @@ import { checkRequest, rateLimitStats } from './services/ratelimit.service.js';
 import { publicCache, browserOnlyCache } from './services/cache-policy.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
-import { sendJson, sendStaticCompressed, isCompressibleStatic } from './services/http-respond.js';
+import { sendJson, sendStaticCompressed, isCompressibleStatic, etagMatches } from './services/http-respond.js';
 import { WeatherCacheService } from './services/weather-cache.service.js';
 import { WeatherModelsService } from './services/weather-models.service.js';
 import { NewsCollector } from './collectors/news.collector.js';
@@ -432,7 +432,11 @@ function startHttpServer() {
     if (pathname === '/api/site-config') {
       CacheService.getPublicConfig()
         .then((data) => sendJson(req, res, data, browserOnlyCache(60)))
-        .catch((err) => sendJson(req, res, { error: err?.message || String(err) }, 'no-store', 500));
+        .catch((err) => {
+          // O detalhe (nome de tabela, mensagem do banco) fica só no log do servidor; o visitante recebe uma mensagem genérica
+          LoggerService.error('HTTP', `/api/site-config falhou: ${err?.message || err}`);
+          void sendJson(req, res, { error: 'Configuração temporariamente indisponível' }, 'no-store', 500);
+        });
       return;
     }
 
@@ -580,7 +584,7 @@ function startHttpServer() {
             const ifNoneMatch = req.headers['if-none-match'];
             const ifModifiedSince = req.headers['if-modified-since'];
 
-            if (ifNoneMatch === headers['ETag'] || (ifModifiedSince && new Date(ifModifiedSince) >= stats.mtime)) {
+            if (etagMatches(ifNoneMatch, headers['ETag'] as string) || (ifModifiedSince && new Date(ifModifiedSince) >= stats.mtime)) {
               res.writeHead(304, headers);
               res.end();
               return;
