@@ -9,6 +9,7 @@ import { CronService } from './scheduler/cron.service.js';
 import { HEADWATER_SLUGS } from './collectors/river.collector.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
 import { checkRequest, rateLimitStats } from './services/ratelimit.service.js';
+import { resolveClientIp, configFromEnv, bucketKey } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
 import { sendJson, sendStaticCompressed, isCompressibleStatic } from './services/http-respond.js';
 import { WeatherCacheService } from './services/weather-cache.service.js';
@@ -128,6 +129,7 @@ const CITY_PARAMS: Record<string, string[]> = {
   '/api/flood-events': ['cityId'], '/api/weather': ['city', 'hw'], '/api/weather-models': ['city', 'hw']
 };
 const MAX_CITY_IDS_PER_REQUEST = 40;
+const CLIENT_IP_CONFIG = configFromEnv();
 function cityIdsOf(pathname: string, url: URL, method: string | undefined): string[] {
   const params = CITY_PARAMS[pathname];
   if (!params || (method !== 'GET' && method !== 'HEAD')) return [];
@@ -165,7 +167,8 @@ function startHttpServer() {
     // Limite por IP e controle de concorrência, por CLASSE de rota (ver services/ratelimit.service.ts):
     // GETs públicos servidos do cache não sofrem o limite de 120/min; rotas caras, administrativas e escritas seguem rigorosas.
     if (pathname.startsWith('/api/') && !gated) {
-      const ip = (req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+      // IP do visitante pela cadeia de proxies validada no Railway (services/clientip.service.ts): nunca o valor escrito pelo cliente
+      const ip = bucketKey(resolveClientIp(req.socket.remoteAddress, req.headers as any, CLIENT_IP_CONFIG).ip);
       const verdict = checkRequest(ip, req.method, pathname);
       if (!verdict.allowed) {
         res.writeHead(verdict.status!, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(verdict.retryAfter ?? 60) });
@@ -345,6 +348,11 @@ function startHttpServer() {
       CacheService.getCityReadings(cityId, from, to)
         .then((data) => sendJson(req, res, data, 'public, max-age=30'))
         .catch((err) => {
+          if (err?.code === 'BUSY') {
+            res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '5' });
+            res.end(JSON.stringify({ error: err.message }));
+            return;
+          }
           res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
         });
@@ -475,6 +483,10 @@ function startHttpServer() {
       if (!stationCode) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'stationCode é obrigatório' }));
+        return;
+      }
+      if (!CacheService.isKnownDamStation(stationCode)) {
+        void sendJson(req, res, { error: 'Barragem não encontrada' }, 'no-store', 404);
         return;
       }
       CacheService.getDamHistory(stationCode)

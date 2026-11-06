@@ -112,7 +112,7 @@ let connectRetries = 0;
 function hitOnce(port, urlPath, ip, enc, headers) {
   return new Promise((resolve) => {
     const t0 = performance.now();
-    const req = http.request({ host: '127.0.0.1', port, path: urlPath, agent, headers: { 'accept-encoding': enc, 'x-forwarded-for': ip, ...headers } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: urlPath, agent, headers: { 'accept-encoding': enc, 'x-forwarded-for': ip + ', 46.151.194.130', 'x-real-ip': ip, ...headers } }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode, ms: performance.now() - t0, bytes: chunks.reduce((a, c) => a + c.length, 0), body: Buffer.concat(chunks), headers: res.headers }));
@@ -269,7 +269,7 @@ async function main() {
       `/api/weather?city=${LAJ}&hw=${EST},${ENC}`,
       `/api/weather-history?cityId=${LAJ}`,
       `/api/river-flow-history?cityId=${LAJ}`,
-      '/api/dam-history?stationCode=ABC',
+      '/api/dam-history?stationCode=UHCA',
       `/api/flood-events?cityId=${LAJ}`,
       '/api/headwater-rain',
       '/api/history', '/api/history?cityId=' // erros de validação

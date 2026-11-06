@@ -399,20 +399,60 @@ export class CacheService {
    * banco fora e sem cópia): deixa passar, como era antes.
    */
   public static async areKnownCityIds(ids: string[]): Promise<boolean> {
-    const known = () => new Set((this.telemetryCache?.cities || []).map((c: any) => String(c.id)));
-    if (!this.telemetryCache) {
-      // Lista ainda não carregada (servidor recém-iniciado): carrega em segundo plano e deixa passar, sem esperar nem
-      // consultar o banco duas vezes. Dura só até a primeira telemetria chegar.
-      this.getTelemetryData().catch(() => undefined);
-      return true;
+    const idsOf = (cities: any[] | undefined) => new Set((cities || []).map((c: any) => String(c.id)));
+    let set: Set<string> | null = this.telemetryCache ? idsOf(this.telemetryCache.cities) : null;
+
+    if (!set) {
+      // Servidor recém-iniciado. 1) cópia em disco da última telemetria válida (instantânea, não usa o banco);
+      // 2) senão, espera a primeira telemetria por até 1,5 s; 3) senão (banco fora e sem cópia), deixa passar e não
+      // volta a esperar por 30 s, para não atrasar nem duplicar a espera do pedido quando o banco está indisponível.
+      const snap = this.readSnapshot<TelemetryPayload>('telemetry');
+      if (snap && Array.isArray(snap.cities) && snap.cities.length > 0) {
+        set = idsOf(snap.cities);
+        this.getTelemetryData().catch(() => undefined); // renova em segundo plano
+      } else if (Date.now() < this.cityGateBypassUntil) {
+        return true;
+      } else {
+        await Promise.race([this.getTelemetryData().catch(() => undefined), new Promise((r) => setTimeout(r, 1500))]);
+        if (!this.telemetryCache) {
+          this.cityGateBypassUntil = Date.now() + 30_000;
+          return true;
+        }
+        set = idsOf(this.telemetryCache.cities);
+      }
     }
-    let set = known();
-    if (ids.every((id) => set.has(id))) return true;
-    if (Date.now() - this.telemetryCacheTime > 60_000) {
+    if (ids.every((id) => set!.has(id))) return true;
+
+    // Id desconhecido com a lista velha (>60 s): renova uma vez (compartilhada), para não recusar uma cidade criada agora
+    if (this.telemetryCache && Date.now() - this.telemetryCacheTime > 60_000) {
       try { await this.refreshTelemetryCache(); } catch { /* segue com a lista atual */ }
-      set = known();
+      set = idsOf(this.telemetryCache?.cities);
     }
-    return ids.every((id) => set.has(id));
+    return ids.every((id) => set!.has(id));
+  }
+  private static cityGateBypassUntil = 0;
+
+  /** Códigos das barragens conhecidas (lista fixa do coletor, sem consultar o banco) */
+  public static isKnownDamStation(code: string): boolean {
+    return DAM_STATIONS.some((s) => s.ceranCode === code);
+  }
+
+  // Consultas de leituras por intervalo de datas que NÃO estavam em cache: no máximo RL_READINGS_CONCURRENT (padrão 3) ao mesmo tempo e RL_READINGS_MISSES_PER_MIN por
+  // minuto no total (padrão 120). Pedidos já em cache não contam. Acima disso: erro "BUSY" (o servidor responde 503).
+  private static readingsLoads = 0;
+  private static readingsMissWindow = { start: 0, n: 0 };
+  private static async guardedReadingsLoad<T>(run: () => Promise<T>): Promise<T> {
+    const now = Date.now();
+    const max = Number(process.env.RL_READINGS_MISSES_PER_MIN) > 0 ? Number(process.env.RL_READINGS_MISSES_PER_MIN) : 120;
+    if (now - this.readingsMissWindow.start > 60_000) this.readingsMissWindow = { start: now, n: 0 };
+    const maxConc = Number(process.env.RL_READINGS_CONCURRENT) > 0 ? Number(process.env.RL_READINGS_CONCURRENT) : 3;
+    if (this.readingsLoads >= maxConc || ++this.readingsMissWindow.n > max) {
+      const e: any = new Error('Consulta de histórico ocupada. Tente novamente em instantes.');
+      e.code = 'BUSY';
+      throw e;
+    }
+    this.readingsLoads++;
+    try { return await run(); } finally { this.readingsLoads--; }
   }
 
   public static isValidSeriesTimeframe(tf: string): boolean {
@@ -472,7 +512,7 @@ export class CacheService {
       this.readingsCache,
       key,
       { ttlMs: settled ? 60 * 60 * 1000 : 0, versioned: !settled, label: 'Leituras' },
-      () => this.loadCityReadings(cityId, from, to, fromMs, toMs)
+      () => this.guardedReadingsLoad(() => this.loadCityReadings(cityId, from, to, fromMs, toMs))
     );
   }
 

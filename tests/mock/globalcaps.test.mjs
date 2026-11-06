@@ -3,6 +3,7 @@
 //   node tests/mock/globalcaps.test.mjs [--peak]     (--peak mede o pico de pedidos simultâneos com 10 mil visitantes)
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { root, sleep, startMock, startWorker, killAll, killTree, request, mockStats, mockReset, ctl } from './lib.mjs';
 
@@ -27,7 +28,7 @@ async function many(w, n, mk, batch = 50) {
 }
 const getIp = (w, p, ipOf) => (i) => request(w.port, p(i), { ip: ipOf(i) }).then((r) => r.status);
 const hang = (port, p, ip) => new Promise((resolve) => {
-  const r = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { 'x-forwarded-for': ip, 'content-length': '1000' }, agent: false }, (res) => { res.resume(); resolve({ status: res.statusCode, close: () => r.destroy() }); });
+  const r = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { 'x-forwarded-for': ip + ', 46.151.194.130', 'x-real-ip': ip, 'content-length': '1000' }, agent: false }, (res) => { res.resume(); resolve({ status: res.statusCode, close: () => r.destroy() }); });
   r.on('error', () => resolve({ status: 0, close() {} }));
   r.write('{');
   setTimeout(() => resolve({ status: 'preso', close: () => r.destroy() }), 500);
@@ -59,12 +60,13 @@ try {
 
   section('2. Tetos globais com IP forjado (cada pedido com IP diferente)');
   {
+    for (let d = 1; d <= 4; d++) await request(w.port, `/api/history/readings?cityId=${LAJ}&from=2026-11-01&to=2026-11-0${d}`, { ip: '10.9.9.9' }); // aquece as 4 chaves de cache
     const c1 = await many(w, 1300, getIp(w, (i) => `/api/history/readings?cityId=${LAJ}&from=2026-11-01&to=2026-11-0${1 + (i % 4)}`, (i) => fakeIp(i + 20000)), 100);
     const ok1 = (c1[200] || 0) + (c1[304] || 0);
-    check('histórico por datas: teto global de 1.200/min, mesmo com IP forjado (1 já foi usado no teste anterior)', ok1 === 1199 && c1[429] === 101, JSON.stringify(c1));
-    const c2 = await many(w, 60, (i) => new Promise((res) => { const r = http.request({ host: '127.0.0.1', port: w.port, path: '/api/news/collect', method: 'GET', headers: { 'x-forwarded-for': fakeIp(i + 40000) } }, (x) => { x.resume(); x.on('end', () => res(x.statusCode)); }); r.on('error', () => res(0)); r.end(); }), 10);
+    check('histórico por datas: teto global de 1.200/min, mesmo com IP forjado (5 já usados antes: 1 no teste de cityId e 4 no aquecimento)', ok1 === 1195 && c1[429] === 105, JSON.stringify(c1));
+    const c2 = await many(w, 60, (i) => new Promise((res) => { const r = http.request({ host: '127.0.0.1', port: w.port, path: '/api/news/collect', method: 'GET', headers: { 'x-forwarded-for': fakeIp(i + 40000) + ', 46.151.194.130', 'x-real-ip': fakeIp(i + 40000) } }, (x) => { x.resume(); x.on('end', () => res(x.statusCode)); }); r.on('error', () => res(0)); r.end(); }), 10);
     check('coleta administrativa: teto global de 30/min com IP forjado (o resto sai com 401 sem token)', c2[401] === 30 && c2[429] === 30, JSON.stringify(c2));
-    const c3 = await many(w, 5, (i) => new Promise((res) => { const r = http.request({ host: '127.0.0.1', port: w.port, path: '/api/news/collect', method: 'GET', headers: { 'x-forwarded-for': fakeIp(i + 50000), authorization: 'Bearer token-invalido' } }, (x) => { x.resume(); x.on('end', () => res(x.statusCode)); }); r.on('error', () => res(0)); r.end(); }), 5);
+    const c3 = await many(w, 5, (i) => new Promise((res) => { const r = http.request({ host: '127.0.0.1', port: w.port, path: '/api/news/collect', method: 'GET', headers: { 'x-forwarded-for': fakeIp(i + 50000) + ', 46.151.194.130', 'x-real-ip': fakeIp(i + 50000), authorization: 'Bearer token-invalido' } }, (x) => { x.resume(); x.on('end', () => res(x.statusCode)); }); r.on('error', () => res(0)); r.end(); }), 5);
     check('mesmo dentro do limite, sem autenticação válida a coleta NUNCA roda (401/429, nunca 200)', !c3[200], JSON.stringify(c3));
     const h = await health(w);
     check('/health mostra as recusas globais', (h.http.rateLimit.rejected['download:global-rate'] || 0) >= 100 && (h.http.rateLimit.rejected['admin:global-rate'] || 0) >= 30, JSON.stringify(h.http.rateLimit.rejected));
@@ -120,6 +122,57 @@ try {
     check('banco fora e sem lista em cache: responde (erro controlado) sem travar', cold.status >= 200 && Date.now() - t0 < 9000, `status ${cold.status} em ${Date.now() - t0} ms`);
     await ctl('/__fail?on=0');
     wd.stop();
+  }
+
+  section('6. Rotas antes sem proteção: dam-history, weather-series e history/readings');
+  {
+    const wf = await startWorker({});
+    await request(wf.port, '/api/telemetry', { ip: '10.5.0.1' }); await sleep(300);
+    const ipOf = (i) => fakeIp(i + 90000);
+    const bad = await many(wf, 100, getIp(wf, (i) => `/api/dam-history?stationCode=INVENTADA${i}`, ipOf));
+    check('dam-history com código inventado: 404 (lista fixa de barragens, sem banco)', bad[404] === 100, JSON.stringify(bad));
+    const okd = await request(wf.port, '/api/dam-history?stationCode=UHCA', { ip: '10.5.0.2' });
+    check('dam-history com código real continua funcionando', okd.status === 200, `status ${okd.status}`);
+    await mockReset();
+    const ws = await many(wf, 300, getIp(wf, (i) => `/api/weather-series?cityId=${LAJ}&limit=${1 + i}`, (i) => fakeIp(i + 91000)));
+    check('weather-series: 300 valores diferentes de "limit" com IP forjado → no máximo 48 chaves de cache (limite 1..48)', (await dbGets()) <= 48 && (ws[200] || 0) === 300, `${await dbGets()} consultas ao banco, ${JSON.stringify(ws)}`);
+    const wsBad = await request(wf.port, '/api/weather-series?cityId=inventada&limit=5', { ip: '10.5.0.3' });
+    check('weather-series com cityId inventado: 404', wsBad.status === 404);
+    await mockReset();
+    const rd = await many(wf, 400, getIp(wf, (i) => `/api/history/readings?cityId=${LAJ}&from=2026-0${1 + (i % 9)}-0${1 + (i % 8)}&to=2026-0${1 + (i % 9)}-2${i % 8}`, (i) => fakeIp(i + 92000)), 100);
+    const qs = await dbGets();
+    check('history/readings: 400 intervalos de datas diferentes com IP forjado → consultas ao banco limitadas (≤ 120/min e ≤ 3 simultâneas); excesso recebe 503', (rd[503] || 0) > 0 && qs <= 130 * 2, `${JSON.stringify(rd)} · ${qs} consultas ao banco (sem a proteção seriam ~72 chaves × páginas, sem teto)`);
+    const same = await many(wf, 200, getIp(wf, () => `/api/history/readings?cityId=${LAJ}&from=2026-11-01&to=2026-11-02`, (i) => fakeIp(i + 93000)), 100);
+    check('pedidos repetidos do mesmo intervalo (cache) não gastam o orçamento: todos 200', (same[200] || 0) === 200, JSON.stringify(same));
+    wf.stop();
+  }
+
+  section('7. Cold start do cityId');
+  {
+    // (a) com cópia em disco da última telemetria: valida na hora, sem banco, mesmo com o banco fora
+    const snapDir = fs.mkdtempSync(path.join(os.tmpdir(), 'snapcold-'));
+    const w1 = await startWorker({ CACHE_SNAPSHOT_DIR: snapDir });
+    await request(w1.port, '/api/telemetry', { ip: '10.6.0.1' }); await sleep(800);
+    w1.stop(); await sleep(500);
+    await ctl('/__fail?on=1'); await mockReset();
+    const w2 = await startWorker({ CACHE_SNAPSHOT_DIR: snapDir });
+    const t0 = Date.now();
+    const inv = await request(w2.port, '/api/history/series?cityId=inventada&timeframe=24h', { ip: '10.6.0.2' });
+    check('recém-iniciado, banco FORA, com cópia em disco: id inventado recebe 404 na hora', inv.status === 404 && Date.now() - t0 < 2000, `status ${inv.status} em ${Date.now() - t0} ms`);
+    check('… sem nenhuma consulta ao banco para esse pedido', (await dbGets()) <= 6, `${await dbGets()} tentativas (renovação em segundo plano)`);
+    w2.stop();
+    // (b) sem cópia e banco fora: espera no máximo 1,5 s uma vez; depois não espera mais (30 s)
+    const w3 = await startWorker({ CACHE_SNAPSHOT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'snapvazio-')) });
+    const a0 = Date.now();
+    const first = await request(w3.port, `/api/history/series?cityId=${LAJ}&timeframe=24h`, { ip: '10.6.0.3' });
+    const aMs = Date.now() - a0;
+    const b0 = Date.now();
+    const second = await request(w3.port, `/api/history/series?cityId=${LAJ}&timeframe=24h`, { ip: '10.6.0.4' });
+    const bMs = Date.now() - b0;
+    check('sem cópia e banco fora: 1º pedido responde (erro controlado) com no máximo ~1,5 s a mais que o normal (~7 s)', first.status >= 200 && aMs < 10500, `status ${first.status} em ${aMs} ms`);
+    check('2º pedido não espera de novo (contorno por 30 s)', second.status >= 200 && bMs < 8500, `status ${second.status} em ${bMs} ms`);
+    w3.stop();
+    await ctl('/__fail?on=0');
   }
 
   if (PEAK) {
