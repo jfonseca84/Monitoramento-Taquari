@@ -18,7 +18,7 @@ export interface HeadwaterRainSummary {
 }
 
 let headwaterRainMemo: { promise: Promise<HeadwaterRainSummary[]>; at: number } | null = null;
-const HEADWATER_RAIN_MEMO_MS = 60 * 1000;
+const HEADWATER_RAIN_MEMO_MS = 20 * 1000;
 
 // Busca /api/headwater-rain (resumo de todas as estações de cabeceira de uma vez), com pequeno
 // cache em memória do lado do cliente — mesmo padrão de fetchDamFlow.

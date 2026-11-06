@@ -55,6 +55,11 @@ export function startEdge(getOriginPort, opts = {}) {
 }
 
 const agent = new http.Agent({ keepAlive: true, maxSockets: 400 });
+/**
+ * @param {number} port
+ * @param {string} p
+ * @param {{ method?: string, body?: string, ip?: string, headers?: Record<string, string> }} [opts]
+ */
 export const get = (port, p, { method = 'GET', body, ip = '198.51.100.7', headers: extra = {} } = {}) => new Promise((res) => {
   const headers = { 'accept-encoding': 'identity', 'x-forwarded-for': `${ip}, 46.151.194.130`, 'x-real-ip': ip, ...extra };
   if (body) { headers['content-type'] = 'application/json'; headers['content-length'] = Buffer.byteLength(body); }

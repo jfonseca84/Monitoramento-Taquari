@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { DamLocation, DamFlow, DamFlowStatus, DamHistoryRow, DAM_LOCATIONS, DAM_STATUS_LABELS, damFlowFmt, damFlowDate, fetchDamFlow, fetchDamHistory } from '../data/damsData';
 import { STATUS_COLORS, STATUS_INK, SURFACE_A, SURFACE_B, SECTION_PAD, MUTED } from './homeTheme';
+import { useRefreshTick } from '../lib/refreshBus';
 
 // Foto de fundo da barragem (por enquanto só a Castro Alves tem foto); mesmo efeito Ken Burns do hero de Lajeado
 const DAM_HERO_PHOTOS: Record<string, string> = {
@@ -48,24 +49,28 @@ export const DamHero: React.FC<DamHeroProps> = ({ selectedDamName, onSelectDam }
   const [flows, setFlows] = useState<DamFlow[]>([]);
   const [history, setHistory] = useState<DamHistoryRow[] | null>(null);
 
+  const refreshTick = useRefreshTick();
   useEffect(() => {
     let alive = true;
-    fetchDamFlow().then((data) => alive && setFlows(data));
+    fetchDamFlow().then((data) => alive && data.length > 0 && setFlows(data));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [refreshTick]);
 
   const dam: DamLocation = DAM_LOCATIONS.find((d) => d.name === selectedDamName) || DAM_LOCATIONS[0];
 
   useEffect(() => {
-    let alive = true;
     setHistory(null);
-    fetchDamHistory(dam.stationCode).then((rows) => alive && setHistory(rows));
+  }, [dam.stationCode]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchDamHistory(dam.stationCode).then((rows) => alive && rows && setHistory(rows));
     return () => {
       alive = false;
     };
-  }, [dam.stationCode]);
+  }, [dam.stationCode, refreshTick]);
 
   const flow = flows.find((f) => f.stationCode === dam.stationCode) || null;
   const status = flow?.status ?? 'indisponivel';

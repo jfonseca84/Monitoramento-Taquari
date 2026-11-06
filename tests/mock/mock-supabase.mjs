@@ -8,6 +8,7 @@
 // Uso:  node tests/mock/mock-supabase.mjs        (porta 54321, ou MOCK_PORT)
 // Controle:  GET /__stats   GET /__reset   POST /__tick?n=1 (simula coleta com leitura nova)
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +37,10 @@ const HISTORY_DAYS = 3;
 const iso = (ms) => new Date(ms).toISOString();
 const floorStep = (ms) => Math.floor(ms / (STEP_MIN * 60000)) * STEP_MIN * 60000;
 
+const PERSIST = process.env.MOCK_PERSIST === '1';
 const db = {};
+// Com MOCK_PERSIST=1 as estações têm UUID de verdade (o coletor só aceita estação com UUID); por padrão tudo fica como antes
+const stationIdOf = (slug, i) => (PERSIST ? `00000000-0000-4000-9000-${String(i + 1).padStart(12, '0')}` : `st-${slug}`);
 let tickCount = 0;
 let lateCount = 0;
 
@@ -56,11 +60,11 @@ function seed() {
     current_level: levelAt(i, now), trend: 'estavel', rate_of_change: 0, status_level: 'normal',
     last_updated: iso(now), updated_at: iso(now), source_origin: 'teste'
   }));
-  db.stations = db.cities.map((c) => ({ id: `st-${c.slug}`, city_id: c.id, name: c.name, code: null, active: true }));
+  db.stations = db.cities.map((c, i) => ({ id: stationIdOf(c.slug, i), city_id: c.id, name: c.name, code: PERSIST ? `${c.slug}-st1` : null, active: true }));
   db.river_levels = [];
   for (const [i, c] of db.cities.entries()) {
     for (let t = now - HISTORY_DAYS * 86400000; t <= now; t += STEP_MIN * 60000) {
-      db.river_levels.push({ id: `${c.slug}-${t}`, city_id: c.id, station_id: `st-${c.slug}`, level: levelAt(i, t), recorded_at: iso(t), rate_of_change: 0, trend: 'estavel', source_origin: 'teste' });
+      db.river_levels.push({ id: `${c.slug}-${t}`, city_id: c.id, station_id: stationIdOf(c.slug, i), level: levelAt(i, t), recorded_at: iso(t), rate_of_change: 0, trend: 'estavel', source_origin: 'teste' });
     }
   }
   db.news = [1, 2, 3].map((n) => ({ id: `n${n}`, title: `Notícia de teste ${n}`, summary: 'Resumo de teste', created_at: iso(now - n * 3600000), published: true, active: true }));
@@ -89,7 +93,7 @@ function tick(n = 1) {
     const t = floorStep(Date.now()) + tickCount * STEP_MIN * 60000;
     db.cities.forEach((c, i) => {
       const level = Number((levelAt(i, t) + 0.05 * tickCount).toFixed(2));
-      db.river_levels.push({ id: `${c.slug}-${t}`, city_id: c.id, station_id: `st-${c.slug}`, level, recorded_at: iso(t), rate_of_change: 0.01, trend: 'subindo', source_origin: 'teste' });
+      db.river_levels.push({ id: `${c.slug}-${t}`, city_id: c.id, station_id: stationIdOf(c.slug, i), level, recorded_at: iso(t), rate_of_change: 0.01, trend: 'subindo', source_origin: 'teste' });
       c.current_level = level; c.last_updated = iso(t); c.updated_at = iso(t);
     });
   }
@@ -132,6 +136,7 @@ function matchOp(val, expr) {
     case 'lt': return val != null && cmp(val, arg) < 0;
     case 'lte': return val != null && cmp(val, arg) <= 0;
     case 'in': return arg.replace(/^\(|\)$/g, '').split(',').map((s) => s.replace(/^"|"$/g, '')).includes(String(val));
+    case 'not': return !matchOp(val, arg); // not.is.null, not.eq.x ...
     case 'is': return arg === 'null' ? val == null : String(val) === arg;
     case 'like': case 'ilike': return new RegExp('^' + arg.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', op === 'ilike' ? 'i' : '').test(String(val ?? ''));
     default: return true;
@@ -197,6 +202,8 @@ const server = http.createServer((req, res) => {
     db.river_levels.push({ id: `late-${slug}-${ts}`, city_id: c.id, station_id: `st-${slug}`, level: 9.99, recorded_at: iso(ts), rate_of_change: 0, trend: 'estavel', source_origin: 'teste' });
     return json(res, 200, { ok: true, recorded_at: iso(ts) });
   }
+  if (PERSIST && url.pathname === '/__db') { const t = url.searchParams.get('table') || 'river_levels'; return json(res, 200, (db[t] || [])); }
+  if (PERSIST && url.pathname === '/__clear') { db[url.searchParams.get('table') || 'river_levels'] = []; return json(res, 200, { ok: true }); }
   if (url.pathname === '/__tick') { tick(Number(url.searchParams.get('n') || 1)); return json(res, 200, { ok: true, tickCount }); }
 
   if (req.method === 'OPTIONS') { bucketFor(req).preflights++; res.writeHead(204, CORS); return res.end(); }
@@ -242,9 +249,47 @@ function handleRest(req, res, url, table, b) {
   req.on('end', () => {
     let parsed = null; try { parsed = JSON.parse(body || 'null'); } catch { /* ignore */ }
     const prefer = String(req.headers['prefer'] || '');
+    if (PERSIST) {
+      const out = applyWrite(req.method, table, url, parsed, prefer);
+      if (prefer.includes('return=representation')) return json(res, 201, out);
+      res.writeHead(204, CORS); return res.end();
+    }
     if (prefer.includes('return=representation')) return json(res, 201, Array.isArray(parsed) ? parsed : parsed ? [parsed] : []);
     res.writeHead(204, CORS); res.end();
   });
+}
+
+// Escritas persistentes (só com MOCK_PERSIST=1): inserção, upsert por on_conflict (ignorar ou mesclar duplicadas) e atualização
+function applyWrite(method, table, url, body, prefer) {
+  db[table] ||= [];
+  const rows = Array.isArray(body) ? body : body ? [body] : [];
+  if (method === 'POST') {
+    const keys = (url.searchParams.get('on_conflict') || '').split(',').map((k) => k.trim()).filter(Boolean);
+    const out = [];
+    for (const r of rows) {
+      const found = keys.length ? db[table].find((x) => keys.every((k) => String(x[k]) === String(r[k]))) : null;
+      if (found) {
+        if (!prefer.includes('ignore-duplicates')) Object.assign(found, r);
+        out.push(found);
+        continue;
+      }
+      const row = { ...r };
+      if (row.id === undefined) row.id = crypto.randomUUID();
+      db[table].push(row);
+      out.push(row);
+    }
+    return out;
+  }
+  if (method === 'PATCH') {
+    const out = [];
+    for (const row of db[table]) {
+      let ok = true;
+      for (const [k, v] of url.searchParams) { if (['select', 'order', 'limit', 'offset', 'on_conflict', 'columns'].includes(k)) continue; if (!matchOp(row[k], v)) { ok = false; break; } }
+      if (ok) { Object.assign(row, body); out.push(row); }
+    }
+    return out;
+  }
+  return [];
 }
 
 // Conexão em tempo real (websocket): só contamos e recusamos

@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { LoggerService } from '../logs/logger.service.js';
+import { isQueryStamped } from './reading-time.js';
 
 try {
   const __filename = fileURLToPath(import.meta.url);
@@ -173,6 +174,35 @@ export class SupabaseService {
 
     if (error) return [];
     return data || [];
+  }
+
+  /**
+   * Última leitura REAL já gravada de cada estação (horário da medição e nível). Serve para nunca deixar uma leitura mais antiga
+   * substituir uma mais nova e para conferir a coerência de uma fonte alternativa.
+   * Linhas antigas da niveldosrios carimbadas com a hora da CONSULTA (com segundos ou milissegundos) não são medição real e ficam
+   * de fora; as novas dessa fonte usam o horário real da medição (sempre em minuto cheio).
+   */
+  public static async fetchLatestReadingsByStation(stationIds: string[]): Promise<Map<string, { tsMs: number; level: number; sourceOrigin: string }>> {
+    const out = new Map<string, { tsMs: number; level: number; sourceOrigin: string }>();
+    if (stationIds.length === 0) return out;
+    const client = this.getClient();
+    const { data, error } = await client
+      .from('river_levels')
+      .select('station_id, recorded_at, level, source_origin')
+      .in('station_id', stationIds)
+      .order('recorded_at', { ascending: false })
+      .limit(2000);
+    if (error || !data) return out;
+    for (const row of data as any[]) {
+      if (!row.station_id || !row.recorded_at || out.has(row.station_id)) continue;
+      const ms = new Date(row.recorded_at).getTime();
+      const level = Number(row.level);
+      if (isNaN(ms) || isNaN(level)) continue;
+      const legacyQueryStamp = isQueryStamped(row);
+      if (legacyQueryStamp) continue;
+      out.set(row.station_id, { tsMs: ms, level, sourceOrigin: String(row.source_origin || '') });
+    }
+    return out;
   }
 
   public static async fetchRecentReadingsSet(stationIds: string[]): Promise<Set<string>> {

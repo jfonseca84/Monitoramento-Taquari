@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { City } from '../types';
 import { CloudRain } from 'lucide-react';
 import { fetchWeatherBundle, WeatherBundle } from '../lib/supabase';
+import { useRefreshTick } from '../lib/refreshBus';
 import { fetchWeatherHistory, WeatherHistoryRow, rainFmt, rainDate } from '../data/headwaterRainData';
 import { STATUS_COLORS, STATUS_INK, SURFACE_A, SURFACE_B, SECTION_PAD, MUTED } from './homeTheme';
 
@@ -58,23 +59,28 @@ export const HeadwaterHero: React.FC<HeadwaterHeroProps> = ({ selectedCity }) =>
   const [bundle, setBundle] = useState<WeatherBundle | null>(null);
   const [history, setHistory] = useState<WeatherHistoryRow[] | null>(null);
 
+  const refreshTick = useRefreshTick();
+  // Ao trocar de estação limpa; a cada batida de atualização só troca o dado quando a busca devolve algo (falha mantém o último válido)
   useEffect(() => {
-    let alive = true;
     setBundle(null);
-    fetchWeatherBundle(selectedCity.id).then((data) => alive && setBundle(data));
-    return () => {
-      alive = false;
-    };
+    setHistory(null);
   }, [selectedCity.id]);
 
   useEffect(() => {
     let alive = true;
-    setHistory(null);
-    fetchWeatherHistory(selectedCity.id).then((rows) => alive && setHistory(rows));
+    fetchWeatherBundle(selectedCity.id).then((data) => alive && data && setBundle(data));
     return () => {
       alive = false;
     };
-  }, [selectedCity.id]);
+  }, [selectedCity.id, refreshTick]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchWeatherHistory(selectedCity.id).then((rows) => alive && rows && setHistory(rows));
+    return () => {
+      alive = false;
+    };
+  }, [selectedCity.id, refreshTick]);
 
   const reading = bundle?.reading ?? null;
   const measured = isMeasured(reading?.source);

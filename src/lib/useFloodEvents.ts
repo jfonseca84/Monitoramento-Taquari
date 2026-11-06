@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useRefreshTick } from './refreshBus';
 import { City } from '../types';
 import { HISTORICAL_FLOODS_BY_CITY, HistoricalFloodEvent } from '../data/historicalFloodsData';
 
@@ -21,6 +22,8 @@ interface FloodEventRow {
   maxRain24hDate?: string;
   avgFlowM3s?: number;
   volumeDischargedBillionM3?: number;
+  /** 'parcial' = chuva e vazão da ANA ainda incompletas; a tela refaz a busca a cada batida até ficar 'completo' */
+  enrichment?: 'completo' | 'parcial';
 }
 
 // Converte um episódio detectado pelo /api/flood-events (dados reais do river_levels: o nível
@@ -85,25 +88,37 @@ const toTime = (peakDateTime: string) => {
  */
 export function useFloodEvents(city: City | null | undefined): HistoricalFloodEvent[] {
   const [liveEvents, setLiveEvents] = useState<HistoricalFloodEvent[]>([]);
+  const [partial, setPartial] = useState(false);
   const cityId = city?.id;
+  // Evento com enriquecimento parcial: refaz a busca a cada batida até ficar completo. Completo: confere de vez em quando (a cada 5 batidas).
+  const refreshTick = useRefreshTick(partial ? 1 : 5);
+
+  useEffect(() => {
+    setLiveEvents([]);
+    setPartial(false);
+  }, [cityId]);
 
   useEffect(() => {
     if (!city) return;
     let alive = true;
     fetch(`/api/flood-events?cityId=${encodeURIComponent(city.id)}`)
-      .then((r) => (r.ok ? r.json() : []))
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((rows: FloodEventRow[]) => {
         if (!alive || !Array.isArray(rows)) return;
         setLiveEvents(rows.map((row) => floodEventRowToEvent(row, city)));
+        setPartial(rows.some((row) => row.enrichment === 'parcial'));
       })
       .catch(() => {
-        if (alive) setLiveEvents([]);
+        // falha de rede/servidor: mantém os últimos eventos válidos que já estão na tela
       });
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cityId]);
+  }, [cityId, refreshTick]);
 
   const catalogEvents = city ? HISTORICAL_FLOODS_BY_CITY[city.slug] ?? [] : [];
 

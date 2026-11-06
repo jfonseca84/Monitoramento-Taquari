@@ -20,8 +20,10 @@ const CLASSIFICATION_LABELS: Record<string, string> = {
   cabeceira: 'Cabeceira'
 };
 
+import { readingSourceNote } from '../lib/readingSource';
+
 export const StationInfoCard: React.FC<StationInfoCardProps> = ({ city }) => {
-  const source = city.source_origin || 'SGB/SACE';
+  const source = city.reading_source || city.source_origin || 'SGB/SACE';
   const municipality = city.municipality || city.name;
   const classification = city.classification ? (CLASSIFICATION_LABELS[city.classification] || 'Rio Principal') : 'Rio Principal';
   const section = city.basin_section ? (SECTION_LABELS[city.basin_section] || city.basin_section) : 'Bacia do Taquari';
@@ -33,6 +35,9 @@ export const StationInfoCard: React.FC<StationInfoCardProps> = ({ city }) => {
     { icon: <Database className="w-[1.15em] h-[1.15em]" />, label: 'Fonte de Dados', value: source },
     { icon: <RefreshCw className="w-[1.15em] h-[1.15em]" />, label: 'Atualização', value: 'A cada 5 minutos' }
   ];
+  const note = readingSourceNote(city);
+  if (note.sharedGaugeLine) rows.splice(4, 0, { icon: <Anchor className="w-[1.15em] h-[1.15em]" />, label: 'Régua', value: <span data-testid="shared-gauge">{note.sharedGaugeLine}</span> });
+  if (note.fallbackLine) rows.splice(4, 0, { icon: <RefreshCw className="w-[1.15em] h-[1.15em]" />, label: 'Contingência', value: <span data-testid="fallback-note">Fonte alternativa em uso</span> });
 
   return (
     <div className={`${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>

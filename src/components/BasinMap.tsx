@@ -5,6 +5,7 @@ import { withGeoVersion } from '../data/geoVersion';
 import { Anchor, Activity, Database, Droplet, Gauge, RefreshCw } from 'lucide-react';
 import { DAM_LOCATIONS, DamLocation, DamFlow, damFlowFmt, damFlowDate, DAM_STATUS_LABELS, fetchDamFlow } from '../data/damsData';
 import { HeadwaterRainSummary, fetchHeadwaterRain, rainFmt, rainDate } from '../data/headwaterRainData';
+import { useRefreshTick } from '../lib/refreshBus';
 
 // Cores do status de vazão (referência estatística, não limite oficial): mesma paleta do status do rio
 const DAM_STATUS_COLORS: Record<string, string> = {
@@ -285,6 +286,7 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
   const selectedDamName = selectedDamNameProp ?? internalSelectedDamName;
   const setSelectedDamName = onSelectDamName ?? setInternalSelectedDamName;
   const [headwaterRain, setHeadwaterRain] = useState<HeadwaterRainSummary[]>([]);
+  const refreshTick = useRefreshTick();
 
   // Zoom (roda do mouse/pinça) e arraste (clique e arraste) no desenho do mapa. `zoom`/`pan` são
   // aplicados como transform num <g> que envolve todo o conteúdo do SVG; o valor inicial (1, 0,0)
@@ -344,21 +346,21 @@ export const BasinMap: React.FC<BasinMapProps> = ({ cities, selectedCity, onSele
   useEffect(() => {
     if (basin !== 'barragens') return;
     let alive = true;
-    fetchDamFlow().then((data) => alive && setDamFlow(data));
+    fetchDamFlow().then((data) => alive && data.length > 0 && setDamFlow(data));
     return () => {
       alive = false;
     };
-  }, [basin]);
+  }, [basin, refreshTick]);
 
   // Chuva nas cabeceiras: só busca quando o modo "Cabeceiras" está ativo
   useEffect(() => {
     if (basin !== 'cabeceiras') return;
     let alive = true;
-    fetchHeadwaterRain().then((data) => alive && setHeadwaterRain(data));
+    fetchHeadwaterRain().then((data) => alive && data.length > 0 && setHeadwaterRain(data));
     return () => {
       alive = false;
     };
-  }, [basin]);
+  }, [basin, refreshTick]);
 
   useEffect(() => {
     let alive = true;

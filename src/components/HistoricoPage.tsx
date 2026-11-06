@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useRefreshTick } from '../lib/refreshBus';
 import { Calendar, Download } from 'lucide-react';
 import { City, LevelStatus } from '../types';
 import { FloodHistoryChart } from './FloodHistoryChart';
@@ -23,6 +24,8 @@ interface HistoricoPageProps {
 
 interface Reading {
   recorded_at: string;
+  /** false = registro antigo com horário de CONSULTA (não é o horário da medição) */
+  time_confirmed?: boolean;
   level: number;
   trend?: string | null;
   rate_of_change?: number | null;
@@ -75,6 +78,9 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
   // Chave (cidade + período) a que as leituras em tela pertencem: evita mostrar dados da cidade anterior
   const [loadedKey, setLoadedKey] = useState('');
   const key = `${selectedCity.id}|${startDate}|${endDate}`;
+  // Período que inclui hoje: refaz a busca a cada batida de atualização (sem limpar a tabela); períodos passados não mudam mais
+  const liveTick = useRefreshTick();
+  const refreshDep = endDate >= today ? liveTick : 0;
 
   const rangeInvalid = !startDate || !endDate || startDate > endDate;
 
@@ -85,8 +91,11 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
   useEffect(() => {
     if (rangeInvalid) return;
     let alive = true;
-    setState('loading');
-    setVisible(PAGE_SIZE);
+    const isNewKey = loadedKey !== key;
+    if (isNewKey) {
+      setState('loading');
+      setVisible(PAGE_SIZE);
+    }
     fetch(`/api/history/readings?cityId=${encodeURIComponent(selectedCity.id)}&from=${startDate}&to=${endDate}`)
       .then(async (r) => {
         const body = await r.json().catch(() => null);
@@ -102,13 +111,16 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
       })
       .catch((e) => {
         if (!alive) return;
+        // falha ao ATUALIZAR uma tabela que já está na tela: mantém as leituras que já estão lá
+        if (!isNewKey) return;
         setErrorMsg(e?.message || '');
         setState('error');
       });
     return () => {
       alive = false;
     };
-  }, [selectedCity.id, startDate, endDate, rangeInvalid]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCity.id, startDate, endDate, rangeInvalid, refreshDep]);
 
   const ready = state === 'ok' && loadedKey === key;
 
@@ -126,7 +138,7 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
     const header = 'Data e hora (Brasília);Estação;Nível (m);Tendência;Taxa (m/h);Status';
     const lines = rows.map((r) =>
       [
-        fmtDateTime(r.recorded_at),
+        fmtDateTime(r.recorded_at) + (r.time_confirmed === false ? ' (coleta)' : ''),
         r.station || selectedCity.name,
         r.level.toFixed(2).replace('.', ','),
         fmtTrend(r.trend),
@@ -226,7 +238,7 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
                 return (
                   <li key={`m-${r.recorded_at}-${i}`} className="px-4 py-3">
                     <div className="flex items-center justify-between gap-3">
-                      <span className={`font-mono text-xs ${MUTED}`}>{fmtDateTime(r.recorded_at)}</span>
+                      <span className={`font-mono text-xs ${MUTED}`} title={r.time_confirmed === false ? 'Horário da coleta: a hora da medição não foi confirmada' : undefined}>{fmtDateTime(r.recorded_at)}{r.time_confirmed === false ? ' (coleta)' : ''}</span>
                       <span
                         className="inline-block px-2 py-0.5 rounded-[4px] text-[11px] font-extrabold"
                         style={{ backgroundColor: STATUS_COLORS[st], color: STATUS_INK[st] }}
@@ -263,7 +275,7 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
                     const st = statusOf(r.level);
                     return (
                       <tr key={`${r.recorded_at}-${i}`} className="border-t border-[var(--hm-line)] hover:bg-[var(--hm-b)]">
-                        <td className="px-4 py-2.5 whitespace-nowrap font-mono text-xs">{fmtDateTime(r.recorded_at)}</td>
+                        <td className="px-4 py-2.5 whitespace-nowrap font-mono text-xs" title={r.time_confirmed === false ? 'Horário da coleta: a hora da medição não foi confirmada' : undefined}>{fmtDateTime(r.recorded_at)}{r.time_confirmed === false ? ' (coleta)' : ''}</td>
                         <td className="px-4 py-2.5 font-semibold notranslate" translate="no">{r.station || selectedCity.name}</td>
                         <td className="px-4 py-2.5 font-extrabold text-[var(--hm-accent)] whitespace-nowrap">{formatLevel(r.level)} m</td>
                         <td className="px-4 py-2.5 whitespace-nowrap">{fmtTrend(r.trend)}</td>

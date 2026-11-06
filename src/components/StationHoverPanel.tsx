@@ -4,6 +4,7 @@ import { ArrowDownRight, ArrowUpRight, Clock, Cloud, CloudDrizzle, CloudRain, Cl
 import { getCityThresholds } from '../data/cityThresholds';
 import { HISTORICAL_FLOODS_BY_CITY } from '../data/historicalFloodsData';
 import { fetchWeatherBundle } from '../lib/supabase';
+import { ReadingSourceNote } from './ReadingSourceNote';
 import { HEADWATER_SLUGS, PROPAGATION_HOURS } from './FloodPeakProjection';
 import { HOME_FONT, STATUS_COLORS, STATUS_INK, STATUS_LABELS, formatLevel } from './homeTheme';
 
@@ -1026,12 +1027,13 @@ export const StationHoverPanel: React.FC<{ city: City; cities?: City[] }> = ({ c
         </div>
       )}
 
+      <ReadingSourceNote city={city} className="shrink-0 px-4 pb-1 text-[9.5px] text-[#7A828B] leading-snug" />
       {/* Fonte */}
       <div className="shrink-0 px-4 pb-3 flex items-center gap-1.5 text-[9.5px] text-[#7A828B]">
         <Clock className="w-3 h-3 shrink-0" />
         <span className="truncate">
           {isFinite(lastMs) ? `Última leitura ${fmtDayMonth(lastMs)} ${fmtHour(lastMs)} · ` : ''}
-          {city.source_origin || 'SGB/SACE'} · coleta a cada 5 min
+          {city.reading_source || city.source_origin || 'SGB/SACE'} · coleta a cada 5 min
         </span>
       </div>
     </div>

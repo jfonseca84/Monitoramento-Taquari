@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useRefreshTick } from '../lib/refreshBus';
 import { City } from '../types';
 import { fetchWeatherForecast, fetchLatestWeatherReading, fetchWeatherBundle, fetchWeatherModels, WeatherModelsBundle, WeatherForecastRow, WeatherReadingRow } from '../lib/supabase';
 import { Loader2, CloudRain, CloudDrizzle, Cloud, CloudSun, CloudMoon, Sun, Moon, Droplet, History, CalendarDays, Clock, Mountain, Sprout, TrendingUp, TrendingDown, Minus, LucideIcon } from 'lucide-react';
@@ -131,6 +132,11 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [headRain, setHeadRain] = useState<HeadwaterRain | null>(null);
   const [modelsData, setModelsData] = useState<WeatherModelsBundle | null>(null);
+  const refreshTick = useRefreshTick();
+  // Chaves já carregadas: a cada batida de atualização a tela NÃO é limpa (só troca o dado quando a busca devolve algo)
+  const headLoadedKey = useRef('');
+  const modelsLoadedKey = useRef('');
+  const forecastLoadedKey = useRef('');
 
   // Estações de cabeceira da bacia da cidade selecionada (a chuva lá em cima chega depois à cidade)
   const basinKey = basinOfCity(selectedCity?.slug);
@@ -147,7 +153,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
       setHeadRain(null);
       return;
     }
-    setHeadRain(null);
+    if (headLoadedKey.current !== headKey) { setHeadRain(null); headLoadedKey.current = headKey; }
     // 1) Resumo pronto no cache do worker (0 consultas ao Supabase)
     const cityIdForBundle = selectedCity?.id;
     const fromServer = cityIdForBundle ? fetchWeatherBundle(cityIdForBundle, headwaters.map((c) => c.id)) : Promise.resolve(null);
@@ -179,31 +185,36 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     });
     }
     return () => { cancelled = true; };
-  }, [headKey]);
+  }, [headKey, refreshTick]);
 
   // Previsão por modelo (europeu, alemão, americano) da cidade e das cabeceiras; sem dado, o bloco some
   useEffect(() => {
     let cancelled = false;
-    setModelsData(null);
+    const mKey = `${selectedCity?.id}|${headKey}`;
+    if (modelsLoadedKey.current !== mKey) { setModelsData(null); modelsLoadedKey.current = mKey; }
     if (selectedCity?.id) {
-      fetchWeatherModels(selectedCity.id, headwaters.map((c) => c.id)).then((d) => { if (!cancelled) setModelsData(d); });
+      fetchWeatherModels(selectedCity.id, headwaters.map((c) => c.id)).then((d) => { if (!cancelled && d) setModelsData(d); });
     }
     return () => { cancelled = true; };
-  }, [selectedCity?.id, headKey]);
+  }, [selectedCity?.id, headKey, refreshTick]);
 
   useEffect(() => {
     let cancelled = false;
-    setSelectedIdx(0);
     const cityId = selectedCity?.id;
+    const isNewCity = forecastLoadedKey.current !== String(cityId);
+    forecastLoadedKey.current = String(cityId);
+    if (isNewCity) setSelectedIdx(0);
     if (!cityId) {
       setRows([]);
       setReading(null);
       setLoading(false);
       return;
     }
-    setLoading(true);
-    setRows([]);
-    setReading(null);
+    if (isNewCity) {
+      setLoading(true);
+      setRows([]);
+      setReading(null);
+    }
     // Cache do worker primeiro; se falhar, consulta direta ao Supabase como antes
     const load = async () => {
       const bundle = await fetchWeatherBundle(cityId, headwaters.map((c) => c.id));
@@ -218,7 +229,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
       }
     });
     return () => { cancelled = true; };
-  }, [selectedCity?.id]);
+  }, [selectedCity?.id, refreshTick]);
 
   // Só o presente em diante (a coleta guarda past_days também) e no máximo DAYS_TO_SHOW dias
   const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });

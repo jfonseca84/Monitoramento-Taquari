@@ -245,9 +245,9 @@ async function main() {
     await mockReset();
     const rsC = await pool(Array.from({ length: 5000 }, (_, i) => () => hit(wl.port, seriesUrl(slugs[i % slugs.length]), { ip: ipOf(i), enc: 'br' })), 800);
     const stC = await mockStats();
-    console.log(`     C) leitura nova + 5.000 visitantes pedindo o gráfico das 25 cidades: ${sig(stC, 'GET river_levels?select=recorded_at,level')} consulta(s) ao banco (1 por cidade)  ·  erros ${summarize(rsC).errors}`);
-    check('leitura nova com 5.000 visitantes: no máximo 1 recarga por cidade (25)', sig(stC, 'GET river_levels?select=recorded_at,level') <= 25, `${sig(stC, 'GET river_levels?select=recorded_at,level')} recarga(s)`);
-    results.measurements.loadNewReading = { visitors: 5000, reloads: sig(stC, 'GET river_levels?select=recorded_at,level') };
+    console.log(`     C) leitura nova + 5.000 visitantes pedindo o gráfico das 25 cidades: ${sig(stC, 'GET river_levels?select=recorded_at,level,source_origin')} consulta(s) ao banco (1 por cidade)  ·  erros ${summarize(rsC).errors}`);
+    check('leitura nova com 5.000 visitantes: no máximo 1 recarga por cidade (25)', sig(stC, 'GET river_levels?select=recorded_at,level,source_origin') <= 25, `${sig(stC, 'GET river_levels?select=recorded_at,level,source_origin')} recarga(s)`);
+    results.measurements.loadNewReading = { visitors: 5000, reloads: sig(stC, 'GET river_levels?select=recorded_at,level,source_origin') };
     wl.stop();
     await ctl('/__delay?ms=0');
     }
@@ -274,8 +274,13 @@ async function main() {
       '/api/headwater-rain',
       '/api/history', '/api/history?cityId=' // erros de validação
     ];
+    // Campos NOVOS e opcionais acrescentados depois (fonte real da leitura, aviso de fonte alternativa, régua compartilhada, estado do
+    // enriquecimento). A comparação confere que NADA ALÉM deles mudou nas respostas dos endpoints existentes.
+    const NEW_FIELDS = ['reading_source', 'reading_fallback', 'shared_gauge', 'reading_time_confirmed', 'enrichment', 'enrichedAt'];
+    const dropNew = (c) => { if (c && typeof c === 'object' && !Array.isArray(c)) { const k = { ...c }; for (const f of NEW_FIELDS) delete k[f]; return k; } return c; };
     const strip = (u, j) => {
-      if (j && typeof j === 'object' && !Array.isArray(j)) { const c = { ...j }; delete c.cachedAt; delete c.expiresAt; return c; }
+      if (Array.isArray(j)) return j.map(dropNew);
+      if (j && typeof j === 'object') { const c = { ...j }; delete c.cachedAt; delete c.expiresAt; if (Array.isArray(c.cities)) c.cities = c.cities.map(dropNew); return c; }
       return j;
     };
     let same = 0; const diffs = [];
@@ -370,7 +375,7 @@ async function main() {
     const maxRefreshes = Math.ceil(secs / 1.5) + 1; // prazo da telemetria neste teste: 1,5 s (5 consultas por renovação)
     const nonTelemetry = Object.entries(st.service.bySig).filter(([k]) => !/^GET (cities|river_levels|news|alerts|sponsors)\?select=\*$/.test(k) && k !== PROBE);
     check(`20.000 acessos com cache quente: ${reads(st)} consulta(s) ao banco`, reads(st) <= 5 * maxRefreshes && nonTelemetry.length === 0 && rs.every((r) => r.status === 200), `${fmt(20000 / secs)} req/s em ${fmt(secs, 1)} s; só as ${reads(st) / 5} renovações da telemetria (prazo 1,5 s)`);
-    check('séries de gráfico NÃO foram recarregadas por causa da renovação da telemetria', sig(st, 'GET river_levels?select=recorded_at,level') === 0, 'antes, cada renovação descartava os gráficos');
+    check('séries de gráfico NÃO foram recarregadas por causa da renovação da telemetria', sig(st, 'GET river_levels?select=recorded_at,level,source_origin') === 0, 'antes, cada renovação descartava os gráficos');
     results.measurements.warm = { requests: 20000, reqPerSec: 20000 / secs, dbReads: reads(st), probes: st.service.bySig[PROBE] || 0 };
   }
   {
@@ -379,7 +384,7 @@ async function main() {
     await sleep(3000);
     for (const id of slugs.slice(0, 5)) await getJson(w, seriesUrl(id));
     const st = await mockStats();
-    check('3 s sem leitura nova: nenhuma série recarregada', sig(st, 'GET river_levels?select=recorded_at,level') === 0, `${st.service.bySig[PROBE] || 0} verificações de versão (1 consulta leve cada)`);
+    check('3 s sem leitura nova: nenhuma série recarregada', sig(st, 'GET river_levels?select=recorded_at,level,source_origin') === 0, `${st.service.bySig[PROBE] || 0} verificações de versão (1 consulta leve cada)`);
     // leitura nova
     const before = (await getJson(w, seriesUrl(LAJ))).json.at(-1).recorded_at;
     await mockReset();
@@ -388,10 +393,10 @@ async function main() {
     while (after === before && waited < 5000) { await sleep(100); waited += 100; after = (await getJson(w, seriesUrl(LAJ))).json.at(-1).recorded_at; }
     const st2 = await mockStats();
     check('leitura nova: o gráfico passa a mostrá-la', after !== before, `em ~${waited} ms (verificação a cada 500 ms neste teste; 30 s por padrão)`);
-    check('leitura nova: 1 recarga da série para 1 cidade', sig(st2, 'GET river_levels?select=recorded_at,level') === 1, `${sig(st2, 'GET river_levels?select=recorded_at,level')} consulta(s)`);
+    check('leitura nova: 1 recarga da série para 1 cidade', sig(st2, 'GET river_levels?select=recorded_at,level,source_origin') === 1, `${sig(st2, 'GET river_levels?select=recorded_at,level,source_origin')} consulta(s)`);
     const tel = await getJson(w, '/api/telemetry');
     check('telemetria já reflete o nível da leitura nova', tel.json.cities.find((c) => c.id === LAJ).last_updated === after);
-    results.measurements.versioning = { detectMs: waited, serieReloads: sig(st2, 'GET river_levels?select=recorded_at,level') };
+    results.measurements.versioning = { detectMs: waited, serieReloads: sig(st2, 'GET river_levels?select=recorded_at,level,source_origin') };
 
     // leitura ATRASADA (data mais antiga que a última global): também precisa aparecer, sem esperar 1 h
     const lenBefore = (await getJson(w, seriesUrl(LAJ))).json.length;
@@ -401,7 +406,7 @@ async function main() {
     while (lenAfter === lenBefore && waitedLate < 5000) { await sleep(100); waitedLate += 100; lenAfter = (await getJson(w, seriesUrl(LAJ))).json.length; }
     const stLate = await mockStats();
     check('leitura ATRASADA (mais antiga que a última global): aparece no gráfico', lenAfter === lenBefore + 1, `em ~${waitedLate} ms (verificação a cada 500 ms neste teste)`);
-    check('leitura atrasada: 1 recarga da série', sig(stLate, 'GET river_levels?select=recorded_at,level') === 1);
+    check('leitura atrasada: 1 recarga da série', sig(stLate, 'GET river_levels?select=recorded_at,level,source_origin') === 1);
     results.measurements.lateReading = { detectMs: waitedLate };
   }
   w.stop(); await sleep(400);

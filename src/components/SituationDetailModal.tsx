@@ -20,6 +20,7 @@ import {
   MapPin,
   Waves
 } from 'lucide-react';
+import { ReadingSourceNote } from './ReadingSourceNote';
 
 interface SituationDetailModalProps {
   isOpen: boolean;
@@ -209,8 +210,9 @@ export const SituationDetailModal: React.FC<SituationDetailModalProps> = ({
                 </div>
                 <div className="flex items-center gap-1 text-xs text-slate-400 font-mono">
                   <Clock className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Atualizado às {getBrasiliaTimeString(activeCity.updated_at || activeCity.last_updated)}</span>
+                  <span>{activeCity.reading_time_confirmed === false ? 'Sem horário de medição confirmado' : `Atualizado às ${getBrasiliaTimeString(activeCity.updated_at || activeCity.last_updated)}`}</span>
                 </div>
+                <ReadingSourceNote city={activeCity} showSource className="text-[11px] text-slate-400 leading-snug" />
               </div>
             </div>
 

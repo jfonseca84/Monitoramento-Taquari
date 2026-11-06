@@ -41,7 +41,8 @@ export const DAM_STATUS_LABELS: Record<DamFlowStatus, string> = {
 };
 
 let damFlowMemo: { promise: Promise<DamFlow[]>; at: number } | null = null;
-const DAM_FLOW_MEMO_MS = 60 * 1000;
+// A janela de reaproveitamento é MENOR que a batida de atualização (60 s): uma batida nunca cai dentro da janela e deixa de buscar
+const DAM_FLOW_MEMO_MS = 20 * 1000;
 
 // Busca /api/dam-flow com um pequeno cache em memória do lado do cliente (evita refetch repetido
 // quando o mapa e o painel central pedem os mesmos dados quase ao mesmo tempo).

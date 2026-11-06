@@ -32,6 +32,14 @@ export function cloudflareRuleExpression(): string {
 
 /** Cache-Control de leitura pública: frescor curto + última cópia por 6 h se a origem falhar. NUNCA com s-maxage (anula o stale-if-error). */
 export const publicCache = (maxAgeSeconds: number) => `public, max-age=${maxAgeSeconds}, stale-if-error=21600`;
+/**
+ * Frescor máximo no navegador/borda das leituras que a tela refaz sozinha. Precisa ser MENOR que o intervalo de atualização
+ * (60 s): um max-age de 120–300 s fazia o navegador responder da própria cópia em todas as batidas, escondendo dado novo do servidor.
+ * O custo continua baixo: depois deste prazo o navegador pergunta ao servidor com If-None-Match; o servidor responde 304 (sem corpo)
+ * a partir do cache em memória, sem consultar o banco nem a ANA. O ETag é por conteúdo, então dado novo nunca recebe 304.
+ */
+export const REFRESH_SAFE_MAX_AGE_S = 30;
+export const publicCacheRefreshSafe = (maxAgeSeconds: number) => publicCache(Math.min(maxAgeSeconds, REFRESH_SAFE_MAX_AGE_S));
 /** Respostas que só o navegador pode guardar (rotas fora da allowlist). */
 export const browserOnlyCache = (maxAgeSeconds: number) => `private, max-age=${maxAgeSeconds}`;
 

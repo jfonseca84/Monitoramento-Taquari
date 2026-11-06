@@ -14,6 +14,7 @@ import { getCityThresholds } from '../data/cityThresholds';
 import { getBrasiliaLastUpdatedString } from '../lib/dateUtils';
 import { X, ExternalLink, MapPin, ArrowUpRight, ArrowDownRight, Minus, Waves, Activity, AlertCircle } from 'lucide-react';
 import { StatusDot } from './StatusDot';
+import { ReadingSourceNote } from './ReadingSourceNote';
 
 interface RiverLevelDetailModalProps {
   isOpen: boolean;
@@ -151,6 +152,7 @@ export const RiverLevelDetailModal: React.FC<RiverLevelDetailModalProps> = ({
               <span>•</span>
               <span className="truncate">atualizado {selectedCity.last_updated && selectedCity.last_updated !== 'Atualizando...' ? selectedCity.last_updated : getBrasiliaLastUpdatedString()}</span>
             </div>
+            <ReadingSourceNote city={selectedCity} showSource className="text-[11px] text-slate-400 mt-1 leading-snug" />
             <p className="text-[11px] sm:text-xs font-semibold text-red-400/90 mt-1">
               {statusInfo.text}
             </p>

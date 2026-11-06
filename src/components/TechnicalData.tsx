@@ -6,8 +6,10 @@ interface TechnicalDataProps {
   selectedCity: City;
 }
 
+import { ReadingSourceNote } from './ReadingSourceNote';
+
 export const TechnicalData: React.FC<TechnicalDataProps> = ({ selectedCity }) => {
-  const sourceText = selectedCity.source_origin || 'SGB/SACE';
+  const sourceText = selectedCity.reading_source || selectedCity.source_origin || 'SGB/SACE';
   const municipalityText = selectedCity.municipality || selectedCity.name;
   const stationType = selectedCity.station_type || 'Telemétrica SGB/SACE';
   const classificationText = selectedCity.classification
@@ -32,6 +34,7 @@ export const TechnicalData: React.FC<TechnicalDataProps> = ({ selectedCity }) =>
         </span>
       </h3>
 
+      <ReadingSourceNote city={selectedCity} className="text-[11px] dark:text-slate-400 text-slate-500 mb-3 leading-snug" />
       <div className="flex flex-col gap-3 text-xs">
         {/* MUNICÍPIO E RIO */}
         <div className="flex items-center justify-between pb-2 dark:border-slate-800/80 border-slate-200 border-b">

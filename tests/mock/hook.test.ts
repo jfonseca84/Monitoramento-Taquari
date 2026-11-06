@@ -19,7 +19,7 @@ const check = (name: string, cond: boolean, detail = '') => {
 };
 const seriesReads = async () => {
   const s = await ctl('/__stats');
-  return s.service.bySig['GET river_levels?select=recorded_at,level'] || 0;
+  return s.service.bySig['GET river_levels?select=recorded_at,level,source_origin'] || 0;
 };
 
 await CacheService.getTelemetryData(); // define a versão inicial

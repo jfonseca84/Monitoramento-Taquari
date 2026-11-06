@@ -3,6 +3,18 @@ import { SupabaseService, DBCity, DBStation } from '../services/supabase.service
 import { ValidationService, RawStationPayload } from '../services/validation.service.js';
 import { AuditService } from '../services/audit.service.js';
 import { HealthService } from '../services/health.service.js';
+import { anaGate, guaibaGate, riosGate, ANA_BASE_URL } from '../services/source-gates.js';
+import { SourceError } from '../services/source-gate.js';
+import {
+  Binding,
+  SourceReading,
+  SOURCE_ORIGIN,
+  STATION_RULES,
+  DEFAULT_RESOLVE,
+  resolveStation,
+  Resolution,
+  ResolveOptions
+} from '../services/station-sources.js';
 
 export type { DBCity, DBStation };
 
@@ -267,23 +279,13 @@ const ANA_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 // Busca o XML da ANA para a chuva, devolvendo o motivo real da falha (HTTP, timeout ou rede) em vez de
 // uma mensagem genérica. Função própria da chuva: não altera o fetchWithRetry usado pelos níveis.
 async function fetchAnaRainText(url: string): Promise<string> {
-  let reason = 'sem resposta';
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
-    try {
-      const response = await fetch(url, { headers: { Accept: 'application/xml' }, signal: controller.signal });
-      if (response.ok) return await response.text();
-      reason = `HTTP ${response.status}`;
-      if (response.status < 500 && response.status !== 429) break;
-    } catch (err: any) {
-      reason = err?.name === 'AbortError' ? 'TIMEOUT 20000ms' : `erro de rede: ${err?.cause?.code || err?.message || err}`;
-    } finally {
-      clearTimeout(timer);
-    }
-    if (attempt < 2) await new Promise((res) => setTimeout(res, 800));
+  // Passa pelo portão compartilhado da ANA (limite de consultas simultâneas, fila, backoff para 429/timeout e disjuntor).
+  // O motivo real da falha continua sendo devolvido (HTTP 429, tempo esgotado, rede, fonte em espera de recuperação).
+  try {
+    return await anaGate.fetchText(url, { headers: { Accept: 'application/xml' } }, { priority: 2 });
+  } catch (err: any) {
+    throw new Error(String(err?.message || 'sem resposta'));
   }
-  throw new Error(reason);
 }
 
 /**
@@ -302,7 +304,7 @@ export async function fetchAnaRain(catalogCities: DBCity[] = [], failures?: Map<
     catalogCities
       .filter((city) => ANA_RAIN_STATION_CODES[city.slug])
       .map(async (city) => {
-        const apiUrl = `https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${ANA_RAIN_STATION_CODES[city.slug]}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
+        const apiUrl = `${ANA_BASE_URL}/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${ANA_RAIN_STATION_CODES[city.slug]}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
         try {
           const xml = await fetchAnaRainText(apiUrl);
 
@@ -478,12 +480,12 @@ export interface AnaRainWindow {
  * qualquer janela de 24h dentro dele. Usada só para preencher o histórico de enchentes com dados
  * reais medidos — nunca estimados.
  */
-export async function fetchAnaRainWindow(stationCode: string, fromMs: number, toMs: number): Promise<AnaRainWindow | null> {
+export async function fetchAnaRainWindow(stationCode: string, fromMs: number, toMs: number, status?: { failed?: boolean }): Promise<AnaRainWindow | null> {
   const brDate = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   // Um dia de folga de cada lado: a API da ANA recorta por dia civil, não por hora exata
   const dataInicio = brDate(fromMs - 24 * 60 * 60 * 1000);
   const dataFim = brDate(toMs + 24 * 60 * 60 * 1000);
-  const apiUrl = `https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${stationCode}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
+  const apiUrl = `${ANA_BASE_URL}/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${stationCode}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
 
   try {
     const xml = await fetchAnaRainText(apiUrl);
@@ -526,6 +528,7 @@ export async function fetchAnaRainWindow(stationCode: string, fromMs: number, to
       samples: samples.length
     };
   } catch {
+    if (status) status.failed = true;
     return null;
   }
 }
@@ -539,7 +542,7 @@ export async function fetchFromANA(catalogCities: DBCity[] = []): Promise<RawSta
     .filter((city) => ANA_STATION_CODES[city.slug])
     .map(async (city) => {
       const code = ANA_STATION_CODES[city.slug];
-      const apiUrl = `https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${code}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
+      const apiUrl = `${ANA_BASE_URL}/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${code}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
       try {
         const response = await fetchWithRetry(apiUrl, { headers: { 'Accept': 'application/xml' } }, 2, 800, 15000);
         const xml = await response.text();
@@ -680,6 +683,170 @@ export async function fetchFromNivelGuaiba(baseUrl: string = 'https://nivelguaib
   return rawResults.filter((r): r is RawStationPayload => r !== null);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Nível: cadeia de fontes por estação (ANA → Nível Guaíba → Nível dos Rios), só onde há correspondência comprovada
+// (ver services/station-sources.ts). Cada função devolve a leitura MAIS RECENTE da fonte com o horário REAL da medição.
+// Passam todas pelo portão da fonte (limite de consultas simultâneas, fila, timeout, backoff e disjuntor).
+// ---------------------------------------------------------------------------------------------
+
+const brDateStr = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+
+/** Variação da última hora (m/h) pela leitura mais próxima de 60 min antes da última */
+function hourlyRate(points: { ms: number; level: number }[]): { rate: number; trend: 'subindo' | 'descendo' | 'estavel' } {
+  const last = points[points.length - 1];
+  const target = last.ms - 60 * 60 * 1000;
+  let prev = last;
+  let minDiff = Infinity;
+  for (const p of points) {
+    const diff = Math.abs(p.ms - target);
+    if (diff < minDiff) { minDiff = diff; prev = p; }
+  }
+  const hours = (last.ms - prev.ms) / (1000 * 60 * 60);
+  const rate = hours > 0 ? Number(((last.level - prev.level) / hours).toFixed(4)) : 0;
+  const trend = rate > 0.005 ? 'subindo' : rate < -0.005 ? 'descendo' : 'estavel';
+  return { rate, trend };
+}
+
+/** ANA: leituras de nível em CENTÍMETROS (confirmado: 86879300 = 1453 cm = 14,53 m); aqui convertidas para metros */
+/** Todos os registros com horário válido, em ordem; `level` é null quando o <Nivel> vem vazio/ausente/inválido (ausência de medição, nunca zero) */
+export function parseAnaLevelRecords(xml: string): { ms: number; level: number | null }[] {
+  const out: { ms: number; level: number | null }[] = [];
+  for (const block of xml.matchAll(/<DadosHidrometereologicos[^>]*>([\s\S]*?)<\/DadosHidrometereologicos>/g)) {
+    const dt = /<DataHora>\s*([^<]*?)\s*<\/DataHora>/.exec(block[1])?.[1];
+    const nivel = /<Nivel>\s*([^<]*?)\s*<\/Nivel>/.exec(block[1])?.[1];
+    const ms = dt ? new Date(dt.replace(' ', 'T') + '-03:00').getTime() : NaN;
+    if (isNaN(ms)) continue;
+    const cm = nivel === undefined || nivel === '' ? NaN : Number(nivel);
+    out.push({ ms, level: isNaN(cm) ? null : Number((cm / 100).toFixed(2)) });
+  }
+  return out.sort((a, b) => a.ms - b.ms);
+}
+
+export function parseAnaLevelXml(xml: string): { ms: number; level: number }[] {
+  const points: { ms: number; level: number }[] = [];
+  for (const block of xml.matchAll(/<DadosHidrometereologicos[^>]*>([\s\S]*?)<\/DadosHidrometereologicos>/g)) {
+    const dt = /<DataHora>\s*([^<]*?)\s*<\/DataHora>/.exec(block[1])?.[1];
+    const nivel = /<Nivel>\s*([^<]*?)\s*<\/Nivel>/.exec(block[1])?.[1];
+    if (!dt || nivel === undefined || nivel === '') continue;
+    const levelCm = Number(nivel);
+    const ms = new Date(dt.replace(' ', 'T') + '-03:00').getTime();
+    if (isNaN(levelCm) || isNaN(ms)) continue;
+    points.push({ ms, level: Number((levelCm / 100).toFixed(2)) });
+  }
+  points.sort((a, b) => a.ms - b.ms);
+  return points;
+}
+
+export async function fetchAnaLevelReading(code: string, nowMs: number = Date.now()): Promise<SourceReading | null> {
+  const dataFim = brDateStr(new Date(nowMs));
+  const dataInicio = brDateStr(new Date(nowMs - 24 * 60 * 60 * 1000));
+  const apiUrl = `${ANA_BASE_URL}/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${code}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
+  const xml = await anaGate.fetchText(apiUrl, { headers: { Accept: 'application/xml' } }, { priority: 0, station: code });
+  const points = parseAnaLevelXml(xml);
+  if (points.length === 0) return null;
+  const last = points[points.length - 1];
+  const { rate, trend } = hourlyRate(points);
+  // Registro IMEDIATAMENTE anterior (horário distinto) da MESMA resposta, contando os de <Nivel> vazio: se ele for vazio, não há duas leituras
+  // consecutivas e o zero não é confirmado (ver isZeroConfirmed).
+  const rawBefore = parseAnaLevelRecords(xml).filter((p) => p.ms < last.ms).pop();
+  const before = rawBefore && rawBefore.level !== null ? { level: rawBefore.level, ms: rawBefore.ms } : undefined;
+  return {
+    source: 'ana', ref: code, level: last.level, tsMs: last.ms, rate, trend, sourceUrl: 'https://www.sgb.gov.br/sace/', apiEndpoint: apiUrl,
+    ...(before ? { confirmation: { source: 'ana' as const, ref: code, level: before.level, tsMs: before.ms } } : {})
+  };
+}
+
+export async function fetchGuaibaLevelReading(baseUrl: string, file: string): Promise<SourceReading | null> {
+  const clean = baseUrl.replace(/\/$/, '');
+  const jsonUrl = `${clean}/${file}.json`;
+  const text = await guaibaGate.fetchText(jsonUrl, { headers: { Accept: 'application/json' } }, { priority: 0, station: file });
+  let data: Record<string, number>;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new SourceError('invalid', 'resposta não é JSON');
+  }
+  if (!data || typeof data !== 'object') throw new SourceError('invalid', 'JSON inesperado');
+  const points = Object.keys(data)
+    .map((k) => ({ ms: parseKeyToTimeMs(k), level: Number(data[k]) }))
+    .filter((p) => p.ms > 0 && !isNaN(p.level))
+    .sort((a, b) => a.ms - b.ms);
+  if (points.length === 0) return null;
+  const last = points[points.length - 1];
+  const { rate, trend } = hourlyRate(points);
+  return { source: 'nivelguaiba', ref: file, level: last.level, tsMs: last.ms, rate, trend, sourceUrl: `${clean}/${file}`, apiEndpoint: jsonUrl };
+}
+
+// A lista da niveldosrios traz todas as estações: uma consulta serve a todas (memória curta; falha não fica guardada)
+let riosListMemo: { at: number; promise: Promise<Map<string, any>> } | null = null;
+async function fetchRiosList(baseUrl: string): Promise<Map<string, any>> {
+  const now = Date.now();
+  if (riosListMemo && now - riosListMemo.at < 60_000) return riosListMemo.promise;
+  const clean = baseUrl.replace(/\/$/, '');
+  const promise = (async () => {
+    const text = await riosGate.fetchText(`${clean}/api/stations`, { headers: { Accept: 'application/json' } }, { priority: 0, station: 'lista' });
+    let payload: any;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new SourceError('invalid', 'resposta não é JSON');
+    }
+    const arr: any[] = Array.isArray(payload?.stations) ? payload.stations : Array.isArray(payload) ? payload : [];
+    const map = new Map<string, any>();
+    for (const st of arr) if (st && typeof st.slug === 'string') map.set(st.slug, st);
+    return map;
+  })();
+  riosListMemo = { at: now, promise };
+  promise.catch(() => { if (riosListMemo && riosListMemo.promise === promise) riosListMemo = null; });
+  return promise;
+}
+
+/** Só para os testes: esquece a lista guardada da niveldosrios */
+export function resetLevelSourceCaches(): void {
+  riosListMemo = null;
+}
+
+export async function fetchRiosLevelReading(baseUrl: string, slug: string): Promise<SourceReading | null> {
+  const clean = baseUrl.replace(/\/$/, '');
+  const list = await fetchRiosList(baseUrl);
+  const st = list.get(slug);
+  if (!st) return null;
+  const level = Number(st.level);
+  // HORÁRIO REAL: `readingAt` (horário de Brasília da medição). `ts` é a hora da consulta e NUNCA é usado como medição.
+  const readingAt = typeof st.readingAt === 'string' ? st.readingAt : '';
+  const tsMs = readingAt ? new Date(withBrasiliaOffset(readingAt)).getTime() : 0;
+  return {
+    source: 'niveldosrios',
+    ref: slug,
+    level,
+    tsMs: isNaN(tsMs) ? 0 : tsMs,
+    rate: typeof st.rate === 'number' ? st.rate : undefined,
+    sourceUrl: typeof st.url === 'string' ? st.url : clean,
+    apiEndpoint: `${clean}/api/stations`
+  };
+}
+
+/** Limites da validação e da escolha da leitura (valores padrão; variáveis de ambiente opcionais) */
+export function levelResolveOptions(nowMs: number = Date.now()): ResolveOptions {
+  const env = (n: string, d: number) => (process.env[n] !== undefined && process.env[n] !== '' && Number.isFinite(Number(process.env[n])) ? Number(process.env[n]) : d);
+  return {
+    ...DEFAULT_RESOLVE,
+    nowMs,
+    freshMs: env('LEVEL_FRESH_MIN', 45) * 60_000,
+    maxAgeMs: env('LEVEL_MAX_AGE_H', 12) * 3_600_000,
+    maxFallbackDivergenceM: env('FALLBACK_MAX_DIVERGENCE_M', 0.3),
+    zeroConfirmMaxGapMs: env('ZERO_CONFIRM_MAX_GAP_MIN', 60) * 60_000
+  };
+}
+
+export function makeLevelFetcher(guaibaBase: string, riosBase: string, nowMs: () => number = Date.now) {
+  return async (b: Binding): Promise<SourceReading | null> => {
+    if (b.source === 'ana') return fetchAnaLevelReading(b.ref, nowMs());
+    if (b.source === 'nivelguaiba') return fetchGuaibaLevelReading(guaibaBase, b.ref);
+    return fetchRiosLevelReading(riosBase, b.ref);
+  };
+}
+
 export function formatLastUpdated(): string {
   const now = new Date();
   const timeStr = now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
@@ -708,20 +875,8 @@ export class RiverCollector {
     let sourcesFailedCount = 0;
     const errors: string[] = [];
 
-    const dataSources = [
-      {
-        name: 'niveldosrios.guerreirosdohumaita.com.br',
-        url: (process.env.OFFICIAL_SOURCE_URL || 'https://niveldosrios.guerreirosdohumaita.com.br/').replace(/\/$/, '')
-      },
-      {
-        name: 'nivelguaiba.com.br',
-        url: (process.env.GUAIBASOURCE_URL || 'https://nivelguaiba.com.br/').replace(/\/$/, '')
-      },
-      {
-        name: 'telemetria.ana.gov.br',
-        url: 'https://telemetriaws1.ana.gov.br'
-      }
-    ];
+    const riosBaseUrl = (process.env.OFFICIAL_SOURCE_URL || 'https://niveldosrios.guerreirosdohumaita.com.br/').replace(/\/$/, '');
+    const guaibaBaseUrl = (process.env.GUAIBASOURCE_URL || 'https://nivelguaiba.com.br/').replace(/\/$/, '');
 
     try {
       // 1. Obter cidades existentes
@@ -763,52 +918,93 @@ export class RiverCollector {
         }
       }
 
-      // 4. Buscar medições das fontes externas
-      const fetchPromises = dataSources.map(async (source) => {
-        const sourceStart = Date.now();
-        try {
-          let items: RawStationPayload[] = [];
-          if (source.name.includes('nivelguaiba') || source.url.includes('nivelguaiba')) {
-            items = await fetchFromNivelGuaiba(source.url, activeCities);
-          } else if (source.name.includes('ana.gov.br')) {
-            items = await fetchFromANA(activeCities);
-          } else {
-            const endpoint = `${source.url}/api/stations`;
-            const response = await fetchWithRetry(endpoint, {
-              headers: { 'Accept': 'application/json' }
-            }, 2, 800, 10000);
+      // 4. Buscar medições: UMA cadeia de fontes por estação (ANA → Nível Guaíba → Nível dos Rios), em sequência e só onde há
+      // correspondência comprovada (services/station-sources.ts). Não se consulta as três fontes para todas as estações.
+      // As consultas saem escalonadas dentro do intervalo e passam pelo portão de cada fonte (concorrência, fila, backoff, disjuntor).
+      const baselineStationIds = dbStations.map((s) => s.id).filter(isValidUuid);
+      const latestByStation = await SupabaseService.fetchLatestReadingsByStation(baselineStationIds);
+      const fetchLevel = makeLevelFetcher(guaibaBaseUrl, riosBaseUrl);
+      const chainCities = activeCities.filter((c) => STATION_RULES[c.slug]);
+      const spreadMs = Math.max(0, Number(process.env.SOURCE_SPREAD_MS ?? 20000) || 0);
+      const resolutions = new Map<string, Resolution>();
+      const cycleStart = Date.now();
 
-            const payload: any = await response.json();
-            items = Array.isArray(payload?.stations)
-              ? payload.stations
-              : Array.isArray(payload)
-              ? payload
-              : [];
-
-            items = items.map((st) => ({
-              ...st,
-              source_origin: source.name
-            }));
+      await Promise.all(
+        chainCities.map(async (city, i) => {
+          // Escalonamento: a primeira consulta de cada estação sai em um ponto diferente de uma janela curta do intervalo
+          if (spreadMs > 0 && chainCities.length > 1) await new Promise((res) => setTimeout(res, Math.round((i * spreadMs) / chainCities.length)));
+          const station = stationsByCityIdMap.get(city.id);
+          const last = station ? latestByStation.get(station.id) : undefined;
+          try {
+            const resolution = await resolveStation(STATION_RULES[city.slug], fetchLevel, levelResolveOptions(), last ? { level: last.level, tsMs: last.tsMs } : null);
+            resolutions.set(city.slug, resolution);
+          } catch (err: any) {
+            // Uma estação com problema inesperado não derruba as demais
+            LoggerService.warn('FONTE', JSON.stringify({ evento: 'estacao_falhou', estacao: city.slug, erro: String(err?.message || err).slice(0, 120) }));
           }
-          sourcesSuccessCount++;
-          const sourceMs = Date.now() - sourceStart;
-          HealthService.recordSource(source.name, true, items.length, sourceMs);
-          LoggerService.info('SOURCE', `${source.name} | ok | ${items.length} estações | ${sourceMs}ms`);
-          return items;
-        } catch (err: any) {
-          sourcesFailedCount++;
-          HealthService.recordSource(source.name, false, 0, Date.now() - sourceStart, err?.message || String(err));
-          LoggerService.warn(this.PREFIX, `Aviso ao consultar fonte ${source.name}: ${err.message}`);
-          return [];
+        })
+      );
+
+      const rawPayloads: RawStationPayload[] = [];
+      const perSource = new Map<string, { attempts: number; responded: number; failed: number; lastFail?: string; used: number }>();
+      let contingencyCount = 0, staleCount = 0, noDataCount = 0;
+      for (const city of chainCities) {
+        const res = resolutions.get(city.slug);
+        if (!res) continue;
+        for (const a of res.attempts) {
+          const s = perSource.get(a.source) || { attempts: 0, responded: 0, failed: 0, used: 0 };
+          s.attempts++;
+          if (a.outcome === 'falha_da_fonte') { s.failed++; s.lastFail = a.failKind; } else s.responded++;
+          perSource.set(a.source, s);
         }
-      });
+        if (!res.chosen) {
+          noDataCount++;
+          LoggerService.warn('FONTE', JSON.stringify({ evento: 'sem_leitura_valida', estacao: city.slug, tentativas: res.attempts.map((a) => `${a.source}:${a.outcome}${a.failKind ? '/' + a.failKind : ''}`) }));
+          continue;
+        }
+        const chosen = res.chosen;
+        perSource.get(chosen.source)!.used++;
+        if (res.contingency) {
+          contingencyCount++;
+          LoggerService.warn('FONTE', JSON.stringify({ evento: 'fonte_alternativa', estacao: city.slug, usada: chosen.source, tentativas: res.attempts.map((a) => `${a.source}:${a.outcome}${a.failKind ? '/' + a.failKind : ''}`) }));
+        }
+        if (res.stale) {
+          staleCount++;
+          LoggerService.warn('FONTE', JSON.stringify({ evento: 'leitura_antiga', estacao: city.slug, fonte: chosen.source, idadeMin: Math.round((Date.now() - chosen.tsMs) / 60000) }));
+        }
+        rawPayloads.push({
+          city: city.name,
+          slug: city.slug,
+          source_slug: chosen.ref,
+          source_url: chosen.sourceUrl,
+          api_endpoint: chosen.apiEndpoint,
+          level: chosen.level,
+          rate: chosen.rate ?? 0,
+          trend: chosen.trend,
+          ts: new Date(chosen.tsMs).toISOString(),
+          source_origin: SOURCE_ORIGIN[chosen.source],
+          chain_selected: true
+        } as any);
+      }
+      for (const [source, s] of perSource) {
+        const ok = s.responded > 0;
+        if (ok) sourcesSuccessCount++; else sourcesFailedCount++;
+        HealthService.recordSource(SOURCE_ORIGIN[source as keyof typeof SOURCE_ORIGIN], ok, s.used, Date.now() - cycleStart, ok ? undefined : s.lastFail);
+      }
+      LoggerService.info('FONTE', JSON.stringify({
+        evento: 'ciclo_nivel',
+        estacoes: chainCities.length,
+        leituras: rawPayloads.length,
+        usadas: Object.fromEntries([...perSource].map(([k, v]) => [k, v.used])),
+        falhasPorFonte: Object.fromEntries([...perSource].map(([k, v]) => [k, v.failed])),
+        alternativas: contingencyCount,
+        antigas: staleCount,
+        semLeituraValida: noDataCount,
+        ms: Date.now() - cycleStart
+      }));
 
-      const resultsNested = await Promise.all(fetchPromises);
-      const rawPayloads: RawStationPayload[] = resultsNested.flat();
-
-      // Frescor por estação: só registra e expõe no /health, não altera o que é gravado.
-      // A niveldosrios carimba a hora da consulta (não informa a hora da medição), então fica de fora.
-      HealthService.setStationFreshness(rawPayloads.filter((p) => !String(p.source_origin || '').includes('guerreiros')));
+      // Frescor por estação (só registro e /health). Agora todas as leituras trazem o horário REAL da medição.
+      HealthService.setStationFreshness(rawPayloads);
 
       // 5. Carregar histórico para deduplicação
       const allStationIds = dbStations.map((s) => s.id).filter(isValidUuid);
@@ -862,7 +1058,7 @@ export class RiverCollector {
           // como metros (60 cm vira "60 m" e, quando ≤ 40, passava como nível válido: 17 e 40 m com o rio em ~0,6 m).
           const PREFERRED_SOURCE: Record<string, string> = { encantado: 'ana.gov.br', rocasales: 'nivelguaiba', portoalegre: 'niveldosrios', cachoeiradosul: 'ana.gov.br' };
           const preferredSource = PREFERRED_SOURCE[matchResult.city.slug];
-          if (preferredSource && !sourceOrigin.includes(preferredSource)) continue;
+          if (preferredSource && !(rawPayload as any).chain_selected && !sourceOrigin.includes(preferredSource)) continue;
 
           const targetCity = citiesBySlugMap.get(matchResult.city.slug) || matchResult.city;
           const cityId = targetCity.id;
@@ -873,6 +1069,13 @@ export class RiverCollector {
           if (!matchedStation || !isValidUuid(matchedStation.id)) continue;
 
           const stationId = matchedStation.id;
+
+          // Nunca deixa uma leitura mais antiga (ou igual) substituir a mais nova já gravada desta estação
+          const baseline = latestByStation.get(stationId);
+          if (baseline && new Date(stPayload.ts || 0).getTime() <= baseline.tsMs) {
+            skippedCount++;
+            continue;
+          }
 
           const currentLevel = Number(stPayload.level.toFixed(2));
           const recordedAt = stPayload.ts || new Date().toISOString();
