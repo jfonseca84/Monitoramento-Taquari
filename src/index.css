@@ -460,5 +460,13 @@ html:not(.light) .hm-menu-inv {
     background: var(--sel-bg);
     clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 50%);
   }
-  #city-menu-panel .hm-sel-pop::after { display: none; }
 }
+
+/* Fora das telas largas: o item selecionado fica com a borda esquerda reta; a ponta da seta é desenhada
+   fora do painel por CitySidebar.tsx (o painel rola e recortaria a ponta). */
+@media not all and (min-width: 1800px) and (min-height: 860px) {
+  #city-menu-panel .hm-sel-pop { clip-path: none !important; }
+}
+
+/* O item selecionado não tem o separador pequeno entre cidades (ele apareceria sobre a faixa branca) */
+#city-menu-panel .hm-sel-pop::after { display: none; }

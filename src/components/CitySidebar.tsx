@@ -147,8 +147,59 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   // direita (renderizada no lugar); no celular vira uma gaveta "fixed" — indo por portal direto
   // pro <body> pra garantir que "fixed" seja relativo à tela mesmo dentro de ancestrais com
   // "container-type"/transform que quebrariam esse posicionamento.
+  // Fora das telas largas (≥1800x860, onde a lista cabe inteira e o próprio item sai do fundo escuro via
+  // CSS) a lista rola dentro do painel, que recortaria a ponta. Então a ponta da seta do item
+  // selecionado é desenhada à parte, fixa na tela, colada à borda esquerda do painel.
+  const WIDE_QUERY = '(min-width: 1800px) and (min-height: 860px)';
+  const [wideFit, setWideFit] = useState(() => typeof window !== 'undefined' && window.matchMedia(WIDE_QUERY).matches);
+  useEffect(() => {
+    const mql = window.matchMedia(WIDE_QUERY);
+    const onChange = () => setWideFit(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+  const [panelSettled, setPanelSettled] = useState(false); // painel terminou de deslizar (celular)
+  const [tip, setTip] = useState<{ left: number; top: number; h: number; color: string } | null>(null);
+  useEffect(() => {
+    if (isDesktop) { setPanelSettled(true); return; }
+    if (!mobileMenuOpen) { setPanelSettled(false); return; }
+    const t = setTimeout(() => setPanelSettled(true), 450);
+    return () => clearTimeout(t);
+  }, [isDesktop, mobileMenuOpen]);
+  useEffect(() => {
+    const nav = document.getElementById('city-menu-panel');
+    if (wideFit && isDesktop) { setTip(null); return; }
+    if ((!isDesktop && !mobileMenuOpen) || !panelSettled || !nav) { setTip(null); return; }
+    const measure = () => {
+      const sel = nav.querySelector<HTMLElement>('.hm-sel-pop');
+      if (!sel) { setTip(null); return; }
+      const nr = nav.getBoundingClientRect();
+      const r = sel.getBoundingClientRect();
+      // título fixo no topo da lista (só no computador) cobre parte da rolagem
+      const head = nav.querySelector<HTMLElement>('.sticky');
+      const headBottom = head ? head.getBoundingClientRect().bottom : nr.top;
+      // só mostra a ponta com o item inteiro visível na lista
+      if (r.top < Math.max(nr.top, headBottom) - 1 || r.bottom > nr.bottom + 1) { setTip(null); return; }
+      setTip({ left: nr.left, top: r.top, h: r.height, color: getComputedStyle(sel).backgroundColor });
+    };
+    measure();
+    nav.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, { passive: true });
+    return () => { nav.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure); };
+  }, [isDesktop, wideFit, mobileMenuOpen, panelSettled, selectedCity.id, basin, stations.length, cotasMenu]);
+
   const stationPanel = (
     <>
+      {tip && (
+        // A sombra da ponta é recortada na altura exata do item (overflow-hidden): sem isso ela borra
+        // acima e abaixo da ponta e vira um risco escuro na emenda com o item.
+        <div aria-hidden className="fixed z-[41] pointer-events-none overflow-hidden" style={{ left: tip.left - 14 - 8, top: tip.top, width: 17 + 8, height: tip.h }}>
+          <div style={{ marginLeft: 8, width: 17, height: tip.h, filter: 'drop-shadow(-2px 0 3px rgba(0,0,0,0.35))' }}>
+            <div className="w-full h-full" style={{ background: tip.color, clipPath: 'polygon(0 50%, 14px 0, 100% 0, 100% 100%, 14px 100%)' }} />
+          </div>
+        </div>
+      )}
       {/* Celular: toque fora do menu (na parte da esquerda) fecha. Começa abaixo da barra de
           botões de bacia, pra ela continuar visível e clicável com a lista aberta */}
       <button
@@ -319,7 +370,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               }}
               aria-current={on ? 'true' : undefined}
               style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk, '--sel-bg': selectedBg } as React.CSSProperties) : undefined}
-              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }${idx < stations.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
