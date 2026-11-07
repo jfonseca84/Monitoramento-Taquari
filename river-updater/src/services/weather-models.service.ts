@@ -29,6 +29,8 @@ const MIN_DAYS = 8;
 const CLEAR_ADVANTAGE = 0.8; // o melhor precisa ter erro ≤ 80% do segundo colocado
 const EVAL_REFRESH_MS = 6 * 60 * 60 * 1000;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+// Janela de uma rodada guardada em rain_forecast_runs (migração 033)
+const RUN_BUCKET_MS = 3 * 60 * 60 * 1000;
 
 export interface ModelRanking {
   evaluatedPairs: number;
@@ -104,6 +106,9 @@ export class WeatherModelsService {
     }
     if (changed) bumpDataEpoch(); // modelos de previsão renovados em memória: o navegador deve buscar de novo
 
+    // Histórico das rodadas (migração 033): falha aqui nunca impede os snapshots nem a avaliação abaixo.
+    await this.storeForecastRuns(seriesByCity, issuedAtIso, nowMs);
+
     try {
       for (let i = 0; i < snapshots.length; i += 500) {
         const { error } = await SupabaseService.getClient()
@@ -128,6 +133,54 @@ export class WeatherModelsService {
       } catch (err: any) {
         LoggerService.warn(PREFIX, `Avaliação não calculada | ${err?.message || err}`);
       }
+    }
+  }
+
+  /**
+   * Guarda em rain_forecast_runs o que cada modelo previa nesta rodada (próximas 24/48/72 h e pico horário).
+   * Uma linha por cidade, modelo e janela de 3 h; coletas seguintes da mesma janela sobrescrevem.
+   */
+  private static async storeForecastRuns(seriesByCity: Map<string, CitySeries>, issuedAtIso: string, nowMs: number): Promise<void> {
+    const bucket = new Date(Math.floor(nowMs / RUN_BUCKET_MS) * RUN_BUCKET_MS).toISOString();
+    const rows: any[] = [];
+    for (const [cityId, series] of seriesByCity) {
+      for (const model of MODELS) {
+        const pts = series.get(model) ?? [];
+        if (pts.length === 0) continue; // modelo sem dado nesta rodada: não grava (nunca preenche com zero)
+        let s24 = 0, s48 = 0, s72 = 0, n24 = 0, n48 = 0, n72 = 0;
+        let peak: HourPoint | null = null;
+        for (const p of pts) {
+          const ahead = p.t - nowMs;
+          if (ahead > 72 * 3600000) continue;
+          s72 += p.mm; n72++;
+          if (ahead <= 48 * 3600000) { s48 += p.mm; n48++; }
+          if (ahead <= 24 * 3600000) { s24 += p.mm; n24++; }
+          if (!peak || p.mm > peak.mm) peak = p;
+        }
+        // Só grava um horizonte quando o modelo cobre ao menos 90% das horas dele
+        rows.push({
+          city_id: cityId,
+          model,
+          run_bucket: bucket,
+          issued_at: issuedAtIso,
+          next_24h_mm: n24 >= 22 ? round1(s24) : null,
+          next_48h_mm: n48 >= 44 ? round1(s48) : null,
+          next_72h_mm: n72 >= 65 ? round1(s72) : null,
+          peak_1h_mm: peak ? round1(peak.mm) : null,
+          peak_1h_at: peak ? new Date(peak.t).toISOString() : null,
+        });
+      }
+    }
+    if (rows.length === 0) return;
+    try {
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await SupabaseService.getClient()
+          .from('rain_forecast_runs')
+          .upsert(rows.slice(i, i + 500), { onConflict: 'city_id, model, run_bucket' });
+        if (error) throw new Error(error.message);
+      }
+    } catch (err: any) {
+      LoggerService.warn(PREFIX, `Histórico das rodadas de previsão não gravado (migração 033 aplicada?) | ${err?.message || err}`);
     }
   }
 

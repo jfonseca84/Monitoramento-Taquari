@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Lock, Menu, Moon, Pencil, Sun, X } from 'lucide-react';
 import { ConnectionStatusType } from '../lib/supabase';
 import { useVisualEditor } from '../context/VisualEditorContext';
+import { CENTRO_ANALISES_ENABLED } from './homeTheme';
 
 interface HeaderProps {
   activeTab: string;
@@ -27,7 +28,7 @@ const NAV_ITEMS = [
   { id: 'sobre', label: 'SOBRE' },
   { id: 'contato', label: 'CONTATO' }
 ];
-const ENABLED_NAV_ITEMS = ['inicio', 'historico', 'institucional', 'contato', 'sobre'];
+const ENABLED_NAV_ITEMS = ['inicio', ...(CENTRO_ANALISES_ENABLED ? ['centro-analises'] : []), 'historico', 'institucional', 'contato', 'sobre'];
 
 // "Institucional" não é uma página: abre um submenu com estas duas
 const INSTITUCIONAL_ITEMS = [

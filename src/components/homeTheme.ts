@@ -53,6 +53,10 @@ export const SECTION_PAD = 'px-5 sm:pr-9 sm:pl-[clamp(24px,5vw,86px)] lg:pl-[86p
 // teste no Railway), sem afetar produção. Mesmo padrão do COTAS_ENABLED em data/floodMaps.ts.
 export const CABECEIRAS_ENABLED: boolean = import.meta.env.DEV || import.meta.env.VITE_CABECEIRAS_ENABLED === 'true';
 
+// A aba "Centro de Análises" (campo de pesquisa) está ESCONDIDA no site publicado: só aparece em desenvolvimento
+// local ou onde VITE_CENTRO_ANALISES_ENABLED=true estiver configurada. Mesmo padrão do CABECEIRAS_ENABLED.
+export const CENTRO_ANALISES_ENABLED: boolean = import.meta.env.DEV || import.meta.env.VITE_CENTRO_ANALISES_ENABLED === 'true';
+
 // "barragens" e "cabeceiras" não são bacias com cidades próprias: são modos do mapa — o primeiro
 // mostra as barragens do rio das Antas (acima de Lajeado/Estrela) e a vazão liberada por elas, o
 // segundo mostra todas as estações de chuva das cabeceiras do Taquari-Antas.

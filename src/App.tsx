@@ -25,7 +25,7 @@ import { DamHero } from './components/DamHero';
 import { DAM_LOCATIONS, DamFlow, fetchDamFlow } from './data/damsData';
 import { HeadwaterHero } from './components/HeadwaterHero';
 import { HeadwaterRainSummary, fetchHeadwaterRain } from './data/headwaterRainData';
-import { HOME_FONT, BASIN_DEFAULT_CITY, BASIN_STATIONS, BasinKey, basinOfCity } from './components/homeTheme';
+import { HOME_FONT, BASIN_DEFAULT_CITY, BASIN_STATIONS, BasinKey, basinOfCity, CENTRO_ANALISES_ENABLED } from './components/homeTheme';
 import { NewsSection } from './components/NewsSection';
 import { Footer } from './components/Footer';
 import { isAdminPath } from './lib/adminRoute';
@@ -48,6 +48,7 @@ import { InstitucionalPage } from './components/InstitucionalPage';
 import { AboutPage } from './components/AboutPage';
 import { ContactPage } from './components/ContactPage';
 import { CentroAnalisesView } from './components/CentroAnalisesView';
+import { CentroAnalises } from './centro-analises/CentroAnalises';
 import { RiverLevelDetailModal } from './components/RiverLevelDetailModal';
 import { LiveCamerasView } from './components/LiveCamerasView';
 import { RiskAlertSignup } from './components/RiskAlertSignup';
@@ -456,6 +457,8 @@ export default function App() {
 
   // Início e Histórico usam o mesmo layout: mapa | conteúdo central | lista de estações
   const isHomeLayout = !notFound && (activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre' || activeTab === 'prefeituras' || activeTab === 'defesa-civil');
+  // A aba Centro de Análises usa a mesma estrutura de colunas da página inicial (rodapé dentro da coluna central no computador)
+  const centroNovo = activeTab === 'centro-analises' && CENTRO_ANALISES_ENABLED;
 
   // Catálogo oficial de cheias + cheias reais detectadas depois pelo próprio monitoramento.
   const floodEvents = useFloodEvents(selectedCity);
@@ -498,7 +501,7 @@ export default function App() {
       {/* MAIN CONTENT CANVAS */}
       <main
         className={
-          isHomeLayout
+          isHomeLayout || centroNovo
             ? 'w-full flex-1 min-w-0'
             : 'max-w-[1600px] w-full mx-auto px-2.5 sm:px-4 lg:px-8 py-4 sm:py-6 flex-1 min-w-0'
         }
@@ -646,6 +649,19 @@ export default function App() {
             )}
 
           </div>
+        ) : activeTab === 'centro-analises' && CENTRO_ANALISES_ENABLED ? (
+          <CentroAnalises
+            theme={theme}
+            cities={cities}
+            selectedCity={selectedCity}
+            onSelectCity={(city) => setSelectedCity(city)}
+            basin={basin}
+            onChangeBasin={handleBasinChange}
+            damFlows={damFlows}
+            selectedDamName={selectedDamName}
+            onSelectDam={setSelectedDamName}
+            headwaterRain={headwaterRain}
+          />
         ) : activeTab === 'nivel' || activeTab === 'centro-analises' ? (
           <CentroAnalisesView
             theme={theme}
@@ -678,7 +694,7 @@ export default function App() {
       </main>
 
       {/* FOOTER (na página Início, no desktop, ele fica dentro da coluna central) */}
-      <Footer className={isHomeLayout ? 'lg:hidden' : ''} />
+      <Footer className={isHomeLayout || centroNovo ? 'lg:hidden' : ''} />
       {/* Celular: espaço para a barra fixa de ícones das abas Sobre e Contato não cobrir o fim da página */}
       {(activeTab === 'sobre' || activeTab === 'contato' || activeTab === 'inicio' || activeTab === 'historico') && <div aria-hidden className="lg:hidden h-[92px] bg-[var(--hm-b)]" />}
       {/* Celular e tablet: menu inferior da Início e do Histórico (Início, Estações, Dados, Contato) */}
