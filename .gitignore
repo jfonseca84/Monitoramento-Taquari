@@ -11,3 +11,12 @@ bun.lock
 bun.lockb
 supabase/.temp/
 
+
+# Resultados gerados pelos testes em tests/mock (regravados a cada execução; nomes específicos, sem regra ampla)
+tests/mock/results/globalcaps-peak.json
+tests/mock/results/globalcaps-results.json
+tests/mock/results/multiinstance.json
+tests/mock/results/phase1-results.json
+tests/mock/results/phase3-schedule.json
+tests/mock/results/ratelimit-results.json
+tests/mock/results/restart.json
