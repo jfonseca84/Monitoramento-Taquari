@@ -439,3 +439,26 @@ html:not(.light) .hm-menu-inv {
   --hm-chip: #EEF0F3; --hm-hover: #E3E7EB; --hm-text: #2B333D; --hm-muted: #6B737C; --hm-soft: #4A535E;
   --hm-sel-bg: #2B333D; --hm-sel-text: #FFFFFF; --hm-accent: #2F6FA3; --hm-warn: #B8690E; --hm-bar: #4A535E;
 }
+
+/* Telas largas (≥1800px) com altura suficiente: a lista de estações cabe inteira, então a seta do
+   item selecionado sai pra fora do fundo escuro e fica por cima do conteúdo central. */
+@media (min-width: 1800px) and (min-height: 860px) {
+  #city-menu-panel { overflow: visible; }
+  #city-menu-panel .hm-sel-pop {
+    margin-left: -14px;
+    padding-left: calc(1.5rem + 14px) !important;
+    z-index: 20;
+    clip-path: none !important;
+    background-color: transparent !important;
+    filter: drop-shadow(-3px 0 5px rgba(0, 0, 0, 0.35));
+  }
+  #city-menu-panel .hm-sel-pop::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--sel-bg);
+    clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 50%);
+  }
+  #city-menu-panel .hm-sel-pop::after { display: none; }
+}
