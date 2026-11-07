@@ -147,8 +147,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   // direita (renderizada no lugar); no celular vira uma gaveta "fixed" — indo por portal direto
   // pro <body> pra garantir que "fixed" seja relativo à tela mesmo dentro de ancestrais com
   // "container-type"/transform que quebrariam esse posicionamento.
-  // Fora das telas largas (≥1800x860, onde a lista cabe inteira e o próprio item sai do fundo escuro via
-  // CSS) a lista rola dentro do painel, que recortaria a ponta. Então a ponta da seta do item
+  // Computador fora das telas largas (≥1800x860, onde a lista cabe inteira e o próprio item sai do fundo
+  // escuro via CSS): a lista rola dentro do painel, que recortaria a ponta. Então a ponta da seta do item
   // selecionado é desenhada à parte, fixa na tela, colada à borda esquerda do painel.
   const WIDE_QUERY = '(min-width: 1800px) and (min-height: 860px)';
   const [wideFit, setWideFit] = useState(() => typeof window !== 'undefined' && window.matchMedia(WIDE_QUERY).matches);
@@ -158,18 +158,11 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     mql.addEventListener('change', onChange);
     return () => mql.removeEventListener('change', onChange);
   }, []);
-  const [panelSettled, setPanelSettled] = useState(false); // painel terminou de deslizar (celular)
   const [tip, setTip] = useState<{ left: number; top: number; h: number; color: string } | null>(null);
   useEffect(() => {
-    if (isDesktop) { setPanelSettled(true); return; }
-    if (!mobileMenuOpen) { setPanelSettled(false); return; }
-    const t = setTimeout(() => setPanelSettled(true), 450);
-    return () => clearTimeout(t);
-  }, [isDesktop, mobileMenuOpen]);
-  useEffect(() => {
     const nav = document.getElementById('city-menu-panel');
-    if (wideFit && isDesktop) { setTip(null); return; }
-    if ((!isDesktop && !mobileMenuOpen) || !panelSettled || !nav) { setTip(null); return; }
+    // Celular/tablet: sem seta, só a faixa branca no item selecionado. Telas largas: a seta sai via CSS.
+    if (!isDesktop || wideFit || !nav) { setTip(null); return; }
     const measure = () => {
       const sel = nav.querySelector<HTMLElement>('.hm-sel-pop');
       if (!sel) { setTip(null); return; }
@@ -187,7 +180,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, { passive: true });
     return () => { nav.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure); };
-  }, [isDesktop, wideFit, mobileMenuOpen, panelSettled, selectedCity.id, basin, stations.length, cotasMenu]);
+  }, [isDesktop, wideFit, selectedCity.id, basin, stations.length, cotasMenu]);
 
   const stationPanel = (
     <>
