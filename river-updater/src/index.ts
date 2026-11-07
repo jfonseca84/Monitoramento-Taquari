@@ -744,6 +744,22 @@ const HEADWATER_SEED_CITIES = [
     latitude: -28.9957, longitude: -51.7547
   },
   {
+    name: 'Vacaria', slug: 'vacaria', river: 'Rio da Telha', municipality: 'Vacaria',
+    latitude: -28.4897, longitude: -50.9361
+  },
+  {
+    name: 'Ibiraiaras', slug: 'ibiraiaras', river: 'Rio Carreiro', municipality: 'Ibiraiaras',
+    latitude: -28.3811, longitude: -51.6331
+  },
+  {
+    name: 'Auler / Soledade', slug: 'auler', river: 'Rio Forqueta', municipality: 'Soledade',
+    latitude: -28.8039, longitude: -52.3817
+  },
+  {
+    name: 'Marau', slug: 'marau', river: 'Rio Guaporé', municipality: 'Marau',
+    latitude: -28.4568, longitude: -52.1892
+  },
+  {
     name: 'Caraá / Serra do Sinos', slug: 'caraa', river: 'Rio dos Sinos', municipality: 'Caraá',
     latitude: -29.787, longitude: -50.431
   },

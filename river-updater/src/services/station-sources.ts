@@ -85,6 +85,15 @@ export const STATION_RULES: Record<string, StationRule> = {
   linhacolombo: { chain: [ana('86560000')] },
   passotainhas: { chain: [ana('86160000')] },
   barradofao: { chain: [ana('86780000')] },
+  // ANA 86878700 "Arroio do Meio/Lajeado" (Rio Forqueta, operada pela DCRS): 5 em 5 min, em cm; a leitura bate com a rede da Defesa Civil RS (DCRS-00104)
+  arroiodomeio: { chain: [ana('86878700')] },
+  // Só ANA; valor comprovado como ALTURA de régua (muito abaixo da altitude do terreno), em 07/11/2026
+  linhagonzaga: { chain: [ana('87150000')] },
+  novapalmira: { chain: [ana('87160000')] },
+  valereal: { chain: [ana('87163000')] },
+  saovendelino: { chain: [ana('87168000')] },
+  arroiocaraa: { chain: [ana('87318000')] },
+  altorolante: { chain: [ana('87350000')] },
   portomariante: { chain: [ana('86895000')] },
   cachoeiradosul: { chain: [ana('85642000')] },
   // ANA, depois o mesmo arquivo da régua no nivelguaiba (mesmos valores; niveldosrios fora por já ter vindo em cm rotulado como m)

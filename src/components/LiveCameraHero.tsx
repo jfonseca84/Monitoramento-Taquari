@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { City } from '../types';
 import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { fetchCityHistory } from '../lib/supabase';
-import { getCityThresholds } from '../data/cityThresholds';
+import { getCityThresholds, hasCotas } from '../data/cityThresholds';
 import { Layers } from 'lucide-react';
 import { hasFloodMaps } from '../data/floodMaps';
 import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlowData';
@@ -155,6 +155,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
 
   const thresholds = getCityThresholds(selectedCity);
   const status = selectedCity.status_level;
+  const semCotas = !hasCotas(selectedCity); // régua sem cotas conhecidas: só nível, sem situação de alerta
 
   const riverName = selectedCity.river || '--';
 
@@ -223,12 +224,12 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           <div
             className="flex-1 flex items-center gap-2.5 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
             style={
-              status
+              status && !semCotas
                 ? { backgroundColor: STATUS_COLORS[status], color: STATUS_INK[status] }
                 : { backgroundColor: 'var(--hm-line)', color: 'var(--hm-text)' }
             }
           >
-            {status ? STATUS_LABELS[status] : '--'}
+            {semCotas ? 'Sem cotas' : status ? STATUS_LABELS[status] : '--'}
           </div>
           <div
             className="flex-1 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-r-[4px] bg-[var(--hm-chip)] whitespace-nowrap"

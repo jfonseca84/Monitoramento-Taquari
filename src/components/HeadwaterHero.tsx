@@ -120,7 +120,7 @@ export const HeadwaterHero: React.FC<HeadwaterHeroProps> = ({ selectedCity }) =>
 
         <section className={`${SECTION_PAD} pt-4 sm:pt-6 pb-12 flex flex-col gap-[30px]`}>
           <div className="text-lg font-light text-[var(--hm-soft)]">
-            Chuva na cabeceira{selectedCity.river ? <> (<strong className="font-extrabold text-[var(--hm-text)] notranslate" translate="no">{selectedCity.river}</strong>)</> : null}
+            Chuva na estação{selectedCity.river ? <> (<strong className="font-extrabold text-[var(--hm-text)] notranslate" translate="no">{selectedCity.river}</strong>)</> : null}
           </div>
 
           <div className="flex items-start leading-[0.8]">

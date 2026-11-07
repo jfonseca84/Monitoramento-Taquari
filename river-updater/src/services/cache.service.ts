@@ -2,7 +2,7 @@ import { getDataEpoch, bumpDataEpoch } from './data-epoch.js';
 import { SupabaseService } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { DAM_STATIONS, fetchCeranDamRows, parseCeranDate } from '../collectors/dam.collector.js';
-import { TAQUARI_HEADWATER_CODES, fetchAnaRainWindow, OFFICIAL_CATALOG_CITIES } from '../collectors/river.collector.js';
+import { TAQUARI_HEADWATER_CODES, fetchAnaRainWindow, OFFICIAL_CATALOG_CITIES, NO_COTAS_SLUGS } from '../collectors/river.collector.js';
 import { fetchAnaFlowWindow } from '../collectors/flow.collector.js';
 import { STATION_RULES, SOURCE_ORIGIN, sourceLabelFromOrigin } from './station-sources.js';
 import { isQueryStamped } from './reading-time.js';
@@ -766,7 +766,8 @@ export class CacheService {
     const cityBasin = OFFICIAL_CATALOG_CITIES.find((c) => c.slug === city.slug)?.basin ?? city.basin;
 
     const floodLevel = Number(city.flood_level);
-    if (!isFinite(floodLevel) || floodLevel <= 0) {
+    // Régua sem cotas conhecidas: a coluna do banco traz o valor padrão (não é cota real) — não calcular enchentes com ele
+    if (NO_COTAS_SLUGS.has(city.slug) || !isFinite(floodLevel) || floodLevel <= 0) {
       throw new Error('Cidade sem cota de inundação configurada');
     }
 

@@ -47,6 +47,9 @@ export const CITY_THRESHOLDS: Record<string, { normal: number; attention: number
   'Rio Pardo': { normal: 7.0, attention: 10.0, alert: 11.5, flood: 12.5 },
 };
 
+// Réguas sem cotas oficiais conhecidas: só informam o nível; nunca recebem as cotas padrão nem a situação de alerta.
+export const NO_COTAS_SLUGS = new Set<string>(['arroiodomeio', 'linhagonzaga', 'novapalmira', 'valereal', 'saovendelino', 'arroiocaraa', 'altorolante']);
+
 export function getCityThresholds(cityName: string) {
   return CITY_THRESHOLDS[cityName] || { normal: 3.0, attention: 5.0, alert: 7.0, flood: 9.0 };
 }
@@ -54,14 +57,16 @@ export function getCityThresholds(cityName: string) {
 export const OFFICIAL_CATALOG_CITIES: Omit<DBCity, 'id'>[] = [
   // VALE DO TAQUARI
   { name: 'Santa Tereza', slug: 'santatereza', river: 'Rio Taquari', basin: 'taquari', latitude: -29.1678, longitude: -51.7331, active: true, ordem: 0 },
-  { name: 'Linha José Júlio', slug: 'linhajosejulio', river: 'Rio das Antas', basin: 'taquari', latitude: -29.0645, longitude: -51.6852, active: true, ordem: 1 },
-  { name: 'Passo Carreiro', slug: 'passocarreiro', river: 'Rio Carreiro', basin: 'taquari', latitude: -28.7183, longitude: -51.9344, active: true, ordem: 2 },
-  { name: 'Linha Colombo', slug: 'linhacolombo', river: 'Rio Guaporé', basin: 'taquari', latitude: -28.8458, longitude: -51.8906, active: true, ordem: 3 },
-  { name: 'Passo Tainhas', slug: 'passotainhas', river: 'Rio Tainhas', basin: 'taquari', latitude: -28.9812, longitude: -50.5233, active: true, ordem: 4 },
-  { name: 'Barra do Fão', slug: 'barradofao', river: 'Rio Forqueta', basin: 'taquari', latitude: -29.2783, longitude: -52.0514, active: true, ordem: 5 },
-  { name: 'Porto Mariante', slug: 'portomariante', river: 'Rio Taquari', basin: 'taquari', latitude: -29.6842, longitude: -52.0833, active: true, ordem: 13 },
+  { name: 'Linha José Júlio', slug: 'linhajosejulio', river: 'Rio das Antas', basin: 'taquari', latitude: -29.0978, longitude: -51.6997, active: true, ordem: 1 },
+  { name: 'Passo Carreiro', slug: 'passocarreiro', river: 'Rio Carreiro', basin: 'taquari', latitude: -28.8489, longitude: -51.8325, active: true, ordem: 2 },
+  { name: 'Linha Colombo', slug: 'linhacolombo', river: 'Rio Guaporé', basin: 'taquari', latitude: -28.9122, longitude: -51.9531, active: true, ordem: 3 },
+  { name: 'Passo Tainhas', slug: 'passotainhas', river: 'Rio Tainhas', basin: 'taquari', latitude: -28.8681, longitude: -50.4561, active: true, ordem: 4 },
+  { name: 'Barra do Fão', slug: 'barradofao', river: 'Rio Forqueta', basin: 'taquari', latitude: -29.2239, longitude: -52.1622, active: true, ordem: 5 },
+  // Régua ANA 86878700 (operada pela Defesa Civil RS), no Rio Forqueta, perto da foz; sem cotas conhecidas (só nível)
+  { name: 'Arroio do Meio', slug: 'arroiodomeio', river: 'Rio Forqueta', basin: 'taquari', latitude: -29.4214, longitude: -51.9661, active: true, ordem: 14 },
+  { name: 'Porto Mariante', slug: 'portomariante', river: 'Rio Taquari', basin: 'taquari', latitude: -29.6922, longitude: -51.97, active: true, ordem: 13 },
   { name: 'Muçum', slug: 'mucum', river: 'Rio Taquari', basin: 'taquari', latitude: -29.1672, longitude: -51.8661, active: true, ordem: 1 },
-  { name: 'Encantado', slug: 'encantado', river: 'Rio Taquari', basin: 'taquari', latitude: -29.2372, longitude: -51.8708, active: true, ordem: 2 },
+  { name: 'Encantado', slug: 'encantado', river: 'Rio Taquari', basin: 'taquari', latitude: -29.2344, longitude: -51.855, active: true, ordem: 2 },
   { name: 'Roca Sales', slug: 'rocasales', river: 'Rio Taquari', basin: 'taquari', latitude: -29.2811, longitude: -51.8672, active: true, ordem: 3 },
   { name: 'Lajeado', slug: 'lajeado', river: 'Rio Taquari', basin: 'taquari', latitude: -29.4678, longitude: -51.9614, active: true, ordem: 4 },
   { name: 'Estrela', slug: 'estrela', river: 'Rio Taquari', basin: 'taquari', latitude: -29.5011, longitude: -51.9614, active: true, ordem: 5 },
@@ -78,11 +83,18 @@ export const OFFICIAL_CATALOG_CITIES: Omit<DBCity, 'id'>[] = [
   { name: 'Cachoeira do Sul', slug: 'cachoeiradosul', river: 'Rio Jacuí', basin: 'guaiba', latitude: -30.0392, longitude: -52.8933, active: true, ordem: 14 },
   { name: 'Dona Francisca', slug: 'donafrancisca', river: 'Rio Jacuí', basin: 'guaiba', latitude: -29.6169, longitude: -53.3628, active: true, ordem: 15 },
   { name: 'Feliz', slug: 'feliz', river: 'Rio Caí', basin: 'guaiba', latitude: -29.4517, longitude: -51.3050, active: true, ordem: 16 },
+  // Réguas de altura (nível do rio, não altitude) verificadas em 07/11/2026 na ANA; sem cotas conhecidas: só nível
+  { name: 'Linha Gonzaga', slug: 'linhagonzaga', river: 'Rio Caí', basin: 'guaiba', latitude: -29.3075, longitude: -50.9958, active: true, ordem: 30 },
+  { name: 'Nova Palmira', slug: 'novapalmira', river: 'Rio Caí', basin: 'guaiba', latitude: -29.3356, longitude: -51.1889, active: true, ordem: 31 },
+  { name: 'Vale Real', slug: 'valereal', river: 'Rio Caí', basin: 'guaiba', latitude: -29.3997, longitude: -51.2536, active: true, ordem: 32 },
+  { name: 'São Vendelino', slug: 'saovendelino', river: 'Arroio Forromeco', basin: 'guaiba', latitude: -29.3828, longitude: -51.3689, active: true, ordem: 33 },
+  { name: 'Arroio Caraá', slug: 'arroiocaraa', river: 'Arroio Caraá', basin: 'guaiba', latitude: -29.7908, longitude: -50.4217, active: true, ordem: 34 },
+  { name: 'Alto Rolante', slug: 'altorolante', river: 'Rio Rolante', basin: 'guaiba', latitude: -29.645, longitude: -50.5106, active: true, ordem: 35 },
   { name: 'Rio Pardo', slug: 'riopardo', river: 'Rio Jacuí', basin: 'guaiba', latitude: -29.9897, longitude: -52.3783, active: true, ordem: 17 }
 ];
 
 OFFICIAL_CATALOG_CITIES.forEach((c) => {
-  const th = getCityThresholds(c.name);
+  const th = NO_COTAS_SLUGS.has(c.slug) ? { normal: 0, attention: 0, alert: 0, flood: 0 } : getCityThresholds(c.name);
   c.normal_level = th.normal;
   c.attention_level = th.attention;
   c.alert_level = th.alert;
@@ -234,6 +246,13 @@ function parseKeyToTimeMs(key: string): number {
 // Estações sem página nas fontes agregadoras: leitura direta da telemetria pública da ANA (mesma base do SGB/SACE)
 const ANA_STATION_CODES: Record<string, string> = {
   barradofao: '86780000',
+  arroiodomeio: '86878700',
+  linhagonzaga: '87150000',
+  novapalmira: '87160000',
+  valereal: '87163000',
+  saovendelino: '87168000',
+  arroiocaraa: '87318000',
+  altorolante: '87350000',
   passotainhas: '86160000',
   passocarreiro: '86500000',
   linhacolombo: '86560000',
@@ -371,7 +390,8 @@ const DEFESA_CIVIL_STATION_CODES: Record<string, string> = {
   protasioalves: 'DCRS-00007',
   antonioprado: 'DCRS-00087',
   guapore: 'DCRS-00121',
-  cotipora: 'DCRS-00057'
+  cotipora: 'DCRS-00057',
+  marau: 'DCRS-00017'
 };
 
 // Todas as 12 cabeceiras do Taquari-Antas (5 já existentes do SGB/SACE + 7 novas da Defesa Civil
@@ -379,6 +399,7 @@ const DEFESA_CIVIL_STATION_CODES: Record<string, string> = {
 // initialData.ts por slug) — por isso a lista fica hardcoded aqui, igual aos mapas de código acima.
 export const HEADWATER_SLUGS = [
   'santatereza', 'linhajosejulio', 'passocarreiro', 'linhacolombo', 'passotainhas',
+  'vacaria', 'ibiraiaras', 'auler',
   ...Object.keys(DEFESA_CIVIL_STATION_CODES)
 ];
 
@@ -1150,7 +1171,8 @@ export class RiverCollector {
 
           const th = getCityThresholds(targetCity.name);
           let statusLevel: 'normal' | 'atencao' | 'alerta' | 'inundacao' = stPayload.status || 'normal';
-          if (currentLevel >= th.flood) statusLevel = 'inundacao';
+          if (NO_COTAS_SLUGS.has(targetCity.slug)) statusLevel = 'normal'; // sem cotas conhecidas: só nível
+          else if (currentLevel >= th.flood) statusLevel = 'inundacao';
           else if (currentLevel >= th.alert) statusLevel = 'alerta';
           else if (currentLevel >= th.attention) statusLevel = 'atencao';
 

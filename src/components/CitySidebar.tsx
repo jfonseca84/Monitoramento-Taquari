@@ -267,7 +267,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           {damsActive ? (
             <div className="text-xl font-extrabold whitespace-nowrap">Barragens</div>
           ) : cabeceirasActive ? (
-            <div className="text-xl font-extrabold whitespace-nowrap">Cabeceiras</div>
+            <div className="text-xl font-extrabold whitespace-nowrap">Chuva na bacia</div>
           ) : (
             <>
               <div className="text-[11px] font-light whitespace-nowrap">Estações da</div>

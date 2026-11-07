@@ -64,12 +64,12 @@ export const BASIN_STATIONS: Record<BasinKey, string[]> = {
   // Ordem montante -> jusante, seguindo o mesmo grafo de fluxo do mapa (BasinMap.tsx FLOW_EDGES)
   taquari: [
     'passotainhas', 'linhajosejulio', 'santatereza', 'passocarreiro', 'mucum', 'encantado',
-    'linhacolombo', 'rocasales', 'barradofao', 'lajeado', 'estrela',
+    'linhacolombo', 'rocasales', 'barradofao', 'arroiodomeio', 'lajeado', 'estrela',
     'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari'
   ],
   guaiba: [
-    'donafrancisca', 'cachoeiradosul', 'riopardo', 'feliz', 'saosebastiaodocai',
-    'montenegro', 'taquara', 'saoleopoldo', 'gravatai', 'portoalegre'
+    'donafrancisca', 'cachoeiradosul', 'riopardo', 'linhagonzaga', 'novapalmira', 'valereal', 'saovendelino', 'feliz', 'saosebastiaodocai',
+    'montenegro', 'arroiocaraa', 'altorolante', 'taquara', 'saoleopoldo', 'gravatai', 'portoalegre'
   ],
   barragens: [],
   cabeceiras: []
@@ -78,7 +78,7 @@ export const BASIN_LABELS: Record<BasinKey, string> = {
   taquari: 'Bacia do Taquari',
   guaiba: 'Bacia do Guaíba',
   barragens: 'Barragens',
-  cabeceiras: 'Cabeceiras'
+  cabeceiras: 'Chuva na bacia'
 };
 // Cidade exibida ao trocar para a bacia, quando a selecionada é de outra bacia
 export const BASIN_DEFAULT_CITY: Record<BasinKey, string> = {

@@ -9,6 +9,14 @@ export interface HydrologicalThresholds {
   flood_level?: number;
 }
 
+// Réguas sem cotas oficiais conhecidas (só mostram o nível e a tendência): nunca usar as cotas de outra cidade nem as padrão.
+// Os valores viram NaN: toda comparação "nível >= cota" é falsa (situação normal) e a tela mostra "--" no lugar da cota.
+export const NO_COTAS_SLUGS = new Set<string>(['arroiodomeio', 'linhagonzaga', 'novapalmira', 'valereal', 'saovendelino', 'arroiocaraa', 'altorolante']);
+const NO_COTAS_THRESHOLDS: HydrologicalThresholds = {
+  normal: NaN, attention: NaN, alert: NaN, flood: NaN, normal_level: NaN, attention_level: NaN, alert_level: NaN, flood_level: NaN
+};
+export const hasCotas = (city: any): boolean => !(city && typeof city === 'object' && NO_COTAS_SLUGS.has(String(city.slug || '')));
+
 export const CITY_THRESHOLDS: Record<string, HydrologicalThresholds> = {
   "Santa Tereza": { normal: 4.0, attention: 6.0, alert: 9.0, flood: 15.0, normal_level: 4.0, attention_level: 6.0, alert_level: 9.0, flood_level: 15.0 },
   "Muçum": { normal: 4.0, attention: 5.0, alert: 9.0, flood: 18.0, normal_level: 4.0, attention_level: 5.0, alert_level: 9.0, flood_level: 18.0 },
@@ -56,8 +64,10 @@ export function getCityThresholds(slugOrIdOrCity: any): HydrologicalThresholds {
   }
 
   // Se for objeto da cidade no Supabase ou no estado local
+  if (typeof slugOrIdOrCity === 'string' && NO_COTAS_SLUGS.has(normalizeKey(slugOrIdOrCity))) return NO_COTAS_THRESHOLDS;
   if (typeof slugOrIdOrCity === 'object' && slugOrIdOrCity !== null) {
     const city = slugOrIdOrCity;
+    if (NO_COTAS_SLUGS.has(String(city.slug || ''))) return NO_COTAS_THRESHOLDS;
     const hasCustomDbThresholds =
       typeof city.normal_level === 'number' && city.normal_level > 0 &&
       typeof city.attention_level === 'number' && city.attention_level > 0 &&
