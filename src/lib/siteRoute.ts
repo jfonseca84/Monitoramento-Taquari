@@ -1,11 +1,11 @@
 import type { City } from '../types';
-import type { BasinKey } from '../components/homeTheme';
+import { CENTRO_ANALISES_ENABLED, type BasinKey } from '../components/homeTheme';
 
 // Endereços amigáveis: /inicio, /contato, /historico, /sobre, /barragens, /cabeceiras e /<cidade>
 // (ex.: /lajeado, /porto alegre). O estado do site continua sendo a fonte de verdade; aqui só se
 // converte entre endereço e estado.
 
-export const ROUTE_TABS = ['inicio', 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];
+export const ROUTE_TABS = ['inicio', ...(CENTRO_ANALISES_ENABLED ? ['centro-analises'] : []), 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];
 
 // "Porto Alegre", "porto-alegre", "portoalegre" e "Pôrto%20Alegre" viram a mesma chave
 export const normalizeKey = (s: string): string =>

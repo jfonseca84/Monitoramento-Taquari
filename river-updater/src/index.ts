@@ -16,6 +16,7 @@ import { CacheService } from './services/cache.service.js';
 import { sendJson, sendStaticCompressed, isCompressibleStatic, etagMatches } from './services/http-respond.js';
 import { WeatherCacheService } from './services/weather-cache.service.js';
 import { WeatherModelsService } from './services/weather-models.service.js';
+import { AnalysisService } from './services/analysis.service.js';
 import { NewsCollector } from './collectors/news.collector.js';
 
 // Carrega variáveis de ambiente locais sem sobrescrever as variáveis injetadas na Railway
@@ -143,7 +144,8 @@ function httpStatsSummary() {
 const CITY_PARAMS: Record<string, string[]> = {
   '/api/history/series': ['cityId'], '/api/history': ['cityId'], '/api/history/readings': ['cityId'],
   '/api/weather-series': ['cityId'], '/api/river-flow-history': ['cityId'], '/api/weather-history': ['cityId'],
-  '/api/flood-events': ['cityId'], '/api/weather': ['city', 'hw'], '/api/weather-models': ['city', 'hw']
+  '/api/flood-events': ['cityId'], '/api/weather': ['city', 'hw'], '/api/weather-models': ['city', 'hw'],
+  '/api/analise/estacao': ['cityId'], '/api/analise/previsao-chuva': ['cityId']
 };
 /**
  * Cache-Control das leituras públicas: frescor CURTO (max-age) + última cópia válida por 6 h se a origem falhar (stale-if-error).
@@ -585,6 +587,32 @@ function startHttpServer() {
           res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
         });
+      return;
+    }
+
+    // Centro de Análises (campo de pesquisa): leituras do que o banco guardou. FORA da lista de cache público de propósito
+    // (cache-policy.ts): só o navegador guarda, por pouco tempo.
+    if (pathname.startsWith('/api/analise/')) {
+      const days = Number(parsedUrl.searchParams.get('days') || 7);
+      const cityId = parsedUrl.searchParams.get('cityId') || '';
+      const cityRoute = pathname === '/api/analise/estacao' || pathname === '/api/analise/previsao-chuva';
+      if (cityRoute && !/^[A-Za-z0-9_-]{1,64}$/.test(cityId)) {
+        void sendJson(req, res, { error: 'cityId inválido' }, 'no-store', 400);
+        return;
+      }
+      const job: Promise<unknown> | null =
+        pathname === '/api/analise/cobertura' ? AnalysisService.getCoverage()
+        : pathname === '/api/analise/estacao' ? AnalysisService.getStation(cityId, days)
+        : pathname === '/api/analise/barragens' ? AnalysisService.getDams(days)
+        : pathname === '/api/analise/previsao-chuva' ? AnalysisService.getRainRuns(cityId, days)
+        : null;
+      if (!job) {
+        void sendJson(req, res, { error: 'Rota não encontrada' }, 'no-store', 404);
+        return;
+      }
+      job
+        .then((data) => sendJson(req, res, data, browserOnlyCache(60)))
+        .catch((err) => sendJson(req, res, { error: err?.message || String(err) }, 'no-store', 500));
       return;
     }
 
