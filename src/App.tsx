@@ -4,6 +4,20 @@ import { CitySidebar } from './components/CitySidebar';
 import { LiveCameraHero } from './components/LiveCameraHero';
 import { LevelChart } from './components/LevelChart';
 import { BasinMap } from './components/BasinMap';
+// Mapa novo (MapLibre) carregado SOB DEMANDA: quem não usa essa visualização não baixa a biblioteca do mapa
+const BasinMapGL = React.lazy(() => import('./components/BasinMapGL').then((m) => ({ default: m.BasinMapGL })));
+
+// Mapa novo (MapLibre) em teste: ?gl=1 liga (e lembra durante a sessão, pois a troca de bacia muda a URL); ?gl=0 desliga
+const glEnabled = () => {
+  try {
+    const q = new URLSearchParams(window.location.search).get('gl');
+    if (q === '1') sessionStorage.setItem('mapaGl', '1');
+    if (q === '0') sessionStorage.removeItem('mapaGl');
+    return sessionStorage.getItem('mapaGl') === '1';
+  } catch {
+    return false;
+  }
+};
 import { StationInfoCard } from './components/StationInfoCard';
 import { DamHero } from './components/DamHero';
 import { DAM_LOCATIONS, DamFlow, fetchDamFlow } from './data/damsData';
@@ -599,6 +613,11 @@ export default function App() {
             ) : (
             <LayoutBehaviorWrapper pageKey="inicio" componentKey="map" className="order-3 lg:order-1 relative z-0 isolate h-[440px] lg:h-full">
               <EditableComponent id="inicio_mapa_interativo" name="Mapa Hidrológico Regional" type="map" className="relative z-0 isolate w-full h-full">
+                {glEnabled() ? (
+                  <React.Suspense fallback={<div className="w-full h-full min-h-[420px] bg-[var(--map-bg)]" aria-busy="true" />}>
+                  <BasinMapGL cities={cities} selectedCity={selectedCity} onSelectCity={(city) => setSelectedCity(city)} basin={basin} onChangeBasin={handleBasinChange} infoCard={<StationInfoCard city={selectedCity} />} selectedDamName={selectedDamName} onSelectDamName={setSelectedDamName} />
+                  </React.Suspense>
+                ) : (
                 <BasinMap
                   cities={cities}
                   selectedCity={selectedCity}
@@ -609,6 +628,7 @@ export default function App() {
                   selectedDamName={selectedDamName}
                   onSelectDamName={setSelectedDamName}
                 />
+                )}
               </EditableComponent>
             </LayoutBehaviorWrapper>
             )}

@@ -1,0 +1,528 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Map as MapIcon, Satellite } from 'lucide-react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { City } from '../types';
+import { BASIN_LABELS, BASIN_STATIONS, BasinKey, STATUS_COLORS, HOME_FONT, CABECEIRAS_ENABLED } from './homeTheme';
+import { DAM_LOCATIONS, DamFlow, fetchDamFlow } from '../data/damsData';
+import { HeadwaterRainSummary, fetchHeadwaterRain, rainFmt } from '../data/headwaterRainData';
+import { useRefreshTick } from '../lib/refreshBus';
+import { DamInfoCard, HeadwaterInfoCard, DAM_STATUS_COLORS, rainColor } from './BasinMap';
+import { withGeoVersion } from '../data/geoVersion';
+
+// Mapa vetorial (MapLibre GL) com satélite de fundo, a bacia em destaque, rios reais com a água correndo
+// (cor pela situação das estações) e as estações. Sem chave de API: blocos de imagem da Esri.
+// Ativado com ?gl=1 na página inicial.
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
+
+interface Props {
+  cities: City[];
+  selectedCity: City;
+  onSelectCity: (city: City) => void;
+  basin: BasinKey;
+  onChangeBasin: (basin: BasinKey) => void;
+  infoCard?: React.ReactNode;
+  // Modo "Barragens": barragem selecionada (compartilhada com o menu)
+  selectedDamName?: string;
+  onSelectDamName?: (name: string) => void;
+}
+
+type BaseKey = 'satelite' | 'ruas';
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+const BASES: Record<BaseKey, { label: string; tiles: string; maxzoom: number }> = {
+  satelite: { label: 'Satélite', tiles: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, maxzoom: 18 },
+  ruas: { label: 'Mapa', tiles: `${ESRI}/World_Street_Map/MapServer/tile/{z}/{y}/{x}`, maxzoom: 18 }
+};
+
+// Arquivos de cada bacia: contorno + municípios e rios (OpenStreetMap), da cabeceira até o Guaíba
+const BASIN_FILES: Record<'taquari' | 'guaiba', { outline: string; rios: string; label: string; mask: number }> = {
+  taquari: { outline: withGeoVersion('/geo/bacia-taquari-antas.json'), rios: withGeoVersion('/geo/rios-taquari.json'), label: 'Bacia Taquari-Antas', mask: 0.62 },
+  guaiba: { outline: withGeoVersion('/geo/bacia-guaiba-regiao.json'), rios: withGeoVersion('/geo/rios-guaiba.json'), label: 'Bacia do Guaíba', mask: 0.62 }
+};
+const EDGE = '#CFE3F3'; // contorno da bacia: claro e discreto, para não se confundir com o azul dos rios
+
+// Card de dados e legenda: mesmas medidas e posição do mapa antigo (BasinMap.tsx)
+const cardWidthFor = (mapW: number) => Math.min(280, Math.max(222, mapW * 0.79));
+const cardFontFor = (mapW: number) => Math.min(11.3, Math.max(9.8, mapW / 30));
+const LEGEND_H = 16;
+const CARD_MIN_H_CHUVA = 0; // na aba de chuva, em mapa mais baixo (notebook) o card sai: os dados já estão na tela central
+const PLAYER_RESERVE = 0; // altura reservada no rodapé da aba de chuva (opções + barra de tempo)
+const CARD_GAP = 34; // folga entre a legenda e o card
+const CARD_TOP_RATIO = 0.68; // medido no mapa antigo: o card começava a ~68% da altura
+const CARD_BOTTOM_MIN = 36; // e nunca mais perto que 36 px da base
+const LEGEND_ITEMS = [
+  { k: 'normal', label: 'Normal' },
+  { k: 'atencao', label: 'Atenção' },
+  { k: 'alerta', label: 'Alerta' },
+  { k: 'inundacao', label: 'Inundação' }
+] as const;
+
+// Cores do rio por situação (normal = azul; a água corre em tom mais claro por cima)
+const RIVER_COLORS: Record<string, string> = { normal: '#2F9BE8', atencao: '#F2C94C', alerta: '#F2994A', inundacao: '#EB5757' };
+const RIVER_FLOW: Record<string, string> = { normal: '#BFE6FF', atencao: '#FFF1B8', alerta: '#FFD9B0', inundacao: '#FFC4C4' };
+// Sequência de traços que, trocada ~15 vezes por segundo, faz a "água" correr no sentido do rio
+const DASH_SEQ: number[][] = [
+  [0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0],
+  [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]
+];
+
+// Ordem de prioridade dos nomes no mapa: quando dois nomes se encostam, aparece o de maior prioridade (o da cidade selecionada vem sempre primeiro)
+const LABEL_PRIORITY = [
+  'lajeado', 'arroiodomeio', 'barradofao', 'encantado', 'mucum', 'santatereza', 'passocarreiro', 'linhajosejulio', 'passotainhas',
+  'taquari', 'portomariante', 'bomretirodosul', 'estrela', 'rocasales', 'cruzeirodosul', 'linhacolombo',
+  'portoalegre', 'saoleopoldo', 'gravatai', 'montenegro', 'feliz', 'saosebastiaodocai', 'taquara', 'riopardo', 'cachoeiradosul', 'donafrancisca'
+];
+const labelPrio = (slug: string) => {
+  const i = LABEL_PRIORITY.indexOf(slug);
+  return i === -1 ? 100 : i;
+};
+
+const hasCoords = (c: City) => typeof c.latitude === 'number' && typeof c.longitude === 'number' && !isNaN(c.latitude) && !isNaN(c.longitude);
+const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+
+const jsonCache = new Map<string, Promise<any>>();
+const loadJson = (url: string) => {
+  let p = jsonCache.get(url);
+  if (!p) {
+    p = fetch(url).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+    p.catch(() => jsonCache.delete(url));
+    jsonCache.set(url, p);
+  }
+  return p;
+};
+
+export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity, basin, onChangeBasin, infoCard, selectedDamName, onSelectDamName }) => {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const markersRef = useRef<Map<string, { marker: maplibregl.Marker; el: HTMLDivElement }>>(new Map());
+  const riosRef = useRef<any>(null); // rios da bacia atual (com a situação de cada trecho)
+  const [ready, setReady] = useState(false);
+  const [riosTick, setRiosTick] = useState(0);
+  const declutterRef = useRef<(() => void) | null>(null);
+  const refreshTick = useRefreshTick();
+  const [damFlow, setDamFlow] = useState<DamFlow[]>([]);
+  const [headwaterRain, setHeadwaterRain] = useState<HeadwaterRainSummary[]>([]);
+  const citiesRef = useRef<City[]>(cities);
+  citiesRef.current = cities;
+  const onSelectDamRef = useRef(onSelectDamName);
+  onSelectDamRef.current = onSelectDamName;
+  useEffect(() => {
+    if (basin !== 'barragens') return;
+    let alive = true;
+    fetchDamFlow().then((d) => alive && d.length > 0 && setDamFlow(d));
+    return () => { alive = false; };
+  }, [basin, refreshTick]);
+  useEffect(() => {
+    if (basin !== 'cabeceiras') return;
+    let alive = true;
+    fetchHeadwaterRain().then((d) => alive && d.length > 0 && setHeadwaterRain(d));
+    return () => { alive = false; };
+  }, [basin, refreshTick]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [cardH, setCardH] = useState(126);
+  const sizeRef = useRef({ w: 0, h: 0, cardH: 126 });
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const update = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const update = () => setCardH((prev) => Math.max(prev, el.offsetHeight)); // maior altura já vista: trocar de cidade não move o mapa
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [infoCard, size.w, basin, selectedDamName, selectedCity.id]);
+  sizeRef.current = { w: size.w, h: size.h, cardH };
+  // Posição da legenda e do card (como no mapa antigo): ~70% da altura, sem passar de 36 px da base
+  const cardWidth = cardWidthFor(size.w);
+  // Na aba de chuva o rodapé tem as opções e a barra de tempo: o card sobe para dar lugar a eles
+  const rodapeExtra = basin === 'cabeceiras' ? PLAYER_RESERVE : 0;
+  const showCard = basin !== 'cabeceiras' || size.h >= CARD_MIN_H_CHUVA;
+  const cardTop = Math.min(size.h * CARD_TOP_RATIO, size.h - CARD_BOTTOM_MIN - rodapeExtra - cardH);
+  const legendTop = cardTop - CARD_GAP - LEGEND_H;
+  // Mapa largo (computador grande): zoom e troca de fundo ficam no canto do topo, ao lado das abas. Mapa estreito (notebook): as abas
+  // chegariam até eles, então descem para logo abaixo das abas.
+  const wideMap = size.w >= 380;
+  const ctrlTop = wideMap ? 0 : 84;
+  const [base, setBase] = useState<BaseKey>('satelite');
+  const onSelectRef = useRef(onSelectCity);
+  onSelectRef.current = onSelectCity;
+  const gl: 'taquari' | 'guaiba' = basin === 'guaiba' ? 'guaiba' : 'taquari';
+
+  // Cria o mapa uma vez
+  useEffect(() => {
+    if (!boxRef.current) return;
+    const map = new maplibregl.Map({
+      container: boxRef.current,
+      style: {
+        version: 8,
+        sources: {
+          base: { type: 'raster', tiles: [BASES.satelite.tiles], tileSize: 256, maxzoom: BASES.satelite.maxzoom, attribution: 'Imagens © Esri, Maxar, Earthstar Geographics' }
+        },
+        layers: [
+          { id: 'fundo', type: 'background', paint: { 'background-color': '#0B1118' } },
+          { id: 'base', type: 'raster', source: 'base' }
+        ]
+      },
+      center: [-51.6, -29.0],
+      zoom: 7,
+      attributionControl: { compact: true }
+    });
+    mapRef.current = map;
+    if (import.meta.env.DEV) (window as any).__mapGL = map; // só no desenvolvimento, para depurar
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+
+    map.on('load', () => {
+      const vazio = { type: 'FeatureCollection', features: [] } as any;
+      for (const id of ['mascara', 'bacia', 'municipios', 'municipio-sel', 'rios']) map.addSource(id, { type: 'geojson', data: vazio });
+
+      map.addLayer({ id: 'mascara', type: 'fill', source: 'mascara', paint: { 'fill-color': '#05090F', 'fill-opacity': 0.62 } });
+      map.addLayer({ id: 'bacia-brilho', type: 'line', source: 'bacia', paint: { 'line-color': EDGE, 'line-width': 7, 'line-blur': 6, 'line-opacity': 0.22 } });
+      map.addLayer({ id: 'municipios-linha', type: 'line', source: 'municipios', paint: { 'line-color': '#FFFFFF', 'line-width': 0.6, 'line-opacity': 0.22 } });
+      map.addLayer({ id: 'municipio-sel-fill', type: 'fill', source: 'municipio-sel', paint: { 'fill-color': ['get', 'cor'], 'fill-opacity': 0.35 } });
+      map.addLayer({ id: 'municipio-sel-linha', type: 'line', source: 'municipio-sel', paint: { 'line-color': '#FFFFFF', 'line-width': 1.6 } });
+
+      // Rios: largura cresce com o zoom; os principais são mais grossos
+      const largura = (m: number): any => ['interpolate', ['linear'], ['zoom'], 6, ['*', ['case', ['==', ['get', 'principal'], 1], 2.8, 1.2], m], 11, ['*', ['case', ['==', ['get', 'principal'], 1], 7, 3.2], m]];
+      const cor: any = ['match', ['get', 'st'], 'atencao', RIVER_COLORS.atencao, 'alerta', RIVER_COLORS.alerta, 'inundacao', RIVER_COLORS.inundacao, RIVER_COLORS.normal];
+      const corFluxo: any = ['match', ['get', 'st'], 'atencao', RIVER_FLOW.atencao, 'alerta', RIVER_FLOW.alerta, 'inundacao', RIVER_FLOW.inundacao, RIVER_FLOW.normal];
+      map.addLayer({ id: 'rios-brilho', type: 'line', source: 'rios', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': cor, 'line-width': largura(2.6), 'line-blur': 5, 'line-opacity': 0.4 } });
+      map.addLayer({ id: 'rios-base', type: 'line', source: 'rios', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': cor, 'line-width': largura(1), 'line-opacity': 1 } });
+      map.addLayer({ id: 'rios-fluxo', type: 'line', source: 'rios', layout: { 'line-join': 'round' }, paint: { 'line-color': corFluxo, 'line-width': largura(0.55), 'line-opacity': 0.9, 'line-dasharray': DASH_SEQ[0] } });
+
+      map.addLayer({ id: 'bacia-linha', type: 'line', source: 'bacia', paint: { 'line-color': EDGE, 'line-width': 1.4, 'line-opacity': 0.85 } });
+      // Crédito das imagens (exigido pelo provedor do satélite): fica recolhido no ícone "i" e abre ao clicar
+      const attrib = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+      attrib?.classList.remove('maplibregl-compact-show');
+      attrib?.removeAttribute('open');
+      setReady(true);
+    });
+
+    return () => {
+      markersRef.current.forEach(({ marker }) => marker.remove());
+      markersRef.current.clear();
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Carrega a bacia escolhida: contorno, máscara, municípios, rios e enquadramento
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    let alive = true;
+    const files = BASIN_FILES[gl];
+    Promise.all([loadJson(files.outline), loadJson(files.rios)]).then(([fc, rios]) => {
+      if (!alive || !mapRef.current) return;
+      const outline = fc.features.find((f: any) => f.properties?.isBasinOutline);
+      const munis = { type: 'FeatureCollection', features: fc.features.filter((f: any) => !f.properties?.isBasinOutline) };
+      const holes: number[][][] = outline.geometry.coordinates.map((poly: number[][][]) => poly[0]);
+      (map.getSource('mascara') as maplibregl.GeoJSONSource).setData({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], ...holes] } } as any);
+      map.setPaintProperty('mascara', 'fill-opacity', files.mask);
+      (map.getSource('bacia') as maplibregl.GeoJSONSource).setData(outline);
+      (map.getSource('municipios') as maplibregl.GeoJSONSource).setData(munis as any);
+      riosRef.current = JSON.parse(JSON.stringify(rios)); // cópia: a situação é gravada nela
+      setRiosTick((n) => n + 1);
+
+      let minX = 180, minY = 90, maxX = -180, maxY = -90;
+      const grow = ([x, y]: number[]) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
+      const cab = citiesRef.current.filter((c) => c.active !== false && c.basin_section === 'cabeceira' && hasCoords(c));
+      if (basin === 'barragens') {
+        // zoom na área das três barragens, com folga
+        for (const d of DAM_LOCATIONS) { grow([d.lon - 0.08, d.lat - 0.08]); grow([d.lon + 0.08, d.lat + 0.08]); }
+      } else if (basin === 'cabeceiras' && cab.length > 0) {
+        for (const c of cab) { grow([c.longitude - 0.07, c.latitude - 0.07]); grow([c.longitude + 0.07, c.latitude + 0.07]); }
+      } else {
+        for (const poly of outline.geometry.coordinates) for (const pt of poly[0]) grow(pt);
+      }
+      const sz = sizeRef.current;
+      const desktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+      const chuva = basin === 'cabeceiras';
+      const cardOn = !chuva || sz.h >= CARD_MIN_H_CHUVA;
+      const reservaBase = chuva && !(desktop && cardOn)
+        ? PLAYER_RESERVE + 30 // sem o card: só o rodapé (opções + barra de tempo)
+        : desktop && sz.h > 0
+        ? Math.max(120, sz.h - (Math.min(sz.h * CARD_TOP_RATIO, sz.h - CARD_BOTTOM_MIN - (chuva ? PLAYER_RESERVE : 0) - sz.cardH) - CARD_GAP - LEGEND_H) + 12)
+        : 120;
+      const topo = chuva ? 145 : 100; // na aba de chuva as pastilhas passam acima do desenho
+      map.fitBounds([[minX, minY], [maxX, maxY]], { padding: { top: topo, bottom: reservaBase, left: 24, right: 56 }, duration: 0 });
+    }).catch(() => { /* sem os arquivos o mapa segue só com o satélite */ });
+    return () => { alive = false; };
+  }, [gl, basin, ready]);
+
+  // Troca o fundo (satélite / mapa)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    if (!map.getSource('base')) return;
+    map.removeLayer('base');
+    map.removeSource('base');
+    map.addSource('base', { type: 'raster', tiles: [BASES[base].tiles], tileSize: 256, maxzoom: BASES[base].maxzoom, attribution: 'Imagens © Esri' });
+    map.addLayer({ id: 'base', type: 'raster', source: 'base' }, 'mascara');
+  }, [base, ready]);
+
+  // Marcadores (HTML) do modo atual: estações de nível (Taquari/Guaíba), barragens ou pastilhas de chuva das cabeceiras
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    type Marker = { key: string; lng: number; lat: number; html: string; z: number; anchor: 'left' | 'bottom'; onClick: () => void; prio?: number };
+    const wanted: Marker[] = [];
+    const sombra = 'text-shadow:0 0 3px #000,0 0 6px #000,0 1px 2px #000';
+    if (basin === 'barragens') {
+      for (const dam of DAM_LOCATIONS) {
+        const flow = damFlow.find((f) => f.stationCode === dam.stationCode) || null;
+        const color = DAM_STATUS_COLORS[flow?.status ?? 'indisponivel'];
+        const on = dam.name === (selectedDamName ?? DAM_LOCATIONS[0].name);
+        wanted.push({
+          key: `dam-${dam.name}`, lng: dam.lon, lat: dam.lat, z: on ? 5 : 1, anchor: 'left', onClick: () => onSelectDamRef.current?.(dam.name),
+          html: `<span style="flex:none;margin-left:-9px;display:inline-flex;width:${on ? 20 : 17}px;height:${on ? 20 : 17}px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:${on ? 2 : 1.5}px solid #fff;box-shadow:0 0 0 ${on ? 4 : 3}px ${color}44,0 1px 3px #0008"></span>` +
+            `<span style="font:800 ${on ? 14 : 12.5}px Figtree,system-ui,sans-serif;color:#fff;${sombra};white-space:nowrap;line-height:1.15">${dam.name}</span>`
+        });
+      }
+    } else if (basin === 'cabeceiras') {
+      for (const c of cities.filter((x) => x.active !== false && x.basin_section === 'cabeceira' && hasCoords(x))) {
+        const rain = headwaterRain.find((h) => h.cityId === c.id) || null;
+        const color = rainColor(rain?.rain24h ?? null);
+        const has = typeof rain?.rain24h === 'number';
+        const on = c.id === selectedCity.id || c.slug === selectedCity.slug;
+        wanted.push({
+          key: `cab-${c.id}`, lng: c.longitude, lat: c.latitude, z: on ? 5 : 1, anchor: 'bottom', onClick: () => onSelectRef.current(c),
+          html: `<span style="display:flex;flex-direction:column;align-items:center;cursor:pointer">` +
+            `<span style="padding:${on ? '3px 11px' : '2px 9px'};border-radius:999px;background:rgba(27,34,43,.92);border:${on ? 3 : 2}px solid ${color};font:800 ${on ? 12 : 10.5}px Figtree,system-ui,sans-serif;color:#fff;white-space:nowrap">${has ? rainFmt(rain!.rain24h) + ' mm' : 'N/D'}</span>` +
+            `<span style="width:2px;height:${on ? 14 : 11}px;background:#fff"></span>` +
+            `<span style="width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:6px solid #fff"></span></span>`
+        });
+      }
+    } else {
+      const slugs = BASIN_STATIONS[gl];
+      for (const c of cities.filter((x) => x.active !== false && slugs.includes(x.slug) && hasCoords(x))) {
+        const on = c.id === selectedCity.id || c.slug === selectedCity.slug;
+        const color = c.status_level ? STATUS_COLORS[c.status_level] : '#8A9199';
+        wanted.push({
+          key: `st-${c.id}`, lng: c.longitude, lat: c.latitude, z: on ? 5 : 1, anchor: 'left', onClick: () => onSelectRef.current(c), prio: on ? -1 : labelPrio(c.slug),
+          html: `<span style="flex:none;margin-left:${on ? -6 : -5}px;width:${on ? 13 : 10}px;height:${on ? 13 : 10}px;border-radius:50%;background:${color};border:${on ? 2 : 1.5}px solid #fff;box-shadow:0 0 0 ${on ? 3 : 2}px ${color}44,0 1px 3px #0008"></span>` +
+            `<span class="gl-lbl" style="font:800 ${on ? 12.5 : 11}px Figtree,system-ui,sans-serif;color:#fff;${sombra};white-space:nowrap;line-height:1.1">${c.name}</span>`
+        });
+      }
+    }
+    const seen = new Set<string>();
+    for (const w of wanted) {
+      seen.add(w.key);
+      let entry = markersRef.current.get(w.key);
+      if (!entry) {
+        const el = document.createElement('div');
+        el.style.cssText = 'display:flex;align-items:center;gap:6px;cursor:pointer';
+        const marker = new maplibregl.Marker({ element: el, anchor: w.anchor }).setLngLat([w.lng, w.lat]).addTo(map);
+        entry = { marker, el };
+        markersRef.current.set(w.key, entry);
+      }
+      // o clique usa sempre a versão mais recente do item
+      entry.el.onclick = (e) => { e.stopPropagation(); w.onClick(); };
+      entry.el.style.zIndex = String(w.z);
+      entry.el.innerHTML = w.html;
+      (entry.el as any).__prio = w.prio;
+    }
+    markersRef.current.forEach((entry, key) => {
+      if (!seen.has(key)) { entry.marker.remove(); markersRef.current.delete(key); }
+    });
+    declutterRef.current?.();
+  }, [cities, selectedCity, ready, gl, basin, damFlow, headwaterRain, selectedDamName]);
+
+  // Nomes sem sobreposição: em ordem de prioridade, um nome só aparece se não encostar em outro já mostrado nem em outra bolinha.
+  // Recalcula a cada zoom/arraste: aproximando o mapa, mais nomes cabem e vão aparecendo.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const run = () => {
+      const itens: { el: HTMLElement; lbl: HTMLElement; x: number; y: number; prio: number }[] = [];
+      markersRef.current.forEach(({ marker, el }) => {
+        const lbl = el.querySelector('.gl-lbl') as HTMLElement | null;
+        if (!lbl) return;
+        const pt = map.project(marker.getLngLat());
+        itens.push({ el, lbl, x: pt.x, y: pt.y, prio: (el as any).__prio ?? 100 });
+      });
+      itens.sort((a, b) => a.prio - b.prio);
+      type Box = { l: number; t: number; r: number; b: number };
+      const mostrados: Box[] = []; // só os nomes já mostrados contam como obstáculo (um nome pode passar por cima da bolinha vizinha)
+      const bate = (a: Box, b: Box) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+      for (const it of itens) {
+        const w = (it.lbl.textContent || '').length * 6.2 + 2;
+        const box: Box = { l: it.x + 8, t: it.y - 7, r: it.x + 8 + w, b: it.y + 7 };
+        const mostrar = !mostrados.some((o) => bate(box, o));
+        it.lbl.style.display = mostrar ? '' : 'none';
+        if (mostrar) mostrados.push(box);
+      }
+    };
+    declutterRef.current = run;
+    map.on('zoomend', run);
+    map.on('moveend', run);
+    run();
+    return () => { map.off('zoomend', run); map.off('moveend', run); declutterRef.current = null; };
+  }, [ready]);
+
+  // Município da estação selecionada, na cor do status
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const sel = map.getSource('municipio-sel') as maplibregl.GeoJSONSource | undefined;
+    if (!sel) return;
+    const key = norm(selectedCity.municipality || selectedCity.name || '');
+    const color = selectedCity.status_level ? STATUS_COLORS[selectedCity.status_level] : '#8A9199';
+    loadJson(BASIN_FILES[gl].outline).then((fc) => {
+      const f = fc.features.filter((x: any) => !x.properties?.isBasinOutline && norm(x.properties.nome) === key).map((x: any) => ({ ...x, properties: { ...x.properties, cor: color } }));
+      sel.setData({ type: 'FeatureCollection', features: f } as any);
+    }).catch(() => {});
+  }, [selectedCity, ready, gl]);
+
+  // Situação de cada trecho: a da primeira estação encontrada rio abaixo (cada estação é ligada ao trecho
+  // mais próximo, até ~6 km). Trechos sem estação rio abaixo usam a estação mais próxima.
+  useEffect(() => {
+    const map = mapRef.current;
+    const rios = riosRef.current;
+    if (!map || !ready || !rios) return;
+    const src = map.getSource('rios') as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+    const slugs = BASIN_STATIONS[gl];
+    const sts = cities.filter((c) => c.active !== false && slugs.includes(c.slug) && hasCoords(c));
+    const feats = rios.features as any[];
+    const stationAt = new Map<number, City>();
+    for (const c of sts) {
+      let best = -1, bd = 0.055;
+      for (const f of feats) {
+        for (const [x, y] of f.geometry.coordinates) {
+          const dd = Math.hypot((c.longitude - x) * 0.88, c.latitude - y);
+          if (dd < bd) { bd = dd; best = f.properties.id; }
+        }
+      }
+      if (best >= 0) stationAt.set(best, c);
+    }
+    const memo = new Map<number, string | null>();
+    const downStation = (id: number): string | null => {
+      const path: number[] = [];
+      let cur = id, res: string | null = null, n = 0;
+      while (cur !== -1 && n++ < 8000) {
+        if (memo.has(cur)) { res = memo.get(cur)!; break; }
+        const st = stationAt.get(cur);
+        path.push(cur);
+        if (st) { res = st.status_level || 'normal'; break; }
+        cur = feats[cur]?.properties.down ?? -1;
+      }
+      for (const p of path) memo.set(p, res);
+      return res;
+    };
+    for (const f of feats) {
+      let st = downStation(f.properties.id);
+      if (!st && sts.length) {
+        const co = f.geometry.coordinates;
+        const [x, y] = co[Math.floor(co.length / 2)];
+        let best = sts[0], bd = Infinity;
+        for (const c of sts) {
+          const dd = Math.hypot((c.longitude - x) * 0.88, c.latitude - y);
+          if (dd < bd) { bd = dd; best = c; }
+        }
+        st = best.status_level || 'normal';
+      }
+      f.properties.st = st || 'normal';
+    }
+    src.setData(rios);
+  }, [cities, ready, gl, riosTick]);
+
+  // Animação da água correndo (troca o padrão de traços ~15x por segundo)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    let raf = 0, last = 0, step = 0;
+    const tick = (t: number) => {
+      if (t - last > 65) {
+        last = t;
+        step = (step + 1) % DASH_SEQ.length;
+        if (map.getLayer('rios-fluxo')) map.setPaintProperty('rios-fluxo', 'line-dasharray', DASH_SEQ[step]);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [ready]);
+
+  const tab = (active: boolean) => `px-4 py-1.5 rounded-[6px] text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors ${active ? 'bg-white text-[#2B333D]' : 'text-white/80 hover:bg-white/10'}`;
+  // Card de dados: da estação (Taquari/Guaíba), da barragem selecionada ou da cabeceira selecionada
+  const damSel = DAM_LOCATIONS.find((d) => d.name === (selectedDamName ?? DAM_LOCATIONS[0].name)) || DAM_LOCATIONS[0];
+  const cabSel = basin === 'cabeceiras' && selectedCity.basin_section === 'cabeceira' ? selectedCity : null;
+  const cardContent: React.ReactNode =
+    basin === 'barragens'
+      ? <DamInfoCard dam={damSel} flow={damFlow.find((f) => f.stationCode === damSel.stationCode) || null} />
+      : basin === 'cabeceiras'
+      ? cabSel ? <HeadwaterInfoCard city={cabSel} rain={headwaterRain.find((h) => h.cityId === cabSel.id) || null} /> : null
+      : infoCard;
+  const grupo = 'flex items-center gap-1 p-0.5 rounded-[7px] bg-[#1B222B]/85 border border-white/10 backdrop-blur-sm shadow-sm';
+  const SatIcon = base === 'satelite' ? MapIcon : Satellite; // mostra o ícone do modo para onde vai trocar
+
+  return (
+    <div ref={rootRef} style={{ ['--ctrl-top' as any]: `${ctrlTop}px` }} className={`gl-mapa relative w-full h-full min-h-[420px] overflow-hidden bg-[#0B1118] text-white [&_.maplibregl-ctrl-top-right]:!top-[var(--ctrl-top)] ${HOME_FONT}`}>
+      {/* Ícone de crédito das imagens: menor e mais discreto */}
+      <style>{`
+        .gl-mapa .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 6px 6px 0; }
+        .gl-mapa .maplibregl-ctrl-attrib.maplibregl-compact { min-height: 16px; min-width: 16px; border-radius: 8px; padding: 0; }
+        .gl-mapa .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { width: 16px; height: 16px; background-size: 11px; opacity: .75; }
+      `}</style>
+      <div className="absolute inset-0"><div ref={boxRef} style={{ width: '100%', height: '100%' }} /></div>
+
+      {/* Seletor de bacia: centralizado no topo, como no mapa antigo ("Barragens/Cabeceiras" na linha de baixo) */}
+      <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1" role="tablist" aria-label="Bacia exibida">
+        <div className={grupo}>
+          {(['taquari', 'guaiba'] as BasinKey[]).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={basin === k} onClick={() => onChangeBasin(k)} className={tab(basin === k)}>{BASIN_LABELS[k]}</button>
+          ))}
+        </div>
+        <div className={grupo}>
+          {((CABECEIRAS_ENABLED ? ['barragens', 'cabeceiras'] : ['barragens']) as BasinKey[]).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={basin === k} onClick={() => onChangeBasin(k)} className={tab(basin === k)}>{BASIN_LABELS[k]}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Zoom (+/-) e Satélite/Mapa ficam abaixo das abas de bacia (top 84 px), para as abas nunca cobrirem os botões */}
+      <button
+        type="button"
+        onClick={() => setBase((b) => (b === 'satelite' ? 'ruas' : 'satelite'))}
+        style={{ top: wideMap ? 78 : 162 }}
+        aria-label={base === 'satelite' ? 'Trocar para mapa de ruas' : 'Trocar para satélite'}
+        title={base === 'satelite' ? 'Mapa de ruas' : 'Satélite'}
+        className="absolute right-[10px] z-10 w-[29px] h-[29px] flex items-center justify-center rounded-[4px] bg-white text-[#333] shadow-[0_0_0_2px_rgba(0,0,0,0.1)] hover:bg-[#f2f2f2] cursor-pointer"
+      >
+        <SatIcon className="w-[17px] h-[17px]" strokeWidth={2} />
+      </button>
+
+      {/* Legenda de cores (a mesma do mapa antigo) */}
+      {(basin === 'taquari' || basin === 'guaiba') && (
+      <div
+        className="absolute left-3 right-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[10px] text-white/80 pointer-events-none z-10 bottom-7 lg:bottom-auto"
+        style={size.w >= 1024 || (typeof window !== 'undefined' && window.innerWidth >= 1024) ? { top: legendTop } : undefined}
+      >
+        {LEGEND_ITEMS.map(({ k, label }) => (
+          <span key={k} className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[k] }} />
+            {label}
+          </span>
+        ))}
+      </div>
+      )}
+
+      {cardContent && showCard && (
+        <div ref={cardRef} className="hidden lg:block absolute left-1/2 -translate-x-1/2 z-10" style={{ top: cardTop, width: cardWidth, fontSize: cardFontFor(size.w) }}>
+          {cardContent}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -8,7 +8,7 @@ import { HeadwaterRainSummary, fetchHeadwaterRain, rainFmt, rainDate } from '../
 import { useRefreshTick } from '../lib/refreshBus';
 
 // Cores do status de vazão (referência estatística, não limite oficial): mesma paleta do status do rio
-const DAM_STATUS_COLORS: Record<string, string> = {
+export const DAM_STATUS_COLORS: Record<string, string> = {
   normal: STATUS_COLORS.normal,
   elevada: STATUS_COLORS.atencao,
   muito_elevada: STATUS_COLORS.alerta,
@@ -16,7 +16,7 @@ const DAM_STATUS_COLORS: Record<string, string> = {
 };
 
 // Cor do marcador de chuva por faixa de mm em 24h (referência visual, não limite oficial)
-const rainColor = (mm: number | null): string => {
+export const rainColor = (mm: number | null): string => {
   if (mm === null) return '#8A9199';
   if (mm >= 80) return STATUS_COLORS.alerta;
   if (mm >= 50) return STATUS_COLORS.atencao;
@@ -38,7 +38,7 @@ interface BasinMapProps {
 
 type Ring = [number, number][];
 interface BasinFeature {
-  properties: { nome: string };
+  properties: { nome: string; isBasinOutline?: boolean };
   geometry: { type: 'MultiPolygon'; coordinates: Ring[][] };
 }
 interface River { nome: string; major?: boolean; lbl: [number, number]; pts: [number, number][] }
@@ -184,7 +184,7 @@ const FLOW_EDGES: Record<BasinKey, [string, string][]> = {
 };
 
 // Card de dados da barragem selecionada, no mesmo estilo do StationInfoCard (cidades)
-const DamInfoCard: React.FC<{ dam: DamLocation; flow: DamFlow | null }> = ({ dam, flow }) => {
+export const DamInfoCard: React.FC<{ dam: DamLocation; flow: DamFlow | null }> = ({ dam, flow }) => {
   const status = flow?.status ?? 'indisponivel';
   const statusColor = DAM_STATUS_COLORS[status];
   const rows: { icon: React.ReactNode; label: string; value: React.ReactNode }[] = [
@@ -220,7 +220,7 @@ const DamInfoCard: React.FC<{ dam: DamLocation; flow: DamFlow | null }> = ({ dam
   );
 };
 
-const HeadwaterInfoCard: React.FC<{ city: City; rain: HeadwaterRainSummary | null }> = ({ city, rain }) => {
+export const HeadwaterInfoCard: React.FC<{ city: City; rain: HeadwaterRainSummary | null }> = ({ city, rain }) => {
   const rows: { icon: React.ReactNode; label: string; value: React.ReactNode }[] = [
     { icon: <Anchor className="w-[1.15em] h-[1.15em]" />, label: 'Estação / Rio', value: <span className="notranslate" translate="no">{city.name}{city.river ? ` (${city.river})` : ''}</span> },
     { icon: <Gauge className="w-[1.15em] h-[1.15em]" />, label: 'Chuva 24h', value: `${rainFmt(rain?.rain24h ?? null)} mm` },
