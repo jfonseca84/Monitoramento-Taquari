@@ -13,6 +13,7 @@
     "sync": "tsx src/sync.ts",
     "monitor": "tsx src/monitor.ts",
     "test": "tsx src/tests/worker.test.ts",
+    "test:rain": "tsx src/tests/rain.test.ts",
     "build": "tsc"
   },
   "dependencies": {

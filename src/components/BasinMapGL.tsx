@@ -8,6 +8,7 @@ import { BASIN_LABELS, BASIN_STATIONS, BasinKey, STATUS_COLORS, HOME_FONT, CABEC
 import { DAM_LOCATIONS, DamFlow, fetchDamFlow } from '../data/damsData';
 import { HeadwaterRainSummary, fetchHeadwaterRain, rainFmt } from '../data/headwaterRainData';
 import { useRefreshTick } from '../lib/refreshBus';
+import { RainLayers } from './RainLayers';
 import { DamInfoCard, HeadwaterInfoCard, DAM_STATUS_COLORS, rainColor } from './BasinMap';
 import { withGeoVersion } from '../data/geoVersion';
 
@@ -46,8 +47,8 @@ const EDGE = '#CFE3F3'; // contorno da bacia: claro e discreto, para não se con
 const cardWidthFor = (mapW: number) => Math.min(280, Math.max(222, mapW * 0.79));
 const cardFontFor = (mapW: number) => Math.min(11.3, Math.max(9.8, mapW / 30));
 const LEGEND_H = 16;
-const CARD_MIN_H_CHUVA = 0; // na aba de chuva, em mapa mais baixo (notebook) o card sai: os dados já estão na tela central
-const PLAYER_RESERVE = 0; // altura reservada no rodapé da aba de chuva (opções + barra de tempo)
+const CARD_MIN_H_CHUVA = 760; // na aba de chuva, em mapa mais baixo (notebook) o card sai: os dados já estão na tela central
+const PLAYER_RESERVE = 140; // altura reservada no rodapé da aba de chuva (opções + barra de tempo)
 const CARD_GAP = 34; // folga entre a legenda e o card
 const CARD_TOP_RATIO = 0.68; // medido no mapa antigo: o card começava a ~68% da altura
 const CARD_BOTTOM_MIN = 36; // e nunca mais perto que 36 px da base
@@ -97,6 +98,7 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<Map<string, { marker: maplibregl.Marker; el: HTMLDivElement }>>(new Map());
   const riosRef = useRef<any>(null); // rios da bacia atual (com a situação de cada trecho)
+  const [outlineCoords, setOutlineCoords] = useState<number[][][][] | null>(null); // contorno da bacia atual (para a média de chuva prevista)
   const [ready, setReady] = useState(false);
   const [riosTick, setRiosTick] = useState(0);
   const declutterRef = useRef<(() => void) | null>(null);
@@ -227,6 +229,7 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
       const outline = fc.features.find((f: any) => f.properties?.isBasinOutline);
       const munis = { type: 'FeatureCollection', features: fc.features.filter((f: any) => !f.properties?.isBasinOutline) };
       const holes: number[][][] = outline.geometry.coordinates.map((poly: number[][][]) => poly[0]);
+      setOutlineCoords(outline.geometry.coordinates);
       (map.getSource('mascara') as maplibregl.GeoJSONSource).setData({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], ...holes] } } as any);
       map.setPaintProperty('mascara', 'fill-opacity', files.mask);
       (map.getSource('bacia') as maplibregl.GeoJSONSource).setData(outline);
@@ -517,6 +520,9 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
         ))}
       </div>
       )}
+
+      {/* Aba "Chuva na bacia": radar (agora) e previsão sobre a bacia */}
+      <RainLayers map={mapRef.current} ready={ready} active={basin === 'cabeceiras'} beforeLayer="mascara" outline={outlineCoords} />
 
       {cardContent && showCard && (
         <div ref={cardRef} className="hidden lg:block absolute left-1/2 -translate-x-1/2 z-10" style={{ top: cardTop, width: cardWidth, fontSize: cardFontFor(size.w) }}>

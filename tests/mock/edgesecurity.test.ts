@@ -52,7 +52,7 @@ try {
   console.log('     ' + expr.slice(0, 160) + '…');
   check('a expressão da regra não usa starts_with nem libera /api/ inteiro', !/starts_with|\/api\/"\s*\)|contains/.test(expr));
   check('a expressão lista exatamente as rotas da allowlist, exige GET, sem Authorization e sem cookie', CF_CACHEABLE_PATHS.every((p) => expr.includes(`"${p}"`)) && /method eq "GET"/.test(expr) && /"authorization"/.test(expr) && /http\.cookie eq ""/.test(expr));
-  check('a allowlist tem exatamente 16 caminhos, sem repetição', CF_CACHEABLE_PATHS.length === 16 && new Set(CF_CACHEABLE_PATHS).size === 16, `${CF_CACHEABLE_PATHS.length}`);
+  check('a allowlist tem exatamente 19 caminhos, sem repetição', CF_CACHEABLE_PATHS.length === 19 && new Set(CF_CACHEABLE_PATHS).size === 19, `${CF_CACHEABLE_PATHS.length}`);
   check('rotas que NÃO podem estar na allowlist (admin, IA, saúde, leituras livres, legado, site-config)', ['/api/site-config', '/api/news/collect', '/api/chat', '/api/gemini/chat', '/health', '/api/history', '/api/history/readings'].every((p) => !CF_CACHEABLE_PATHS.includes(p)));
   // Toda rota que o servidor responde com "public" tem de estar na allowlist, e vice-versa
   const inventory = ['/api/telemetry', '/api/bootstrap', '/api/cities', '/api/news', '/api/alerts', '/api/site-config', '/api/headwater-rain', '/api/river-flow', '/api/dam-flow',

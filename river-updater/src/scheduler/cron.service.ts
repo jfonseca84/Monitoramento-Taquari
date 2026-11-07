@@ -10,18 +10,26 @@ import { NewsCollector } from '../collectors/news.collector.js';
 import { SupabaseService } from '../services/supabase.service.js';
 import { DamCollector } from '../collectors/dam.collector.js';
 import { FlowCollector } from '../collectors/flow.collector.js';
+import { RainGridService, isRainGridEnabled } from '../services/rain-grid.service.js';
+import { RainRadarService, isRainRadarEnabled } from '../services/rain-radar.service.js';
 
 const WEATHER_CRON_EXPRESSION = '*/15 * * * *';
 // Modelos globais (ECMWF/ICON/GFS) atualizam a cada 6-12h: de hora em hora basta
 const MODELS_CRON_EXPRESSION = '20 * * * *';
 const DAM_CRON_EXPRESSION = '*/30 * * * *';
 const FLOW_CRON_EXPRESSION = '*/15 * * * *'; // a ANA publica leitura nova a cada 15 min
+// Chuva na bacia (desligadas por padrão): previsão em grade a cada 3 h; radar a cada 10 min
+const RAIN_GRID_CRON_EXPRESSION = '10 */3 * * *';
+const RAIN_RADAR_CRON_EXPRESSION = '*/10 * * * *';
 
 export class CronService {
   private static PREFIX = 'CronService';
   private static cronTask: ScheduledTask | null = null;
   private static weatherCronTask: ScheduledTask | null = null;
   private static damCronTask: ScheduledTask | null = null;
+  private static rainGridCronTask: ScheduledTask | null = null;
+  private static rainRadarCronTask: ScheduledTask | null = null;
+  private static rainTimers: ReturnType<typeof setTimeout>[] = [];
   private static flowCronTask: ScheduledTask | null = null;
   private static isExecuting = false;
   private static isWeatherExecuting = false;
@@ -228,6 +236,36 @@ export class CronService {
     this.damCronTask = cron.schedule(DAM_CRON_EXPRESSION, async () => {
       await this.runDamOnce();
     });
+  }
+
+  /** Grade de previsão de chuva (aba "Chuva na bacia"). Só com RAIN_GRID_ENABLED=true; a primeira coleta sai ~30 s depois de ligar. */
+  public static startRainGridScheduler(): void {
+    if (!isRainGridEnabled()) {
+      LoggerService.info('CHUVA-GRADE', 'Coleta da grade de chuva desativada (defina RAIN_GRID_ENABLED=true para ativar)');
+      return;
+    }
+    LoggerService.info('CHUVA-GRADE', `Agendador da grade de chuva iniciado com intervalo: ${RAIN_GRID_CRON_EXPRESSION}`);
+    this.rainTimers.push(setTimeout(() => { void RainGridService.refresh(); }, 30_000));
+    this.rainGridCronTask = cron.schedule(RAIN_GRID_CRON_EXPRESSION, () => { void RainGridService.refresh(); });
+  }
+
+  /** Radar de chuva (aba "Chuva na bacia"). Só com RAIN_RADAR_ENABLED=true; a primeira coleta sai ~30 s depois de ligar. */
+  public static startRainRadarScheduler(): void {
+    if (!isRainRadarEnabled()) {
+      LoggerService.info('CHUVA-RADAR', 'Coleta do radar de chuva desativada (defina RAIN_RADAR_ENABLED=true para ativar)');
+      return;
+    }
+    LoggerService.info('CHUVA-RADAR', `Agendador do radar de chuva iniciado com intervalo: ${RAIN_RADAR_CRON_EXPRESSION}`);
+    this.rainTimers.push(setTimeout(() => { void RainRadarService.refresh(); }, 30_000));
+    this.rainRadarCronTask = cron.schedule(RAIN_RADAR_CRON_EXPRESSION, () => { void RainRadarService.refresh(); });
+  }
+
+  /** Encerra os agendadores da chuva (e a 1ª coleta, se ainda não saiu). Chamado no desligamento do worker. */
+  public static stopRainSchedulers(): void {
+    for (const t of this.rainTimers) clearTimeout(t);
+    this.rainTimers = [];
+    if (this.rainGridCronTask) { this.rainGridCronTask.stop(); this.rainGridCronTask = null; LoggerService.info('CHUVA-GRADE', 'Agendador da grade de chuva interrompido.'); }
+    if (this.rainRadarCronTask) { this.rainRadarCronTask.stop(); this.rainRadarCronTask = null; LoggerService.info('CHUVA-RADAR', 'Agendador do radar de chuva interrompido.'); }
   }
 
   public static stopDamScheduler(): void {

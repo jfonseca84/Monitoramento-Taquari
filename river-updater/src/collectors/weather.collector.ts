@@ -607,3 +607,25 @@ export class WeatherCollector {
     };
   }
 }
+
+/**
+ * Controles do Open-Meteo COMPARTILHADOS com outros trabalhos do worker (a grade de chuva da aba "Chuva na bacia"): a mesma chave opcional,
+ * a mesma pausa em 429 e o mesmo bloqueio do limite diário. Só expõe os controles existentes; não muda nada do coletor de clima.
+ */
+export const OPEN_METEO_SHARED = {
+  baseUrl: OPEN_METEO_BASE_URL,
+  apiKey: OPEN_METEO_API_KEY,
+  maxAttempts: OPEN_METEO_MAX_ATTEMPTS,
+  timeoutMs: OPEN_METEO_TIMEOUT_MS,
+  backoffMs: OPEN_METEO_BACKOFF_MS,
+  maxWaitMs: OPEN_METEO_MAX_WAIT_MS,
+  cooldown,
+  waitForCooldown,
+  sleep,
+  isRetryableStatus,
+  isDailyLimitError,
+  parseRetryAfterMs,
+  describeError,
+  isDailyLimitBlocked: () => Date.now() < dailyLimitBlockedUntil,
+  blockUntilNextUtcMidnight: () => { dailyLimitBlockedUntil = nextUtcMidnightMs(); }
+};

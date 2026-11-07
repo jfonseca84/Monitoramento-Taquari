@@ -11,6 +11,9 @@ import { HEADWATER_SLUGS } from './collectors/river.collector.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
 import { checkRequest, rateLimitStats } from './services/ratelimit.service.js';
 import { publicCacheRefreshSafe, browserOnlyCache } from './services/cache-policy.js';
+import { sendRainTile } from './services/rain-http.js';
+import { RainGridService } from './services/rain-grid.service.js';
+import { RainRadarService } from './services/rain-radar.service.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
 import { sendJson, sendStaticCompressed, isCompressibleStatic, etagMatches } from './services/http-respond.js';
@@ -265,6 +268,7 @@ function startHttpServer() {
         http: { ...httpStatsSummary(), rateLimit: rateLimitStats(), clientIp: clientIpStats },
         // Estado de cada fonte externa (disjuntor, fila, falhas): só contadores e nomes, sem URL, chave ou conteúdo
         sourceGates: gatesSnapshot(),
+        rain: { grid: RainGridService.getStats(), radar: RainRadarService.getStats() },
         memory: {
           rssMB: Math.round(process.memoryUsage().rss / 1048576),
           heapUsedMB: Math.round(process.memoryUsage().heapUsed / 1048576)
@@ -335,6 +339,25 @@ function startHttpServer() {
           res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({ error: err?.message || String(err) }));
         });
+      return;
+    }
+
+    // Chuva na bacia: previsão de modelo em grade (renovada a cada 3 h pelo worker). 503 enquanto não houver dado válido.
+    if (pathname === '/api/rain-forecast') {
+      const { status, body } = RainGridService.getBody();
+      void sendJson(req, res, body, status === 200 ? pub(600) : 'no-store', status);
+      return;
+    }
+
+    // Chuva na bacia: lista de quadros do radar (chuva observada) e seus blocos, do cache do worker
+    if (pathname === '/api/rain-radar') {
+      const { status, body } = RainRadarService.getList();
+      void sendJson(req, res, body, status === 200 ? pub(60) : 'no-store', status);
+      return;
+    }
+    if (pathname === '/api/rain-radar-tile') {
+      const p = parsedUrl.searchParams;
+      sendRainTile(req, res, { f: p.get('f'), z: p.get('z'), x: p.get('x'), y: p.get('y') });
       return;
     }
 
@@ -839,6 +862,8 @@ async function bootstrapWorker() {
   CronService.startWeatherScheduler();
   CronService.startModelsScheduler();
   CronService.startDamScheduler();
+  CronService.startRainGridScheduler();
+  CronService.startRainRadarScheduler();
   CronService.startFlowScheduler();
 
   // Coleta meteorológica inicial (não bloqueia o boot em caso de falha)
@@ -869,6 +894,7 @@ async function bootstrapWorker() {
     CronService.stopWeatherScheduler();
     CronService.stopDamScheduler();
     CronService.stopFlowScheduler();
+    CronService.stopRainSchedulers();
     httpServer.close(() => {
       LoggerService.info('HTTP', 'Servidor HTTP encerrado com sucesso.');
       process.exit(0);
