@@ -318,8 +318,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                 onSelectCity(city);
               }}
               aria-current={on ? 'true' : undefined}
-              style={on ? { clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk } : undefined}
-              className={`relative shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk, '--sel-bg': selectedBg } as React.CSSProperties) : undefined}
+              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }${idx < stations.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
