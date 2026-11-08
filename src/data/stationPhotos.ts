@@ -106,5 +106,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   bomretirodosul: {
     src: '/images/hero-bomretirodosul.jpg', what: 'Eclusa de Bom Retiro do Sul', author: 'Nandaaraujo', license: 'CC BY-SA 4.0',
     url: 'https://commons.wikimedia.org/wiki/File:Barragem_Eclusa_2.jpg'
+  },
+  encantado: {
+    src: '/images/hero-encantado.jpg', what: 'Igreja Matriz de Encantado (vista aérea)'
   }
 };
