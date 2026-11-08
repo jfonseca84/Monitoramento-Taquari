@@ -122,5 +122,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   taquari: {
     src: '/images/hero-taquari.jpg', what: 'Vista aérea de Taquari e a Lagoa Armênia'
+  },
+  portomariante: {
+    src: '/images/hero-portomariante.jpg', what: 'Rio Taquari em Porto Mariante, com a ponte ao fundo'
   }
 };
