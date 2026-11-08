@@ -154,5 +154,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   cotipora: {
     src: '/images/hero-cotipora.jpg', what: 'Vista aérea da Igreja Matriz e da praça de Cotiporã'
+  },
+  bomjesus: {
+    src: '/images/hero-bomjesus.jpg', what: 'Ponte sobre o rio, Bom Jesus'
   }
 };
