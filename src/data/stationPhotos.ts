@@ -157,5 +157,11 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   bomjesus: {
     src: '/images/hero-bomjesus.jpg', what: 'Ponte sobre o rio, Bom Jesus'
+  },
+  caraa: {
+    src: '/images/hero-caraa.jpg', what: 'Rio com corredeira em Caraá'
+  },
+  arroiocaraa: {
+    src: '/images/hero-arroiocaraa.jpg', what: 'Rio com corredeira em Caraá'
   }
 };
