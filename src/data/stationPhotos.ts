@@ -20,7 +20,7 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
     url: 'https://commons.wikimedia.org/wiki/File:R%C3%ADo_das_Antas_(RS),_Brazil.jpg'
   },
   santatereza: {
-    src: '/images/hero-santatereza.jpg', what: 'Vista aérea de Santa Tereza e o Rio das Antas'
+    src: '/images/hero-santatereza.jpg', what: 'Vista aérea de Santa Tereza'
   },
   passocarreiro: {
     src: '/images/hero-passocarreiro.jpg', what: 'Vale do Rio das Antas, ao pôr do sol', author: 'Rafaela Ely', license: 'CC BY 2.0',
