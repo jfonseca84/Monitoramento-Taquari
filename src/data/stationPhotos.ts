@@ -60,7 +60,7 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
     url: 'https://commons.wikimedia.org/wiki/File:Sao_Vendelino_Brunnen.jpg'
   },
   arroiodomeio: {
-    src: '/images/hero-arroiodomeio.jpg', what: 'Ponte de ferro sobre o Rio Forqueta, Arroio do Meio'
+    src: '/images/hero-arroiodomeio.jpg', what: 'Igreja Matriz de Arroio do Meio (vista aérea)'
   },
   mucum: {
     src: '/images/hero-mucum.jpg', what: 'Vista aérea de Muçum e ponte sobre o Rio Taquari'
