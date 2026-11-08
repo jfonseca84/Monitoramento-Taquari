@@ -12,6 +12,7 @@ interface HeadwaterHeroProps {
 
 // Foto de fundo do céu de tempestade, igual para todas as 12 estações de cabeceira (mesmo efeito
 // Ken Burns/overlay do hero de Lajeado e das barragens, ver DamHero.tsx)
+import { STATION_PHOTOS } from '../data/stationPhotos';
 const HEADWATER_HERO_PHOTO = '/images/hero-cabeceiras.jpg';
 
 const HeroPhoto: React.FC<{ src: string }> = ({ src }) => (
@@ -108,10 +109,18 @@ export const HeadwaterHero: React.FC<HeadwaterHeroProps> = ({ selectedCity }) =>
   const maxMm = Math.max(1, ...hourlyRows.map((r) => r.mm ?? 0));
   const toPct = (v: number) => Math.max(0, Math.min(100, (v / maxMm) * 100));
 
+  const stationPhoto = STATION_PHOTOS[selectedCity.slug];
+
   return (
     <div className="flex flex-col">
       <div className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A}`}>
-        <HeroPhoto src={HEADWATER_HERO_PHOTO} />
+        <HeroPhoto src={stationPhoto?.src ?? HEADWATER_HERO_PHOTO} />
+        {stationPhoto && (
+          <div className="absolute right-3 bottom-2 z-[2] max-w-[70%] text-right text-[10px] leading-tight text-[var(--hm-faint,rgba(255,255,255,.65))]">
+            {stationPhoto.ilustrativa ? 'Foto ilustrativa' : 'Foto'}: {stationPhoto.what} · {stationPhoto.author} ·{' '}
+            <a href={stationPhoto.url} target="_blank" rel="noopener noreferrer" className="underline">{stationPhoto.license}</a> · Wikimedia Commons
+          </div>
+        )}
         <div className="flex items-center gap-5 sm:gap-7 py-5 sm:py-[26px] px-5 sm:px-9">
           <h1 className="m-0 text-[32px] sm:text-[50px] font-black tracking-[-0.03em] leading-[1.15] truncate notranslate" translate="no">
             {selectedCity.name}
