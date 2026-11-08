@@ -26,8 +26,8 @@ import {
 // Foto de fundo do nível (somente Lajeado; uma foto para cada situação do rio): aproxima devagar (zoom) e vai e volta; parada com "reduzir movimento".
 // Foto de fundo do hero de Lajeado por situação do rio
 const LAJEADO_HERO_PHOTOS: Record<string, string> = {
-  normal: '/images/hero-lajeado-normal-atencao.jpg',
-  atencao: '/images/hero-lajeado-normal-atencao.jpg',
+  normal: '/images/hero-lajeado-normal-atencao.jpg?v=20261108c',
+  atencao: '/images/hero-lajeado-normal-atencao.jpg?v=20261108c',
   alerta: '/images/hero-lajeado-alerta.jpg',
   inundacao: '/images/hero-lajeado-inundacao.jpg'
 };
