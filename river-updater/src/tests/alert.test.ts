@@ -58,20 +58,31 @@ async function main() {
   check(sent.length === 4 && /Resumo de 5/.test(sent[3].subject), 'passada a hora: 1 único e-mail de resumo');
   delete process.env.ALERT_MAX_PER_HOUR;
 
-  console.log('\n4. Eventos das fontes (circuito aberto/fechado) viram alerta e recuperação');
+  console.log('\n4. Eventos das fontes (circuito aberto/fechado): só avisa se a falha persistir (10 min); oscilação não gera e-mail');
   sent.length = 0; AlertService._reset();
+  const realNow = Date.now; let clock = T0; Date.now = () => clock;
   logGateEvent({ source: 'ana', event: 'circuit_open', result: 'http' as any, status: 429, consecutiveFailures: 3, backoffMs: 34000 });
-  logGateEvent({ source: 'ana', event: 'circuit_open', result: 'http' as any, status: 429, consecutiveFailures: 4, backoffMs: 60000 });
+  clock += 2 * 60_000; logGateEvent({ source: 'ana', event: 'circuit_closed' });
+  clock += 60_000; logGateEvent({ source: 'ana', event: 'circuit_open', result: 'http' as any, status: 429, consecutiveFailures: 3, backoffMs: 34000 });
+  clock += 3 * 60_000; logGateEvent({ source: 'ana', event: 'circuit_open', result: 'http' as any, status: 429, consecutiveFailures: 4, backoffMs: 60000 });
   await wait();
-  check(sent.length === 1 && /ana/i.test(sent[0].subject) && /429/.test(sent[0].text) && /limite de requisições/.test(sent[0].text), 'HTTP 429 → 1 alerta (o segundo é deduplicado)');
-  logGateEvent({ source: 'guaiba', event: 'circuit_open', result: 'http' as any, status: 403, consecutiveFailures: 3 });
-  logGateEvent({ source: 'rios', event: 'circuit_open', result: 'timeout' as any, consecutiveFailures: 3 });
-  logGateEvent({ source: 'rios2', event: 'circuit_open', result: 'http' as any, status: 503, consecutiveFailures: 3 });
+  check(sent.length === 0, 'fonte que oscila (cai e volta em poucos minutos, ou cai há menos de 10 min): nenhum e-mail', `${sent.length}`);
+  clock += 8 * 60_000; logGateEvent({ source: 'ana', event: 'circuit_open', result: 'http' as any, status: 429, consecutiveFailures: 5, backoffMs: 120000 });
+  await wait();
+  check(sent.length === 1 && /ana/i.test(sent[0].subject) && /429/.test(sent[0].text) && /limite de requisições/.test(sent[0].text), 'falha que persiste por 10 min → 1 alerta (HTTP 429)');
+  clock += 60_000; logGateEvent({ source: 'ana', event: 'circuit_open', result: 'http' as any, status: 429, consecutiveFailures: 6, backoffMs: 120000 });
+  await wait();
+  check(sent.length === 1, 'continuando a falhar: não repete (deduplicação)');
+  for (const [src, st, res] of [['guaiba', 403, 'http'], ['rios', undefined, 'timeout'], ['rios2', 503, 'http']] as any[]) {
+    logGateEvent({ source: src, event: 'circuit_open', result: res, status: st, consecutiveFailures: 3 });
+    clock += 11 * 60_000; logGateEvent({ source: src, event: 'circuit_open', result: res, status: st, consecutiveFailures: 4 });
+  }
   await wait();
   check(sent.some((s) => /acesso negado/.test(s.text)) && sent.some((s) => /timeout/.test(s.text)) && sent.some((s) => /erro do servidor/.test(s.text)), '403, timeout e 5xx são descritos corretamente');
   logGateEvent({ source: 'ana', event: 'circuit_closed' });
   await wait();
   check(sent.some((s) => /RECUPERADO/.test(s.subject) && /ana/i.test(s.subject)), 'circuito fechado → e-mail de recuperação');
+  Date.now = realNow;
 
   console.log('\n5. Vigia: o worker não quebra e não alerta à toa');
   sent.length = 0; AlertService._reset();

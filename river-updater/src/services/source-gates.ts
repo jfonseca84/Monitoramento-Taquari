@@ -18,7 +18,7 @@ export function logGateEvent(e: GateEvent): void {
   // Alertas por e-mail (com deduplicação): circuito aberto = fonte indisponível/bloqueada; circuito fechado = recuperou
   if (e.event === 'circuit_open') {
     const motivo = e.status === 401 || e.status === 403 ? `acesso negado/bloqueio (HTTP ${e.status})` : e.status === 429 ? 'limite de requisições (HTTP 429)' : e.status && e.status >= 500 ? `erro do servidor da fonte (HTTP ${e.status})` : e.result === 'timeout' ? 'tempo esgotado (timeout)' : `falha (${e.result}${e.status ? ` HTTP ${e.status}` : ''})`;
-    AlertService.down(`fonte:${e.source}`, `Fonte ${e.source} indisponível`, `Motivo: ${motivo}. Falhas seguidas: ${e.consecutiveFailures}. Nova tentativa em ${Math.round((e.backoffMs || 0) / 1000)} s. O site continua mostrando a última leitura válida de cada estação.`);
+    AlertService.down(`fonte:${e.source}`, `Fonte ${e.source} indisponível`, `Motivo: ${motivo}. Falhas seguidas: ${e.consecutiveFailures}. Nova tentativa em ${Math.round((e.backoffMs || 0) / 1000)} s. O site continua mostrando a última leitura válida de cada estação.`, Date.now(), { afterMs: num('ALERT_SOURCE_PERSIST_MIN', 10) * 60_000 });
   } else if (e.event === 'circuit_closed') {
     AlertService.up(`fonte:${e.source}`, `Fonte ${e.source} voltou a responder`);
   }

@@ -85,7 +85,7 @@ Regras (`rain-failover.ts`):
 | `SEED_HEADWATER_CITIES` | cadastra só as estações que faltam | `1` também atualiza as existentes; `0` desliga |
 
 ## Alertas por e-mail e monitoramento
-- **Dentro do worker** (`alert.service.ts`, `monitor.service.ts`): falha e recuperação de cada fonte (circuito aberto/fechado: 401/403/429/5xx/timeout), entrada e saída do modo alternativo, previsão/radar desatualizados, estações sem leitura, ciclo de coleta parado. Deduplicado (1 aviso por problema; lembrete a cada 6 h; recuperação 1 vez) e com teto de 6 e-mails por hora (o excedente vira um resumo).
+- **Dentro do worker** (`alert.service.ts`, `monitor.service.ts`): falha e recuperação de cada fonte (circuito aberto/fechado: 401/403/429/5xx/timeout), entrada e saída do modo alternativo, previsão/radar desatualizados, estações sem leitura, ciclo de coleta parado. Fonte que oscila (cai e volta em menos de `ALERT_SOURCE_PERSIST_MIN`, padrão 10 min) **não gera e-mail**. Deduplicado (1 aviso por problema; lembrete a cada 6 h; recuperação 1 vez) e com teto de 6 e-mails por hora (o excedente vira um resumo).
 - **Envio**: precisa de `ALERT_EMAIL_TO`, `ALERT_EMAIL_FROM` e `ALERT_EMAIL_API_KEY` (conta no Resend, remetente verificado). **Sem elas, nada é enviado**: os alertas ficam no log e em `/health.alerts` (que lista o que falta). A chave nunca é registrada nem exposta.
 - **Queda do próprio worker**: `.github/workflows/monitor-site.yml` (GitHub Actions, independente do Railway e da Cloudflare) consulta `/health` e `/api/telemetry` a cada 15 min; após 3 falhas seguidas abre **uma** issue (o GitHub avisa por e-mail quem acompanha o repositório) e fecha quando o site volta.
 

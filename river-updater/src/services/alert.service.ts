@@ -11,7 +11,8 @@ import { LoggerService } from '../logs/logger.service.js';
  *   ALERT_REPEAT_MIN     lembrete se o problema continuar (padrão 360 = 6 h); antes disso o mesmo alerta não é reenviado
  *   ALERT_MAX_PER_HOUR   teto de e-mails por hora (padrão 6); o excedente vira um resumo no horário seguinte
  *
- * Regras: um alerta de FALHA por chave (fonte/componente); nada de repetição enquanto o problema continuar (só o lembrete);
+ * Regras: uma fonte que oscila (cai e volta em poucos minutos) NÃO gera e-mail: a falha só é anunciada se persistir (ALERT_SOURCE_PERSIST_MIN, padrão 10 min);
+ * um alerta de FALHA por chave (fonte/componente); nada de repetição enquanto o problema continuar (só o lembrete);
  * um e-mail de RECUPERAÇÃO quando a mesma chave volta ao normal, e só se a falha tinha sido anunciada.
  * A queda do PRÓPRIO worker não pode ser avisada por ele: ver .github/workflows/monitor-site.yml (monitoramento externo independente).
  */
@@ -25,6 +26,8 @@ const num = (name: string, def: number): number => { const v = Number(process.en
 
 export class AlertService {
   private static open = new Map<string, OpenAlert>();
+  /** falhas ainda em observação: só viram alerta se persistirem (afterMs) sem uma recuperação no meio */
+  private static pending = new Map<string, number>();
   private static sentTimes: number[] = [];
   private static backlog: Pending[] = [];
   private static stats = { sent: 0, failed: 0, suppressed: 0, queued: 0, recoveries: 0, lastError: '', lastSentAt: '' };
@@ -39,9 +42,15 @@ export class AlertService {
   }
 
   /** Falha detectada. Reenvia só como lembrete (ALERT_REPEAT_MIN). */
-  static down(key: string, title: string, detail: string, now: number = Date.now()): void {
+  static down(key: string, title: string, detail: string, now: number = Date.now(), opts: { afterMs?: number } = {}): void {
     const repeatMs = num('ALERT_REPEAT_MIN', 360) * 60_000;
     const cur = this.open.get(key);
+    if (opts.afterMs && !cur) {
+      const first = this.pending.get(key);
+      if (first === undefined) { this.pending.set(key, now); return; }
+      if (now - first < opts.afterMs) return;
+      this.pending.delete(key);
+    }
     if (cur && now - cur.lastSentAt < repeatMs) { cur.suppressed++; this.stats.suppressed++; return; }
     this.open.set(key, { title, since: cur?.since ?? now, lastSentAt: now, suppressed: 0 });
     LoggerService.warn(PREFIX, `FALHA ${key}: ${title}`);
@@ -50,6 +59,7 @@ export class AlertService {
 
   /** Normalizou. Só avisa se a falha tinha sido anunciada. */
   static up(key: string, title: string, detail = '', now: number = Date.now()): void {
+    this.pending.delete(key);
     const cur = this.open.get(key);
     if (!cur) return;
     this.open.delete(key);
@@ -108,5 +118,5 @@ export class AlertService {
   }
 
   /** Só para testes */
-  static _reset(): void { this.open.clear(); this.sentTimes = []; this.backlog = []; this.stats = { sent: 0, failed: 0, suppressed: 0, queued: 0, recoveries: 0, lastError: '', lastSentAt: '' }; }
+  static _reset(): void { this.open.clear(); this.pending.clear(); this.sentTimes = []; this.backlog = []; this.stats = { sent: 0, failed: 0, suppressed: 0, queued: 0, recoveries: 0, lastError: '', lastSentAt: '' }; }
 }
