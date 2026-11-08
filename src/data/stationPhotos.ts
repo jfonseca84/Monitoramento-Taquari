@@ -145,5 +145,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   valereal: {
     src: '/images/hero-valereal.jpg', what: 'Vista aérea de Vale Real e o Rio Caí'
+  },
+  muitoscapoes: {
+    src: '/images/hero-muitoscapoes.jpg', what: 'Igreja Matriz de Muitos Capões'
   }
 };
