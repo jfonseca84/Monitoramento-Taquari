@@ -161,7 +161,12 @@ export const HeadwaterHero: React.FC<HeadwaterHeroProps> = ({ selectedCity }) =>
         </div>
         <p className={`text-[11px] leading-snug ${MUTED}`}>
           A chuva acumulada (24h/72h) prefere o pluviômetro medido (ANA ou Defesa Civil RS) quando disponível; sem ele, usa a
-          estimativa do modelo Open-Meteo. A previsão vem sempre do modelo.
+          estimativa do modelo Open-Meteo. A previsão deste quadro vem sempre do modelo Open-Meteo (fonte principal).
+        </p>
+        <p className={`text-[11px] leading-snug ${MUTED}`}>
+          No mapa, a fonte de cada camada é sempre identificada: «Previsão» usa a Open-Meteo e, se ela estiver indisponível, o modelo
+          ECMWF (marcado como alternativa); «Chuva observada» usa o radar RainViewer e, se ele estiver indisponível, passa a «Chuva
+          estimada», uma estimativa por satélite e pluviômetros (MERGE/CPTEC-INPE) que NÃO é radar e chega com cerca de 4 h de atraso.
         </p>
       </section>
 
