@@ -125,5 +125,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   portomariante: {
     src: '/images/hero-portomariante.jpg', what: 'Rio Taquari em Porto Mariante, com a ponte ao fundo'
+  },
+  marau: {
+    src: '/images/hero-marau.jpg', what: 'Vista aérea de Marau'
   }
 };
