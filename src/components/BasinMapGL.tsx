@@ -537,6 +537,9 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
           {cardContent}
         </div>
       )}
+
+      {/* Direitos reservados, na base do card do mapa (o mesmo texto do mapa antigo) */}
+      <div className="absolute inset-x-0 bottom-1 z-10 text-center text-[10px] leading-none text-[var(--map-faint)] pointer-events-none">© {new Date().getFullYear()} Nível Taquari. Todos os direitos reservados.</div>
     </div>
   );
 };
