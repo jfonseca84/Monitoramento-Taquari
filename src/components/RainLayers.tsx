@@ -119,28 +119,59 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
   const [radar, setRadar] = useState<RadarInfo | null | 'indisponivel'>(null);
   const [fc, setFc] = useState<ForecastBody | null | 'indisponivel'>(null);
   const radarIdsRef = useRef<string[]>([]);
+  const radarSigRef = useRef('');
+  const radarFailsRef = useRef(0);
+  const fcFailsRef = useRef(0);
+  const [radarTick, setRadarTick] = useState(0);
+  const [fcTick, setFcTick] = useState(0);
 
-  // Radar (do nosso servidor)
+  // Atualização automática: relê as listas do NOSSO servidor (radar a cada 5 min, previsão a cada 15 min) e ao voltar para a aba.
+  // Assim a troca de fonte (principal ⇄ alternativa), os quadros novos e o aviso de indisponível aparecem sem recarregar a página.
   useEffect(() => {
-    if (!active || mode !== 'radar' || radar) return;
+    if (!active) return;
+    const r = setInterval(() => setRadarTick((t) => t + 1), 5 * 60_000);
+    const f = setInterval(() => setFcTick((t) => t + 1), 15 * 60_000);
+    const vis = () => { if (document.visibilityState === 'visible') { setRadarTick((t) => t + 1); setFcTick((t) => t + 1); } };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(r); clearInterval(f); document.removeEventListener('visibilitychange', vis); };
+  }, [active]);
+
+  // Radar / chuva estimada (do nosso servidor)
+  useEffect(() => {
+    if (!active || mode !== 'radar') return;
     let alive = true;
     getJson<RadarInfo & { available?: boolean }>('/api/rain-radar').then(({ ok, body }) => {
       if (!alive) return;
-      setRadar(ok && body && body.frames?.length ? body : 'indisponivel');
+      if (ok && body && body.frames?.length) {
+        radarFailsRef.current = 0;
+        const sig = (b: any) => `${b.provider}|${b.kind}|${b.stale}|${b.frames.map((f: any) => f.tile).join(',')}`;
+        setRadar((prev) => (prev && prev !== 'indisponivel' && sig(prev) === sig(body) ? prev : body));
+      } else {
+        // uma falha isolada mantém o que já está na tela; duas seguidas (10 min) mostram "indisponível"
+        radarFailsRef.current++;
+        setRadar((prev) => (prev && prev !== 'indisponivel' && radarFailsRef.current < 2 ? prev : 'indisponivel'));
+      }
     });
     return () => { alive = false; };
-  }, [active, mode, radar]);
+  }, [active, mode, radarTick]);
 
   // Previsão em grade (do nosso servidor)
   useEffect(() => {
-    if (!active || mode !== 'prev' || fc) return;
+    if (!active || mode !== 'prev') return;
     let alive = true;
     getJson<ForecastBody>('/api/rain-forecast').then(({ ok, body }) => {
       if (!alive) return;
-      setFc(ok && body && body.blocks?.length ? body : 'indisponivel');
+      if (ok && body && body.blocks?.length) {
+        fcFailsRef.current = 0;
+        const sig = (b: any) => `${b.provider}|${b.stale}|${(b as any).updatedAt}|${b.blocks.length}`;
+        setFc((prev) => (prev && prev !== 'indisponivel' && sig(prev) === sig(body) ? prev : body));
+      } else {
+        fcFailsRef.current++;
+        setFc((prev) => (prev && prev !== 'indisponivel' && fcFailsRef.current < 2 ? prev : 'indisponivel'));
+      }
     });
     return () => { alive = false; };
-  }, [active, mode, fc]);
+  }, [active, mode, fcTick]);
 
   const radarOk = radar && radar !== 'indisponivel' ? radar : null;
   const fcOk = fc && fc !== 'indisponivel' ? fc : null;
@@ -158,7 +189,7 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
       out.push({ i, start: t, label: fmtDia(new Date(t)) });
     });
     return out;
-  }, [fcOk]);
+  }, [fcOk, fcTick]);
 
   const total = mode === 'radar' ? radarOk?.frames.length ?? 0 : prevFrames.length;
 
@@ -185,7 +216,10 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
       }
       radarIdsRef.current = [];
     };
-    if (!active || mode !== 'radar' || !radarOk) { limpar(); return; }
+    if (!active || mode !== 'radar' || !radarOk) { limpar(); radarSigRef.current = ''; return; }
+    // lista nova (quadros novos ou troca de fonte): refaz as camadas
+    const sig = radarOk.frames.map((f) => f.tile).join('|');
+    if (radarSigRef.current !== sig) { limpar(); radarSigRef.current = sig; }
     if (radarIdsRef.current.length === 0) {
       radarOk.frames.forEach((f, i) => {
         const id = `rv-${i}`;
