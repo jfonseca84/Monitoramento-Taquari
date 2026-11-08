@@ -10,7 +10,7 @@ export interface StationPhoto {
   what: string;
 }
 
-export const STATION_PHOTOS: Record<string, StationPhoto> = {
+const RAW_PHOTOS: Record<string, StationPhoto> = {
   passotainhas: {
     src: '/images/hero-passotainhas.jpg', what: 'Rio Tainhas', author: 'MariMelloBio', license: 'CC BY-SA 4.0',
     url: 'https://commons.wikimedia.org/wiki/File:Rio_Tainhas.jpg'
@@ -170,3 +170,11 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
     src: '/images/hero-donafrancisca.jpg', what: 'Ponte sobre o lago em Dona Francisca'
   }
 };
+
+// Versão das fotos: o Cloudflare e os navegadores guardam /images/* por 24 h pelo nome do arquivo. Ao TROCAR uma foto mantendo o
+// nome, aumente esta versão para forçar todos a baixarem a nova.
+const PHOTO_VERSION = '20261108b';
+
+export const STATION_PHOTOS: Record<string, StationPhoto> = Object.fromEntries(
+  Object.entries(RAW_PHOTOS).map(([slug, photo]) => [slug, { ...photo, src: `${photo.src}?v=${PHOTO_VERSION}` }])
+);
