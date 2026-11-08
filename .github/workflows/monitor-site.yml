@@ -8,6 +8,15 @@ on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    inputs:
+      site:
+        description: 'SÓ PARA TESTE: endereço a verificar no lugar do site (vazio = site de produção)'
+        required: false
+        default: ''
+      teste:
+        description: 'Modo de teste: usa o rótulo teste-monitor e o título "[TESTE]" (não mexe nas issues reais e não deixa a execução vermelha)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,8 +27,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SITE: https://nivelriotaquari.com.br
-  LABEL: site-fora-do-ar
+  SITE: ${{ inputs.site != '' && inputs.site || 'https://nivelriotaquari.com.br' }}
+  TESTE: ${{ inputs.teste && 'true' || 'false' }}
+  LABEL: ${{ inputs.teste && 'teste-monitor' || 'site-fora-do-ar' }}
+  TITULO: ${{ inputs.teste && '[TESTE] Site fora do ar ou sem atualizar (pode ignorar)' || 'Site fora do ar ou sem atualizar' }}
 
 jobs:
   verificar:
@@ -78,8 +89,8 @@ jobs:
             fi
           else
             if [ -z "$open" ]; then
-              gh issue create --label "$LABEL" --title "Site fora do ar ou sem atualizar" \
+              gh issue create --label "$LABEL" --title "$TITULO" \
                 --body "Detectado em $(date -u +%Y-%m-%dT%H:%M:%SZ) pelo monitor externo (3 tentativas seguidas): **$REASON**. Esta issue fica aberta até o site voltar ao normal; não serão abertas outras enquanto isso. Este aviso é técnico e automático; o sistema não é um serviço oficial de alerta."
             fi
           fi
-          if [ "$OK" != "true" ]; then echo "Falha: $REASON"; exit 1; fi
+          if [ "$OK" != "true" ]; then echo "Falha: $REASON"; [ "$TESTE" = "true" ] || exit 1; fi
