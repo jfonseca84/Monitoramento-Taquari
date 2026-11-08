@@ -60,8 +60,7 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
     url: 'https://commons.wikimedia.org/wiki/File:Sao_Vendelino_Brunnen.jpg'
   },
   arroiodomeio: {
-    src: '/images/hero-arroiodomeio.jpg', what: 'Rio Taquari em Arroio do Meio', author: 'Paulo Hopper', license: 'CC BY-SA 4.0',
-    url: 'https://commons.wikimedia.org/wiki/File:Rio_Taquari,_Rio_Grande_do_Sul.jpg'
+    src: '/images/hero-arroiodomeio.jpg', what: 'Ponte de ferro sobre o Rio Forqueta, Arroio do Meio'
   },
   mucum: {
     src: '/images/hero-mucum.jpg', what: 'Muçum, RS', author: 'Governo RS', license: 'CC BY-SA 4.0',
