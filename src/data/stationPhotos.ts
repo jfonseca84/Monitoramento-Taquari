@@ -107,5 +107,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   encantado: {
     src: '/images/hero-encantado.jpg', what: 'Igreja Matriz de Encantado (vista aérea)'
+  },
+  barradofao: {
+    src: '/images/hero-barradofao.jpg', what: 'Rio Forqueta em Barra do Fão'
   }
 };
