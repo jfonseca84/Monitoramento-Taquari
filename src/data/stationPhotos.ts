@@ -110,5 +110,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   barradofao: {
     src: '/images/hero-barradofao.jpg', what: 'Rio Forqueta em Barra do Fão'
+  },
+  rocasales: {
+    src: '/images/hero-rocasales.jpg', what: 'Roca Sales e a ponte sobre o Rio Taquari'
   }
 };
