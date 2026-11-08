@@ -64,7 +64,7 @@ export const BASIN_STATIONS: Record<BasinKey, string[]> = {
   // Ordem montante -> jusante, seguindo o mesmo grafo de fluxo do mapa (BasinMap.tsx FLOW_EDGES)
   taquari: [
     'passotainhas', 'linhajosejulio', 'santatereza', 'passocarreiro', 'mucum', 'encantado',
-    'linhacolombo', 'rocasales', 'barradofao', 'barradoforqueta', 'lajeado', 'estrela',
+    'linhacolombo', 'rocasales', 'barradofao', 'forqueta', 'lajeado', 'estrela',
     'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari'
   ],
   guaiba: [
