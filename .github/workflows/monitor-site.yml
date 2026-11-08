@@ -6,7 +6,8 @@ name: Monitor do site
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    # minutos 7, 22, 37 e 52 (a cada 15 min): os horários redondos (:00, :15...) são os mais disputados do GitHub e costumam atrasar ou perder execuções
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       site:
