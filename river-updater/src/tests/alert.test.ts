@@ -92,6 +92,17 @@ async function main() {
   await wait();
   check(!threw && sent.length === 0, 'recém-iniciado e sem dados: nenhum alerta falso');
 
+  console.log('\n6. Envio de teste');
+  sent.length = 0; AlertService._reset();
+  for (const k of ['ALERT_EMAIL_TO', 'ALERT_EMAIL_FROM', 'ALERT_EMAIL_API_KEY']) delete process.env[k];
+  let r = await AlertService.sendTest(T0);
+  check(!r.ok && sent.length === 0, 'sem configuração: não envia e explica');
+  process.env.ALERT_EMAIL_TO = 'a@example.test'; process.env.ALERT_EMAIL_FROM = 'alertas@example.test'; process.env.ALERT_EMAIL_API_KEY = 'chave-secreta-de-teste';
+  r = await AlertService.sendTest(T0 + 1000);
+  check(r.ok && sent.length === 1 && /TESTE/.test(sent[0].subject) && AlertService.getStats().open.length === 0, 'configurado: 1 e-mail de teste, sem abrir alerta');
+  r = await AlertService.sendTest(T0 + 2000);
+  check(!r.ok && sent.length === 1, 'segundo teste em menos de 5 min é recusado');
+
   console.log(`\n=== RESULTADO: ${passed} passaram | ${failed} falharam ===\n`);
   globalThis.fetch = realFetch;
   process.exit(failed > 0 ? 1 : 0);

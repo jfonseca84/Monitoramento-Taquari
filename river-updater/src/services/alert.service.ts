@@ -117,6 +117,19 @@ export class AlertService {
     } finally { clearTimeout(t); }
   }
 
+  private static lastTestAt = 0;
+
+  /** Envio de TESTE (um e-mail identificado como teste, direto ao provedor). Não abre alerta, não entra na deduplicação nem no teto por hora. No máximo 1 a cada 5 min. */
+  static async sendTest(now: number = Date.now()): Promise<{ ok: boolean; reason?: string }> {
+    const cfg = this.config();
+    if (!cfg.enabled) return { ok: false, reason: `não configurado (faltam: ${cfg.missing.join(', ') || 'provedor inválido'})` };
+    if (now - this.lastTestAt < 5 * 60_000) return { ok: false, reason: 'teste recente; aguarde 5 minutos' };
+    this.lastTestAt = now;
+    const failedBefore = this.stats.failed;
+    await this.send(cfg, { subject: '[Nível Rio Taquari] TESTE do envio de alertas', text: `Este é um e-mail de TESTE do envio de alertas (${new Date(now).toISOString()}).\n\nNenhuma falha real foi detectada. Se você recebeu esta mensagem, o envio por e-mail está funcionando.\n\nEste aviso é técnico e automático. O sistema não é um serviço oficial de alerta.` });
+    return this.stats.failed > failedBefore ? { ok: false, reason: this.stats.lastError || 'falha no envio' } : { ok: true };
+  }
+
   static getStats() {
     const cfg = this.config();
     return {

@@ -1,5 +1,6 @@
 import http from 'http';
 import fs from 'fs';
+import crypto from 'crypto';
 import path from 'path';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
@@ -417,6 +418,20 @@ function startHttpServer() {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ success: false, error: err?.message || err }));
         });
+      return;
+    }
+
+    // Teste do envio de e-mail de alertas: só existe se ALERT_TEST_TOKEN estiver definida (variável temporária); sem ela, a rota responde 404.
+    if (pathname === '/api/alert-test') {
+      const expected = process.env.ALERT_TEST_TOKEN || '';
+      const given = String(req.headers['x-alert-test-token'] || '');
+      const noStore = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+      if (!expected) { res.writeHead(404, noStore); res.end(JSON.stringify({ error: 'Não encontrado' })); return; }
+      const a = Buffer.from(given), b = Buffer.from(expected);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { res.writeHead(401, noStore); res.end(JSON.stringify({ success: false, error: 'Não autorizado' })); return; }
+      AlertService.sendTest()
+        .then((r) => { res.writeHead(r.ok ? 200 : 409, noStore); res.end(JSON.stringify({ success: r.ok, ...(r.reason ? { reason: r.reason } : {}) })); })
+        .catch(() => { res.writeHead(500, noStore); res.end(JSON.stringify({ success: false })); });
       return;
     }
 
