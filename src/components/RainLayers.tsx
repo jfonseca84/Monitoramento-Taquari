@@ -20,8 +20,17 @@ interface Props {
   outline: number[][][][] | null;
 }
 
-interface RadarInfo { frames: { time: number; tile: string }[]; minzoom: number; maxzoom: number; stale: boolean }
-interface ForecastBody { lons: number[]; lats: number[]; blockHours: number; stale: boolean; blocks: { start: string; mm10: number[] }[] }
+interface RadarInfo {
+  frames: { time: number; tile: string }[]; minzoom: number; maxzoom: number; stale: boolean;
+  /** 'chuva-observada-radar' (RainViewer, principal) ou 'estimativa-satelite-pluviometros' (MERGE/INPE, alternativa: NÃO é radar) */
+  kind?: string; provider?: string; fallback?: boolean; source?: string;
+  typicalDelayMinutes?: number; legend?: { min: number; rgba: [number, number, number, number] }[];
+}
+interface ForecastBody {
+  lons: number[]; lats: number[]; blockHours: number; stale: boolean; blocks: { start: string; mm10: number[] }[];
+  /** 'open-meteo' (principal) ou 'ecmwf' (alternativa) */
+  provider?: string; fallback?: boolean; source?: string; modelRun?: string;
+}
 
 const frameHours = 3;
 // A grade cobre esta caixa (a mesma do worker): usada para posicionar a imagem da previsão
@@ -47,6 +56,10 @@ function colorFor(v: number, ramp: typeof RAMP_3H): [number, number, number, num
 const fmtDia = (d: Date) =>
   d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }).replace('.', '');
 const fmtMm = (v: number) => v.toFixed(1).replace('.', ',');
+const fmtHora = (d: Date) => d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit' }).replace(/\D/g, '') + 'h';
+const fmtDiaCurto = (d: Date) => d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit' }).replace('.', '');
+/** "há ~4 h" / "há ~35 min" */
+const fmtAtraso = (ms: number) => (ms >= 90 * 60_000 ? `há ~${Math.round(ms / 3600_000)} h` : `há ~${Math.max(1, Math.round(ms / 60_000))} min`);
 
 const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 const invMercY = (y: number) => ((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180) / Math.PI;
@@ -131,6 +144,8 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
 
   const radarOk = radar && radar !== 'indisponivel' ? radar : null;
   const fcOk = fc && fc !== 'indisponivel' ? fc : null;
+  // Fonte alternativa da chuva observada: ESTIMATIVA por satélite + pluviômetros (MERGE/INPE). Não é radar e tem atraso: a tela diz isso.
+  const isEstimate = radarOk?.kind === 'estimativa-satelite-pluviometros';
 
   // Blocos de previsão que ainda não terminaram
   const prevFrames = useMemo(() => {
@@ -176,14 +191,14 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
         const id = `rv-${i}`;
         map.addSource(id, {
           type: 'raster', tiles: [`${window.location.origin}${f.tile}`], tileSize: 256,
-          minzoom: radarOk.minzoom, maxzoom: radarOk.maxzoom, attribution: 'Radar © RainViewer'
+          minzoom: radarOk.minzoom, maxzoom: radarOk.maxzoom, attribution: isEstimate ? 'Chuva estimada © CPTEC/INPE (MERGE)' : 'Radar © RainViewer'
         });
         map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0 } }, beforeLayer);
         radarIdsRef.current.push(id);
       });
     }
     radarIdsRef.current.forEach((id, i) => map.getLayer(id) && map.setPaintProperty(id, 'raster-opacity', i === idx ? 0.8 : 0));
-  }, [map, ready, active, mode, radarOk, idx, beforeLayer]);
+  }, [map, ready, active, mode, radarOk, idx, beforeLayer, isEstimate]);
 
   // Camada da previsão: uma imagem suavizada, trocada a cada bloco
   useEffect(() => {
@@ -249,14 +264,23 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
     : carregando
     ? 'Carregando…'
     : mode === 'radar'
-    ? radarOk?.frames[idx] ? `${idx === radarOk.frames.length - 1 ? 'Agora' : 'Observado'} · ${fmtDia(new Date(radarOk.frames[idx].time * 1000))}` : ''
-    : prevFrames[idx] ? `${acc ? 'Acumulado até ' : ''}${prevFrames[idx].label}${acc ? '' : ' (3 h)'}` : '';
+    ? radarOk?.frames[idx]
+      ? isEstimate
+        // MERGE: o quadro é o acumulado da hora que TERMINA em `time`; mostra a hora de Brasília e há quanto tempo ela terminou
+        ? `Estimativa · ${fmtDiaCurto(new Date((radarOk.frames[idx].time - 3600) * 1000))} ${fmtHora(new Date((radarOk.frames[idx].time - 3600) * 1000))}–${fmtHora(new Date(radarOk.frames[idx].time * 1000))} · ${fmtAtraso(Date.now() - radarOk.frames[idx].time * 1000)}`
+        : `${idx === radarOk.frames.length - 1 ? 'Agora' : 'Observado'} · ${fmtDia(new Date(radarOk.frames[idx].time * 1000))}`
+      : ''
+    : prevFrames[idx] ? `${acc ? 'Acumulado até ' : ''}${prevFrames[idx].label}${acc ? '' : ' (3 h)'}${fcOk?.fallback ? ' · ECMWF' : ''}` : '';
   const aviso =
     mode === 'radar'
-      ? `Chuva OBSERVADA pelo radar: mostra onde chove, não a quantidade exata em mm.${radarOk?.stale ? ' Imagem desatualizada.' : ''}`
+      ? isEstimate
+        ? `Chuva ESTIMADA por satélite + pluviômetros (MERGE, CPTEC/INPE), NÃO é radar. Acumulado em 1 hora, com atraso de ~${Math.round((radarOk?.typicalDelayMinutes ?? 240) / 60)} h. O radar está indisponível no momento.${radarOk?.stale ? ' Dado desatualizado.' : ''}`
+        : `Chuva OBSERVADA pelo radar: mostra onde chove, não a quantidade exata em mm.${radarOk?.stale ? ' Imagem desatualizada.' : ''}`
       : indisponivel || !bacia
-      ? 'PREVISÃO de modelo, não é chuva medida. Não é previsão de nível dos rios.'
-      : `PREVISÃO de modelo (não é medição). Média na bacia: 24 h ${fmtMm(bacia.h24.avg)} mm · 48 h ${fmtMm(bacia.h48.avg)} mm · 72 h ${fmtMm(bacia.h72.avg)} mm. Não é previsão de nível dos rios.${fcOk?.stale ? ' Dado desatualizado.' : ''}`;
+      ? fcOk?.fallback
+        ? 'PREVISÃO ALTERNATIVA (modelo ECMWF; a fonte principal está indisponível), não é chuva medida. Não é previsão de nível dos rios.'
+        : 'PREVISÃO de modelo, não é chuva medida. Não é previsão de nível dos rios.'
+      : `${fcOk?.fallback ? 'PREVISÃO ALTERNATIVA (modelo ECMWF; a fonte principal está indisponível), não é medição.' : 'PREVISÃO de modelo (não é medição).'} Média na bacia: 24 h ${fmtMm(bacia.h24.avg)} mm · 48 h ${fmtMm(bacia.h48.avg)} mm · 72 h ${fmtMm(bacia.h72.avg)} mm. Não é previsão de nível dos rios.${fcOk?.stale ? ' Dado desatualizado.' : ''}`;
   const chip = (on: boolean) => `px-2.5 py-1 rounded-[5px] text-[11px] font-bold cursor-pointer transition-colors ${on ? 'bg-white text-[#2B333D]' : 'text-white/80 hover:bg-white/10'}`;
   const ramp = mode === 'prev' && acc ? RAMP_ACC : RAMP_3H;
 
@@ -266,7 +290,7 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
       <div className="absolute left-3 right-3 bottom-7 z-10 flex flex-col items-center gap-1.5">
         <div className="flex flex-wrap items-center justify-center gap-1">
           <div className="flex items-center gap-0.5 p-0.5 rounded-[7px] bg-[#1B222B]/85 border border-white/10 backdrop-blur-sm">
-            <button type="button" className={chip(mode === 'radar')} onClick={() => setMode('radar')}>Chuva observada</button>
+            <button type="button" className={chip(mode === 'radar')} onClick={() => setMode('radar')}>{isEstimate ? 'Chuva estimada' : 'Chuva observada'}</button>
             <button type="button" className={chip(mode === 'prev')} onClick={() => setMode('prev')}>Previsão</button>
           </div>
           {mode === 'prev' && (
@@ -294,6 +318,11 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
               <span className="flex items-center gap-px shrink-0" aria-label="Legenda em milímetros">
                 {ramp.map(([v, c]) => <span key={v} title={`${v}+ mm`} className="inline-block w-3 h-2" style={{ background: `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})` }} />)}
                 <span className="ml-1">mm</span>
+              </span>
+            ) : isEstimate && radarOk?.legend ? (
+              <span className="flex items-center gap-px shrink-0" aria-label="Legenda em milímetros por hora">
+                {radarOk.legend.map((c) => <span key={c.min} title={`${c.min}+ mm/h`} className="inline-block w-3 h-2" style={{ background: `rgba(${c.rgba[0]},${c.rgba[1]},${c.rgba[2]},${c.rgba[3] / 255})` }} />)}
+                <span className="ml-1">mm/h</span>
               </span>
             ) : (
               <span className="flex items-center gap-1 shrink-0">fraca <span className="inline-block w-12 h-2 rounded-sm" style={{ background: 'linear-gradient(90deg,#9cd0ff,#2f78dc,#3cbe78,#f0d746,#f58c32,#e13c3c,#be3cc8)' }} /> forte</span>
