@@ -142,5 +142,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   linhagonzaga: {
     src: '/images/hero-linhagonzaga.jpg', what: 'Vista aérea de Caxias do Sul', author: 'Ariel01928571', license: 'CC BY-SA 4.0',
     url: 'https://commons.wikimedia.org/wiki/File:Caxias_do_Sul.jpg'
+  },
+  valereal: {
+    src: '/images/hero-valereal.jpg', what: 'Vista aérea de Vale Real e o Rio Caí'
   }
 };
