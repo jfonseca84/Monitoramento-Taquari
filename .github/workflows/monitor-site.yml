@@ -1,0 +1,85 @@
+# Monitoramento EXTERNO e independente do site (não depende do worker, do Railway nem da Cloudflare para avisar).
+# A cada 15 minutos consulta /health e uma rota de dados. Se falhar 3 vezes seguidas (com 20 s entre elas), abre UMA issue
+# ("Site fora do ar ou sem atualizar"); o GitHub avisa por e-mail quem acompanha o repositório. Enquanto a issue estiver aberta
+# não abre outra (sem spam); quando o site volta, comenta a recuperação e fecha. Só leitura no site; nada de segredos.
+name: Monitor do site
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor-site
+  cancel-in-progress: false
+
+env:
+  SITE: https://nivelriotaquari.com.br
+  LABEL: site-fora-do-ar
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Consultar o site
+        id: check
+        shell: bash
+        run: |
+          reason=""
+          for attempt in 1 2 3; do
+            reason=""
+            code=$(curl -s -m 25 -o /tmp/health.json -w '%{http_code}' "$SITE/health" || echo 000)
+            if [ "$code" != "200" ]; then reason="/health respondeu HTTP $code"; fi
+            if [ -z "$reason" ]; then
+              reason=$(python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open('/tmp/health.json'))
+          except Exception as e:
+              print('/health não devolveu JSON válido'); raise SystemExit
+          if d.get('status') != 'online':
+              print('status do worker: %s' % d.get('status'))
+              raise SystemExit
+          st = d.get('stations') or []
+          stale = d.get('staleStations') or []
+          if st and len(stale) >= max(5, int(len(st) * 0.6)):
+              print('%d de %d estações sem leitura nova há mais de 60 min' % (len(stale), len(st)))
+          PY
+              )
+            fi
+            if [ -z "$reason" ]; then
+              code2=$(curl -s -m 25 -o /dev/null -w '%{http_code}' "$SITE/api/telemetry" || echo 000)
+              if [ "$code2" != "200" ]; then reason="/api/telemetry respondeu HTTP $code2"; fi
+            fi
+            [ -z "$reason" ] && break
+            sleep 20
+          done
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+          if [ -z "$reason" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Abrir ou fechar o aviso
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OK: ${{ steps.check.outputs.ok }}
+          REASON: ${{ steps.check.outputs.reason }}
+        run: |
+          gh label create "$LABEL" --color B60205 --description "Aviso automático do monitor externo" 2>/dev/null || true
+          open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
+          if [ "$OK" = "true" ]; then
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "Recuperado: o site voltou a responder normalmente em $(date -u +%Y-%m-%dT%H:%M:%SZ)."
+              gh issue close "$open"
+            fi
+          else
+            if [ -z "$open" ]; then
+              gh issue create --label "$LABEL" --title "Site fora do ar ou sem atualizar" \
+                --body "Detectado em $(date -u +%Y-%m-%dT%H:%M:%SZ) pelo monitor externo (3 tentativas seguidas): **$REASON**. Esta issue fica aberta até o site voltar ao normal; não serão abertas outras enquanto isso. Este aviso é técnico e automático; o sistema não é um serviço oficial de alerta."
+            fi
+          fi
+          if [ "$OK" != "true" ]; then echo "Falha: $REASON"; exit 1; fi

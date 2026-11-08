@@ -14,6 +14,8 @@ import { publicCacheRefreshSafe, browserOnlyCache } from './services/cache-polic
 import { sendRainTile } from './services/rain-http.js';
 import { RainGridService } from './services/rain-grid.service.js';
 import { RainRadarService } from './services/rain-radar.service.js';
+import { AlertService } from './services/alert.service.js';
+import { MonitorService } from './services/monitor.service.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
 import { sendJson, sendStaticCompressed, isCompressibleStatic, etagMatches } from './services/http-respond.js';
@@ -269,6 +271,7 @@ function startHttpServer() {
         // Estado de cada fonte externa (disjuntor, fila, falhas): só contadores e nomes, sem URL, chave ou conteúdo
         sourceGates: gatesSnapshot(),
         rain: { grid: RainGridService.getStats(), radar: RainRadarService.getStats() },
+        alerts: AlertService.getStats(),
         memory: {
           rssMB: Math.round(process.memoryUsage().rss / 1048576),
           heapUsedMB: Math.round(process.memoryUsage().heapUsed / 1048576)
@@ -864,6 +867,7 @@ async function bootstrapWorker() {
   CronService.startDamScheduler();
   CronService.startRainGridScheduler();
   CronService.startRainRadarScheduler();
+  MonitorService.start();
   CronService.startFlowScheduler();
 
   // Coleta meteorológica inicial (não bloqueia o boot em caso de falha)
@@ -895,6 +899,7 @@ async function bootstrapWorker() {
     CronService.stopDamScheduler();
     CronService.stopFlowScheduler();
     CronService.stopRainSchedulers();
+    MonitorService.stop();
     httpServer.close(() => {
       LoggerService.info('HTTP', 'Servidor HTTP encerrado com sucesso.');
       process.exit(0);

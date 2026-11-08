@@ -15,6 +15,7 @@
     "test": "tsx src/tests/worker.test.ts",
     "test:rain": "tsx src/tests/rain.test.ts",
     "test:rain-alt": "tsx src/tests/rain-alt.test.ts",
+    "test:alerts": "tsx src/tests/alert.test.ts",
     "build": "tsc"
   },
   "dependencies": {

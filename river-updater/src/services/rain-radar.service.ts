@@ -3,6 +3,7 @@ import { LoggerService } from '../logs/logger.service.js';
 import { BoundedCache } from './cache-kit.js';
 import { collectMerge, mergeStats, MERGE_RAMP, MERGE_TYPICAL_DELAY_MIN } from './rain-merge.provider.js';
 import { FailoverController, Availability, envInt } from './rain-failover.js';
+import { AlertService } from './alert.service.js';
 
 /**
  * Radar de chuva sobre a bacia (aba "Chuva na bacia"): CHUVA OBSERVADA (eco de radar), não previsão.
@@ -63,7 +64,10 @@ export const radarConfigWarning = (): string | null =>
 
 const failover = new FailoverController({
   name: 'radar', failAfter: envInt('RAIN_RADAR_FAILOVER_AFTER', 3), recoverAfter: envInt('RAIN_RADAR_RECOVER_AFTER', 2),
-  probeBaseMs: 30 * 60 * 1000, probeMaxMs: 2 * 60 * 60 * 1000
+  probeBaseMs: 30 * 60 * 1000, probeMaxMs: 2 * 60 * 60 * 1000,
+  onEvent: (e) => e.event === 'to-alternate'
+    ? AlertService.down('chuva:radar:alternativa', 'Chuva observada em modo ALTERNATIVO (estimativa por satélite MERGE, não é radar)', `O RainViewer falhou de forma persistente e o site passou a mostrar a estimativa do MERGE/INPE (a tela identifica que não é radar). ${e.reason}`)
+    : AlertService.up('chuva:radar:alternativa', 'Radar voltou à fonte principal (RainViewer)', e.reason)
 });
 /** O quadro mais novo do RainViewer mais velho que isto conta como "fonte parou de fornecer dados" (só para a troca de fonte) */
 const rainViewerMaxFrameAgeMs = () => envInt('RAIN_RADAR_MAX_FRAME_AGE_MIN', 60) * 60_000;
@@ -123,7 +127,11 @@ export class RainRadarService {
     const t0 = Date.now();
     try {
       const r = await fetchWithTimeout(LIST_URL);
-      if (!r.ok) throw new Error(`lista HTTP ${r.status}`);
+      if (!r.ok) {
+        if (r.status === 401 || r.status === 403 || r.status === 429) AlertService.down('chuva:rainviewer:http', `RainViewer recusou ou limitou o acesso (HTTP ${r.status})`, 'O radar principal pode ficar sem atualizar; o modo alternativo (MERGE) entra se a falha persistir.');
+        throw new Error(`lista HTTP ${r.status}`);
+      }
+      AlertService.up('chuva:rainviewer:http', 'RainViewer voltou a responder normalmente');
       const next = parseFrameList(await r.json());
       if (!next) throw new Error('lista de quadros inválida ou vazia');
 
@@ -208,7 +216,10 @@ export class RainRadarService {
       // O modo pode ter mudado agora: a alternativa já entra nesta mesma rodada
       const after = failover.plan(av);
       if (((after.mode === 'alternate' && after.runAlternate) || coldFill) && this.mergeDue(Date.now())) {
-        failover.reportAlternate(await this.refreshMerge());
+        const altOk = await this.refreshMerge();
+        failover.reportAlternate(altOk);
+        if (altOk) AlertService.up('chuva:radar:alternativa-falha', 'A chuva estimada alternativa (MERGE) voltou a funcionar');
+        else if ((failover.state(av).alternateFailures ?? 0) >= 2) AlertService.down('chuva:radar:alternativa-falha', 'A chuva estimada alternativa (MERGE) também está falhando', 'Sem fonte nova de chuva observada: o site entrega a última cópia válida e depois indica indisponível.');
       }
     } finally {
       running = false;

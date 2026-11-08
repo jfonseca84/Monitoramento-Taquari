@@ -2,6 +2,7 @@
 // Os limites vêm de variáveis de ambiente OPCIONAIS; sem elas valem os padrões abaixo (não há variável nova obrigatória).
 import { LoggerService } from '../logs/logger.service.js';
 import { SourceGate, GateEvent } from './source-gate.js';
+import { AlertService } from './alert.service.js';
 
 const num = (name: string, d: number): number => {
   const v = process.env[name];
@@ -14,6 +15,13 @@ const num = (name: string, d: number): number => {
  */
 export function logGateEvent(e: GateEvent): void {
   if (e.event === 'request' && e.result === 'ok') return;
+  // Alertas por e-mail (com deduplicação): circuito aberto = fonte indisponível/bloqueada; circuito fechado = recuperou
+  if (e.event === 'circuit_open') {
+    const motivo = e.status === 401 || e.status === 403 ? `acesso negado/bloqueio (HTTP ${e.status})` : e.status === 429 ? 'limite de requisições (HTTP 429)' : e.status && e.status >= 500 ? `erro do servidor da fonte (HTTP ${e.status})` : e.result === 'timeout' ? 'tempo esgotado (timeout)' : `falha (${e.result}${e.status ? ` HTTP ${e.status}` : ''})`;
+    AlertService.down(`fonte:${e.source}`, `Fonte ${e.source} indisponível`, `Motivo: ${motivo}. Falhas seguidas: ${e.consecutiveFailures}. Nova tentativa em ${Math.round((e.backoffMs || 0) / 1000)} s. O site continua mostrando a última leitura válida de cada estação.`);
+  } else if (e.event === 'circuit_closed') {
+    AlertService.up(`fonte:${e.source}`, `Fonte ${e.source} voltou a responder`);
+  }
   const line = JSON.stringify({
     fonte: e.source,
     evento: e.event,

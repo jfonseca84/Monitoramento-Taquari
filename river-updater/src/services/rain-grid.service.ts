@@ -2,6 +2,7 @@ import { LoggerService } from '../logs/logger.service.js';
 import { OPEN_METEO_SHARED as OM } from '../collectors/weather.collector.js';
 import { collectEcmwf, ecmwfStats, ECMWF_STEPS } from './rain-ecmwf.provider.js';
 import { FailoverController, Availability, envInt } from './rain-failover.js';
+import { AlertService } from './alert.service.js';
 
 /**
  * Grade de previsão de chuva sobre a bacia (aba "Chuva na bacia" do site).
@@ -77,7 +78,10 @@ export const gridConfigWarning = (): string | null =>
 
 const failover = new FailoverController({
   name: 'grade', failAfter: envInt('RAIN_GRID_FAILOVER_AFTER', 2), recoverAfter: envInt('RAIN_GRID_RECOVER_AFTER', 2),
-  probeBaseMs: 3 * 60 * 60 * 1000, probeMaxMs: 6 * 60 * 60 * 1000
+  probeBaseMs: 3 * 60 * 60 * 1000, probeMaxMs: 6 * 60 * 60 * 1000,
+  onEvent: (e) => e.event === 'to-alternate'
+    ? AlertService.down('chuva:previsao:alternativa', 'Previsão de chuva em modo ALTERNATIVO (ECMWF)', `A Open-Meteo falhou de forma persistente e o site passou a usar o modelo ECMWF (a tela identifica a previsão como alternativa). ${e.reason}`)
+    : AlertService.up('chuva:previsao:alternativa', 'Previsão de chuva voltou à fonte principal (Open-Meteo)', e.reason)
 });
 
 export function gridAxes(): { lons: number[]; lats: number[] } {
@@ -132,6 +136,7 @@ async function fetchBatch(lat: number[], lon: number[], label: string): Promise<
       stats.requests++;
       const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
       if (r.ok) {
+        AlertService.up('chuva:open-meteo:http', 'Open-Meteo voltou a responder normalmente');
         const json = await r.json();
         const list = Array.isArray(json) ? json : [json];
         if (list.length !== lat.length || list.some((p) => !p?.hourly?.time?.length)) throw new Error('resposta incompleta');
@@ -140,6 +145,7 @@ async function fetchBatch(lat: number[], lon: number[], label: string): Promise<
       }
       const detail = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
       reason = `HTTP ${r.status}${detail ? ` - ${detail}` : ''}`;
+      if (r.status === 401 || r.status === 403 || r.status === 429) AlertService.down('chuva:open-meteo:http', `Open-Meteo recusou ou limitou o acesso (HTTP ${r.status})`, 'A previsão principal pode ficar sem atualizar; o modo alternativo (ECMWF) entra se a falha persistir.');
       if (r.status === 429 && OM.isDailyLimitError(detail)) {
         OM.blockUntilNextUtcMidnight();
         LoggerService.error(PREFIX, `${label} | limite diário da Open-Meteo excedido | pausando até 00:00 UTC | ${detail}`);
@@ -256,7 +262,10 @@ export class RainGridService {
       // O modo pode ter mudado agora (principal acabou de falhar pela última vez): a alternativa já entra nesta mesma rodada
       const after = failover.plan(av);
       if ((after.mode === 'alternate' && after.runAlternate) || coldFill) {
-        failover.reportAlternate(await this.refreshEcmwf());
+        const altOk = await this.refreshEcmwf();
+        failover.reportAlternate(altOk);
+        if (altOk) AlertService.up('chuva:previsao:alternativa-falha', 'A previsão alternativa (ECMWF) voltou a funcionar');
+        else if ((failover.state(av).alternateFailures ?? 0) >= 2) AlertService.down('chuva:previsao:alternativa-falha', 'A previsão alternativa (ECMWF) também está falhando', 'Sem fonte nova de previsão: o site entrega a última cópia válida e depois indica indisponível.');
       }
     } finally {
       running = false;

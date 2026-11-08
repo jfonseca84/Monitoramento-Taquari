@@ -15,6 +15,8 @@ export interface FailoverOpts {
   recoverAfter: number;
   probeBaseMs: number;
   probeMaxMs: number;
+  /** chamado a cada troca de fonte (ida e volta): usado para os alertas por e-mail */
+  onEvent?: (e: FailoverEvent) => void;
 }
 
 export interface Availability { primary: boolean; alternate: boolean }
@@ -76,7 +78,10 @@ export class FailoverController {
 
   reportAlternate(ok: boolean): void { this.altFailures = ok ? 0 : this.altFailures + 1; }
 
-  private push(e: FailoverEvent) { this.events.push(e); if (this.events.length > 10) this.events.shift(); }
+  private push(e: FailoverEvent) {
+    this.events.push(e); if (this.events.length > 10) this.events.shift();
+    try { this.opts.onEvent?.(e); } catch { /* o alerta nunca pode quebrar a troca de fonte */ }
+  }
 
   state(av: Availability) {
     return {
