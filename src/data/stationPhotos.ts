@@ -131,5 +131,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   vacaria: {
     src: '/images/hero-vacaria.jpg', what: 'Vista aérea do centro de Vacaria e a Catedral'
+  },
+  ibiraiaras: {
+    src: '/images/hero-ibiraiaras.jpg', what: 'Vista aérea de Ibiraiaras'
   }
 };
