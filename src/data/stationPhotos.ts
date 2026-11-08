@@ -20,8 +20,7 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
     url: 'https://commons.wikimedia.org/wiki/File:R%C3%ADo_das_Antas_(RS),_Brazil.jpg'
   },
   santatereza: {
-    src: '/images/hero-santatereza.jpg', what: 'Santa Tereza, RS', author: 'Luciano Rodegher', license: 'CC BY-SA 4.0',
-    url: 'https://commons.wikimedia.org/wiki/File:Santa_Tereza,_Rio_Grande_do_Sul,_Brasil.jpg'
+    src: '/images/hero-santatereza.jpg', what: 'Vista aérea de Santa Tereza e o Rio das Antas'
   },
   passocarreiro: {
     src: '/images/hero-passocarreiro.jpg', what: 'Vale do Rio das Antas, ao pôr do sol', author: 'Rafaela Ely', license: 'CC BY 2.0',
