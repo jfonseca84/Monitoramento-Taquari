@@ -63,7 +63,7 @@ async function parteA() {
     process.env.WEATHER_MODELS_ENABLED = 'true';
     CronService.startWeatherScheduler(); CronService.startModelsScheduler(); CronService.startDamScheduler(); CronService.startFlowScheduler();
     const ex = calls.map((c) => c.expr);
-    check('coletores existentes mantêm as frequências: clima */15, modelos 20 *, barragens */30, vazão */15', JSON.stringify(ex) === JSON.stringify(['*/15 * * * *', '20 * * * *', '*/30 * * * *', '*/15 * * * *']), JSON.stringify(ex));
+    check('coletores existentes mantêm as frequências: clima */15, modelos 20 *, barragens */30, vazão a cada 15 min (minutos 2/17/32/47)', JSON.stringify(ex) === JSON.stringify(['*/15 * * * *', '20 * * * *', '*/30 * * * *', '2-59/15 * * * *']), JSON.stringify(ex));
     CronService.stopWeatherScheduler(); CronService.stopDamScheduler(); CronService.stopFlowScheduler();
   } finally {
     (cron as any).schedule = realSchedule;
