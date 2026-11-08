@@ -148,5 +148,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   muitoscapoes: {
     src: '/images/hero-muitoscapoes.jpg', what: 'Igreja Matriz de Muitos Capões'
+  },
+  protasioalves: {
+    src: '/images/hero-protasioalves.jpg', what: 'Viaduto ferroviário sobre o vale do Rio das Antas, Protásio Alves'
   }
 };
