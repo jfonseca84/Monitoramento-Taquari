@@ -54,7 +54,51 @@ Comparação do eco do último quadro com o pluviômetro das 61 estações da De
 - 20 estações com ≥ 0,5 mm em 3 h: radar detectou 13 (65%) nos 3 últimos quadros.
 Limites: uma única amostra; o radar mostra **onde** chove e não mm exatos; é um mosaico global, não os radares oficiais da DECEA/CEMADEN.
 
-## Como ativar (depois de aprovado)
+## Fontes alternativas e troca de fonte (failover)
+Cada modalidade tem uma fonte **principal** e uma **alternativa**. A alternativa só é consultada se a principal falhar de forma persistente.
+
+| Modalidade | Principal | Alternativa | Como a tela identifica a alternativa |
+|---|---|---|---|
+| Previsão em grade | Open-Meteo | **ECMWF IFS (dados abertos, CC BY 4.0)** | "PREVISÃO ALTERNATIVA (modelo ECMWF; a fonte principal está indisponível)" e "· ECMWF" no rótulo |
+| Chuva observada | RainViewer (radar) | **MERGE/CPTEC-INPE (CC BY 4.0)**: estimativa por satélite + pluviômetros, **não é radar** | Botão "Chuva estimada", rótulo "Estimativa · hora–hora · há ~X h", aviso "NÃO é radar", legenda em mm/h |
+
+Regras (`rain-failover.ts`):
+- Principal saudável: a alternativa **não faz nenhuma requisição**.
+- Previsão: troca após **2** rodadas seguidas com falha. Radar: após **3** (ou quadros mais velhos que 60 min).
+- Com a alternativa ativa, a principal é sondada com intervalo que dobra a cada falha (previsão 3 h a 6 h; radar 30 min a 2 h). Volta após **2** sondas boas seguidas.
+- Partida a frio (sem nenhuma cópia da principal): busca a alternativa uma vez, sem trocar de modo.
+- Dado inválido, incompleto ou antigo nunca é publicado. Com as duas fontes fora, vale a última cópia (marcada `stale`, depois 503 "expirado").
+- Cada resposta traz `provider`, `fallback`, `kind` e `source`. Bloco do MERGE: `/api/rain-radar-tile?p=merge&f=…`; sem `p` é do RainViewer (um bloco nunca é entregue no lugar do outro).
+- O ECMWF baixa só o campo `tp` (≈0,4 MB por passo, por faixa de bytes, 40 passos = ~19 MB por rodada, no máximo 1 rodada nova a cada 6 h). O decodificador GRIB2 (`grib2.ts`) foi validado contra o ecCodes.
+
+### Variáveis (Railway)
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `RAIN_GRID_ENABLED`, `RAIN_RADAR_ENABLED` | desligadas | Chaves gerais de cada modalidade |
+| `RAIN_GRID_OPENMETEO_ENABLED`, `RAIN_RADAR_RAINVIEWER_ENABLED` | ligadas (só `false` desliga) | Desligam a principal, **mas só se a alternativa estiver ligada** (senão são ignoradas, com aviso em `/health`) |
+| `RAIN_GRID_ECMWF_ENABLED`, `RAIN_RADAR_MERGE_ENABLED` | desligadas (só `true` liga) | Habilitam as alternativas |
+| `RAIN_GRID_FAILOVER_AFTER` / `_RECOVER_AFTER` | 2 / 2 | Falhas para trocar / sondas boas para voltar |
+| `RAIN_RADAR_FAILOVER_AFTER` / `_RECOVER_AFTER` | 3 / 2 | Idem para o radar |
+| `RAIN_RADAR_MAX_FRAME_AGE_MIN` | 60 | Quadro do RainViewer mais velho conta como falha (só para a troca) |
+| `VITE_CABECEIRAS_ENABLED` | — | Mostra a aba "Chuva na bacia" (variável de build) |
+| `VITE_MAPA_GL` | (mapa novo ligado) | `false` volta ao mapa antigo para todos (variável de build) |
+| `SEED_HEADWATER_CITIES` | cadastra só as estações que faltam | `1` também atualiza as existentes; `0` desliga |
+
+## Alertas por e-mail e monitoramento
+- **Dentro do worker** (`alert.service.ts`, `monitor.service.ts`): falha e recuperação de cada fonte (circuito aberto/fechado: 401/403/429/5xx/timeout), entrada e saída do modo alternativo, previsão/radar desatualizados, estações sem leitura, ciclo de coleta parado. Deduplicado (1 aviso por problema; lembrete a cada 6 h; recuperação 1 vez) e com teto de 6 e-mails por hora (o excedente vira um resumo).
+- **Envio**: precisa de `ALERT_EMAIL_TO`, `ALERT_EMAIL_FROM` e `ALERT_EMAIL_API_KEY` (conta no Resend, remetente verificado). **Sem elas, nada é enviado**: os alertas ficam no log e em `/health.alerts` (que lista o que falta). A chave nunca é registrada nem exposta.
+- **Queda do próprio worker**: `.github/workflows/monitor-site.yml` (GitHub Actions, independente do Railway e da Cloudflare) consulta `/health` e `/api/telemetry` a cada 15 min; após 3 falhas seguidas abre **uma** issue (o GitHub avisa por e-mail quem acompanha o repositório) e fecha quando o site volta.
+
+## Cloudflare (cache das rotas de chuva)
+A regra única da seção 4 de `docs/infra/cloudflare-regras.md` já inclui as 3 rotas de chuva. Pontos que importam: chave de cache **padrão** (a query string entra: `p=merge` fica separada); não usar "Ignorar query string" nem "Ignorar cache-control"; erros 400/404/503 saem com `no-store`; `/health` é `no-store`. Conferir depois de ativar: `curl -sI` duas vezes seguidas (MISS, depois HIT) em `/api/rain-radar` e em `/api/rain-radar-tile?...&p=merge`.
+
+## Rollback
+- Desligar a chuva: remover `RAIN_GRID_ENABLED`/`RAIN_RADAR_ENABLED` (as rotas voltam a 503 e a tela mostra "indisponível").
+- Desligar só as alternativas: `RAIN_GRID_ECMWF_ENABLED=false`, `RAIN_RADAR_MERGE_ENABLED=false`.
+- Voltar ao mapa antigo: `VITE_MAPA_GL=false` (e novo build), ou `?gl=0` por sessão.
+- Código: Railway → Deployments → implantação anterior.
+
+## Como ativar
 1. Resolver os termos (acima).
 2. Definir `RAIN_GRID_ENABLED=true` e/ou `RAIN_RADAR_ENABLED=true` no Railway (independentes).
 3. Atualizar a Cache Rule da Cloudflare com a expressão de `cloudflareRuleExpression()`.
