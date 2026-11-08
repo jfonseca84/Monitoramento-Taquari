@@ -85,7 +85,7 @@ const RAW_PHOTOS: Record<string, StationPhoto> = {
     url: 'https://commons.wikimedia.org/wiki/File:Vista_da_Ponte_25_de_Julho_-_S%C3%A3o_Leopoldo_-_RS.jpg'
   },
   portoalegre: {
-    src: '/images/hero-portoalegre.jpg', what: 'Vista aérea de Porto Alegre, a Usina do Gasômetro e o Lago Guaíba ao entardecer'
+    src: '/images/hero-portoalegre.jpg', what: 'Vista aérea da Usina do Gasômetro e do Lago Guaíba, Porto Alegre', credit: 'Foto: Prefeitura de Porto Alegre'
   },
   gravatai: {
     src: '/images/hero-gravatai.jpg', what: 'Vista do Morro Itacolomi, Gravataí', author: 'Danielgp', license: 'CC BY-SA 4.0',
