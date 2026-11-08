@@ -1176,7 +1176,10 @@ export class RiverCollector {
           else if (currentLevel >= th.alert) statusLevel = 'alerta';
           else if (currentLevel >= th.attention) statusLevel = 'atencao';
 
-          const previousLevel = typeof targetCity.current_level === 'number' && !isNaN(targetCity.current_level) ? targetCity.current_level : null;
+          // Estação que nunca teve leitura gravada (sem last_updated): o current_level é só o valor inicial da linha, não uma
+          // referência. Sem isso, a primeira leitura de uma régua nova (ex.: Forqueta, 16 m contra o 3,00 inicial) seria rejeitada como "salto suspeito".
+          const neverMeasured = !targetCity.last_updated;
+          const previousLevel = !neverMeasured && typeof targetCity.current_level === 'number' && !isNaN(targetCity.current_level) ? targetCity.current_level : null;
           const delta = previousLevel !== null ? Number((currentLevel - previousLevel).toFixed(2)) : null;
           const updatedMs = targetCity.updated_at ? new Date(targetCity.updated_at).getTime() : NaN;
           const previousAgeMs = isNaN(updatedMs) ? null : Math.max(0, Date.now() - updatedMs);
