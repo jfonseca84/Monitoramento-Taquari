@@ -205,7 +205,8 @@ export const RainLayers: React.FC<Props> = ({ map, ready, active, beforeLayer, o
     const src = map.getSource(sid) as MapLibre.ImageSource | undefined;
     if (src) src.updateImage({ url, coordinates: coords });
     else {
-      map.addSource(sid, { type: 'image', url, coordinates: coords, attribution: 'Previsão © Open-Meteo' } as any);
+      // (a fonte de imagem do MapLibre não aceita `attribution`: a procedência da previsão aparece no rótulo e no aviso abaixo do mapa)
+      map.addSource(sid, { type: 'image', url, coordinates: coords });
       map.addLayer({ id: lid, type: 'raster', source: sid, paint: { 'raster-opacity': 0.85, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, beforeLayer);
     }
   }, [map, ready, active, mode, fcOk, prevFrames, idx, acc, beforeLayer]);
