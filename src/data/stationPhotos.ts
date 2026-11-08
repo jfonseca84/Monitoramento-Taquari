@@ -134,5 +134,13 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   ibiraiaras: {
     src: '/images/hero-ibiraiaras.jpg', what: 'Vista aérea de Ibiraiaras'
+  },
+  novapalmira: {
+    src: '/images/hero-novapalmira.jpg', what: 'Vista aérea de Caxias do Sul', author: 'Ariel01928571', license: 'CC BY-SA 4.0',
+    url: 'https://commons.wikimedia.org/wiki/File:Caxias_do_Sul.jpg'
+  },
+  linhagonzaga: {
+    src: '/images/hero-linhagonzaga.jpg', what: 'Vista aérea de Caxias do Sul', author: 'Ariel01928571', license: 'CC BY-SA 4.0',
+    url: 'https://commons.wikimedia.org/wiki/File:Caxias_do_Sul.jpg'
   }
 };
