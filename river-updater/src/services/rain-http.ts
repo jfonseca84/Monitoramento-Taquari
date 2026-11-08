@@ -7,7 +7,7 @@ import { hardenCacheControl, publicCache } from './cache-policy.js';
  * Resposta HTTP do bloco (PNG) do radar: valida quadro/coordenadas (RainRadarService.getTile), ETag + If-None-Match (304) e Cache-Control
  * público curto. Separado do index.ts só para poder ser testado sem subir o worker inteiro.
  */
-export function sendRainTile(req: http.IncomingMessage, res: http.ServerResponse, q: { f: string | null; z: string | null; x: string | null; y: string | null }): void {
+export function sendRainTile(req: http.IncomingMessage, res: http.ServerResponse, q: { f: string | null; z: string | null; x: string | null; y: string | null; p?: string | null }): void {
   const t = RainRadarService.getTile(q);
   if (t.status !== 200 || !t.buf || !t.etag) {
     res.writeHead(t.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

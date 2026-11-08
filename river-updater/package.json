@@ -14,6 +14,7 @@
     "monitor": "tsx src/monitor.ts",
     "test": "tsx src/tests/worker.test.ts",
     "test:rain": "tsx src/tests/rain.test.ts",
+    "test:rain-alt": "tsx src/tests/rain-alt.test.ts",
     "build": "tsc"
   },
   "dependencies": {

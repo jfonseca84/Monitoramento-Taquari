@@ -245,6 +245,9 @@ export class CronService {
       return;
     }
     LoggerService.info('CHUVA-GRADE', `Agendador da grade de chuva iniciado com intervalo: ${RAIN_GRID_CRON_EXPRESSION}`);
+    const g: any = RainGridService.getStats();
+    LoggerService.info('CHUVA-GRADE', `Fontes: Open-Meteo (principal) ${g.failover.primaryEnabled ? 'ligada' : 'DESLIGADA'}; ECMWF (alternativa) ${g.failover.alternateEnabled ? 'ligada' : 'desligada'}`);
+    if (g.warning) LoggerService.warn('CHUVA-GRADE', g.warning);
     this.rainTimers.push(setTimeout(() => { void RainGridService.refresh(); }, 30_000));
     this.rainGridCronTask = cron.schedule(RAIN_GRID_CRON_EXPRESSION, () => { void RainGridService.refresh(); });
   }
@@ -256,6 +259,9 @@ export class CronService {
       return;
     }
     LoggerService.info('CHUVA-RADAR', `Agendador do radar de chuva iniciado com intervalo: ${RAIN_RADAR_CRON_EXPRESSION}`);
+    const r: any = RainRadarService.getStats();
+    LoggerService.info('CHUVA-RADAR', `Fontes: RainViewer (principal) ${r.failover.primaryEnabled ? 'ligado' : 'DESLIGADO'}; MERGE/INPE, estimativa por satélite (alternativa) ${r.failover.alternateEnabled ? 'ligada' : 'desligada'}`);
+    if (r.warning) LoggerService.warn('CHUVA-RADAR', r.warning);
     this.rainTimers.push(setTimeout(() => { void RainRadarService.refresh(); }, 30_000));
     this.rainRadarCronTask = cron.schedule(RAIN_RADAR_CRON_EXPRESSION, () => { void RainRadarService.refresh(); });
   }

@@ -357,7 +357,7 @@ function startHttpServer() {
     }
     if (pathname === '/api/rain-radar-tile') {
       const p = parsedUrl.searchParams;
-      sendRainTile(req, res, { f: p.get('f'), z: p.get('z'), x: p.get('x'), y: p.get('y') });
+      sendRainTile(req, res, { f: p.get('f'), z: p.get('z'), x: p.get('x'), y: p.get('y'), p: p.get('p') });
       return;
     }
 
