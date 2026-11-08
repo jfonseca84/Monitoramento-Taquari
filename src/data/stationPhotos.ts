@@ -113,5 +113,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   rocasales: {
     src: '/images/hero-rocasales.jpg', what: 'Roca Sales e a ponte sobre o Rio Taquari'
+  },
+  estrela: {
+    src: '/images/hero-estrela.jpg', what: 'Vista aérea de Estrela e o Rio Taquari ao pôr do sol'
   }
 };
