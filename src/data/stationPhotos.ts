@@ -151,5 +151,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   protasioalves: {
     src: '/images/hero-protasioalves.jpg', what: 'Viaduto ferroviário sobre o vale do Rio das Antas, Protásio Alves'
+  },
+  cotipora: {
+    src: '/images/hero-cotipora.jpg', what: 'Vista aérea da Igreja Matriz e da praça de Cotiporã'
   }
 };
