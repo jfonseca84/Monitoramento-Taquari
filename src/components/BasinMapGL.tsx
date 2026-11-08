@@ -61,6 +61,8 @@ const LEGEND_ITEMS = [
 
 // Cores do rio por situação (normal = azul; a água corre em tom mais claro por cima)
 const RIVER_COLORS: Record<string, string> = { normal: '#2F9BE8', atencao: '#F2C94C', alerta: '#F2994A', inundacao: '#EB5757' };
+/** Alcance (km, rio acima e rio abaixo) da cor de uma estação em atenção/alerta/inundação sobre o rio */
+const REACH_KM = 10;
 const RIVER_FLOW: Record<string, string> = { normal: '#BFE6FF', atencao: '#FFF1B8', alerta: '#FFD9B0', inundacao: '#FFC4C4' };
 // Sequência de traços que, trocada ~15 vezes por segundo, faz a "água" correr no sentido do rio
 const DASH_SEQ: number[][] = [
@@ -387,8 +389,9 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
     }).catch(() => {});
   }, [selectedCity, ready, gl]);
 
-  // Situação de cada trecho: a da primeira estação encontrada rio abaixo (cada estação é ligada ao trecho
-  // mais próximo, até ~6 km). Trechos sem estação rio abaixo usam a estação mais próxima.
+  // Situação de cada trecho: o rio fica na cor "normal" (azul) e SÓ o trecho próximo de uma estação em atenção/alerta/inundação
+  // (a estação está ligada ao trecho mais próximo, até ~6 km) muda de cor, por REACH_KM rio acima e rio abaixo dela.
+  // A situação de uma estação NÃO se espalha por toda a bacia a montante.
   useEffect(() => {
     const map = mapRef.current;
     const rios = riosRef.current;
@@ -398,7 +401,7 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
     const slugs = BASIN_STATIONS[gl];
     const sts = cities.filter((c) => c.active !== false && slugs.includes(c.slug) && hasCoords(c));
     const feats = rios.features as any[];
-    const stationAt = new Map<number, City>();
+    const stationAt = new Map<number, City[]>();
     for (const c of sts) {
       let best = -1, bd = 0.055;
       for (const f of feats) {
@@ -407,35 +410,40 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
           if (dd < bd) { bd = dd; best = f.properties.id; }
         }
       }
-      if (best >= 0) stationAt.set(best, c);
+      if (best >= 0) stationAt.set(best, [...(stationAt.get(best) || []), c]);
     }
-    const memo = new Map<number, string | null>();
-    const downStation = (id: number): string | null => {
-      const path: number[] = [];
-      let cur = id, res: string | null = null, n = 0;
-      while (cur !== -1 && n++ < 8000) {
-        if (memo.has(cur)) { res = memo.get(cur)!; break; }
-        const st = stationAt.get(cur);
-        path.push(cur);
-        if (st) { res = st.status_level || 'normal'; break; }
-        cur = feats[cur]?.properties.down ?? -1;
+    const rank: Record<string, number> = { normal: 0, atencao: 1, alerta: 2, inundacao: 3 };
+    const kmOf = (f: any): number => {
+      let km = 0;
+      const co = f.geometry.coordinates;
+      for (let i = 1; i < co.length; i++) {
+        const lat = (co[i][1] + co[i - 1][1]) / 2;
+        km += Math.hypot((co[i][0] - co[i - 1][0]) * Math.cos((lat * Math.PI) / 180) * 111.32, (co[i][1] - co[i - 1][1]) * 110.57);
       }
-      for (const p of path) memo.set(p, res);
-      return res;
+      return km;
     };
+    const up = new Map<number, number[]>();
     for (const f of feats) {
-      let st = downStation(f.properties.id);
-      if (!st && sts.length) {
-        const co = f.geometry.coordinates;
-        const [x, y] = co[Math.floor(co.length / 2)];
-        let best = sts[0], bd = Infinity;
-        for (const c of sts) {
-          const dd = Math.hypot((c.longitude - x) * 0.88, c.latitude - y);
-          if (dd < bd) { bd = dd; best = c; }
-        }
-        st = best.status_level || 'normal';
+      const d = f.properties.down;
+      if (typeof d === 'number' && d >= 0) up.set(d, [...(up.get(d) || []), f.properties.id]);
+      f.properties.st = 'normal';
+    }
+    const paint = (id: number, st: string) => { const f = feats[id]; if (f && (rank[st] ?? 0) > (rank[f.properties.st] ?? 0)) f.properties.st = st; };
+    for (const [segId, list] of stationAt) {
+      let st = 'normal';
+      for (const c of list) { const s2 = c.status_level || 'normal'; if ((rank[s2] ?? 0) > (rank[st] ?? 0)) st = s2; }
+      if (st === 'normal') continue;
+      paint(segId, st);
+      // rio abaixo
+      let rem = REACH_KM, cur = feats[segId]?.properties.down, n = 0;
+      while (typeof cur === 'number' && cur >= 0 && rem > 0 && n++ < 500) { paint(cur, st); rem -= kmOf(feats[cur]); cur = feats[cur]?.properties.down; }
+      // rio acima (todas as ramificações, até REACH_KM)
+      const stack: [number, number][] = [[segId, REACH_KM]];
+      let guard = 0;
+      while (stack.length && guard++ < 2000) {
+        const [id, r] = stack.pop()!;
+        for (const u of up.get(id) || []) { paint(u, st); const r2 = r - kmOf(feats[u]); if (r2 > 0) stack.push([u, r2]); }
       }
-      f.properties.st = st || 'normal';
     }
     src.setData(rios);
   }, [cities, ready, gl, riosTick]);
