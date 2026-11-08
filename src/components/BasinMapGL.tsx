@@ -72,7 +72,7 @@ const DASH_SEQ: number[][] = [
 
 // Ordem de prioridade dos nomes no mapa: quando dois nomes se encostam, aparece o de maior prioridade (o da cidade selecionada vem sempre primeiro)
 const LABEL_PRIORITY = [
-  'lajeado', 'arroiodomeio', 'barradofao', 'encantado', 'mucum', 'santatereza', 'passocarreiro', 'linhajosejulio', 'passotainhas',
+  'lajeado', 'barradoforqueta', 'barradofao', 'encantado', 'mucum', 'santatereza', 'passocarreiro', 'linhajosejulio', 'passotainhas',
   'taquari', 'portomariante', 'bomretirodosul', 'estrela', 'rocasales', 'cruzeirodosul', 'linhacolombo',
   'portoalegre', 'saoleopoldo', 'gravatai', 'montenegro', 'feliz', 'saosebastiaodocai', 'taquara', 'riopardo', 'cachoeiradosul', 'donafrancisca'
 ];

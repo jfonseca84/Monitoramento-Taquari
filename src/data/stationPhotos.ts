@@ -59,8 +59,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
     src: '/images/hero-saovendelino.jpg', what: 'Fonte em frente à prefeitura de São Vendelino', author: 'Ludwig Bugre', license: 'CC BY 3.0',
     url: 'https://commons.wikimedia.org/wiki/File:Sao_Vendelino_Brunnen.jpg'
   },
-  arroiodomeio: {
-    src: '/images/hero-arroiodomeio.jpg', what: 'Igreja Matriz de Arroio do Meio (vista aérea)'
+  barradoforqueta: {
+    src: '/images/hero-barradoforqueta.jpg', what: 'Ponte de ferro sobre o Rio Forqueta (Barra do Forqueta)'
   },
   mucum: {
     src: '/images/hero-mucum.jpg', what: 'Vista aérea de Muçum e ponte sobre o Rio Taquari'

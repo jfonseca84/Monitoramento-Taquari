@@ -85,8 +85,8 @@ export const STATION_RULES: Record<string, StationRule> = {
   linhacolombo: { chain: [ana('86560000')] },
   passotainhas: { chain: [ana('86160000')] },
   barradofao: { chain: [ana('86780000')] },
-  // ANA 86878700 "Arroio do Meio/Lajeado" (Rio Forqueta, operada pela DCRS): 5 em 5 min, em cm; a leitura bate com a rede da Defesa Civil RS (DCRS-00104)
-  arroiodomeio: { chain: [ana('86878700')] },
+  // ANA 86878700 "Arroio do Meio/Lajeado" = Barra do Forqueta (Rio Forqueta, operada pela DCRS): 5 em 5 min, em cm; a leitura bate com a rede da Defesa Civil RS (DCRS-00104)
+  barradoforqueta: { chain: [ana('86878700')] },
   // Só ANA; valor comprovado como ALTURA de régua (muito abaixo da altitude do terreno), em 07/11/2026
   linhagonzaga: { chain: [ana('87150000')] },
   novapalmira: { chain: [ana('87160000')] },

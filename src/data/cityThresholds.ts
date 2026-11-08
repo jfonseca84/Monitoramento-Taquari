@@ -11,7 +11,7 @@ export interface HydrologicalThresholds {
 
 // Réguas sem cotas oficiais conhecidas (só mostram o nível e a tendência): nunca usar as cotas de outra cidade nem as padrão.
 // Os valores viram NaN: toda comparação "nível >= cota" é falsa (situação normal) e a tela mostra "--" no lugar da cota.
-export const NO_COTAS_SLUGS = new Set<string>(['arroiodomeio', 'linhagonzaga', 'novapalmira', 'valereal', 'saovendelino', 'arroiocaraa', 'altorolante']);
+export const NO_COTAS_SLUGS = new Set<string>(['barradoforqueta', 'linhagonzaga', 'novapalmira', 'valereal', 'saovendelino', 'arroiocaraa', 'altorolante']);
 const NO_COTAS_THRESHOLDS: HydrologicalThresholds = {
   normal: NaN, attention: NaN, alert: NaN, flood: NaN, normal_level: NaN, attention_level: NaN, alert_level: NaN, flood_level: NaN
 };

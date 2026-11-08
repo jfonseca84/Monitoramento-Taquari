@@ -48,7 +48,7 @@ export const CITY_THRESHOLDS: Record<string, { normal: number; attention: number
 };
 
 // Réguas sem cotas oficiais conhecidas: só informam o nível; nunca recebem as cotas padrão nem a situação de alerta.
-export const NO_COTAS_SLUGS = new Set<string>(['arroiodomeio', 'linhagonzaga', 'novapalmira', 'valereal', 'saovendelino', 'arroiocaraa', 'altorolante']);
+export const NO_COTAS_SLUGS = new Set<string>(['barradoforqueta', 'linhagonzaga', 'novapalmira', 'valereal', 'saovendelino', 'arroiocaraa', 'altorolante']);
 
 export function getCityThresholds(cityName: string) {
   return CITY_THRESHOLDS[cityName] || { normal: 3.0, attention: 5.0, alert: 7.0, flood: 9.0 };
@@ -63,7 +63,7 @@ export const OFFICIAL_CATALOG_CITIES: Omit<DBCity, 'id'>[] = [
   { name: 'Passo Tainhas', slug: 'passotainhas', river: 'Rio Tainhas', basin: 'taquari', latitude: -28.8681, longitude: -50.4561, active: true, ordem: 4 },
   { name: 'Barra do Fão', slug: 'barradofao', river: 'Rio Forqueta', basin: 'taquari', latitude: -29.2239, longitude: -52.1622, active: true, ordem: 5 },
   // Régua ANA 86878700 (operada pela Defesa Civil RS), no Rio Forqueta, perto da foz; sem cotas conhecidas (só nível)
-  { name: 'Arroio do Meio', slug: 'arroiodomeio', river: 'Rio Forqueta', basin: 'taquari', latitude: -29.4214, longitude: -51.9661, active: true, ordem: 14 },
+  { name: 'Barra do Forqueta', slug: 'barradoforqueta', river: 'Rio Forqueta', basin: 'taquari', latitude: -29.4214, longitude: -51.9661, active: true, ordem: 14 },
   { name: 'Porto Mariante', slug: 'portomariante', river: 'Rio Taquari', basin: 'taquari', latitude: -29.6922, longitude: -51.97, active: true, ordem: 13 },
   { name: 'Muçum', slug: 'mucum', river: 'Rio Taquari', basin: 'taquari', latitude: -29.1672, longitude: -51.8661, active: true, ordem: 1 },
   { name: 'Encantado', slug: 'encantado', river: 'Rio Taquari', basin: 'taquari', latitude: -29.2344, longitude: -51.855, active: true, ordem: 2 },
@@ -246,7 +246,7 @@ function parseKeyToTimeMs(key: string): number {
 // Estações sem página nas fontes agregadoras: leitura direta da telemetria pública da ANA (mesma base do SGB/SACE)
 const ANA_STATION_CODES: Record<string, string> = {
   barradofao: '86780000',
-  arroiodomeio: '86878700',
+  barradoforqueta: '86878700',
   linhagonzaga: '87150000',
   novapalmira: '87160000',
   valereal: '87163000',
