@@ -153,7 +153,7 @@ Todas vêm do Wikimedia Commons, com licença livre, e o crédito aparece na tel
 | taquara | Vista do Distrito de Padilha, em Taquara | Barroscicero | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Vis%C3%A3o_Parcial_do_Distrito_de_Padilha_Taquarara_RS,Brasil._19062018.jpg |
 | cachoeiradosul | Catedral Nossa Senhora da Conceição, Cachoeira do Sul | Decostaemanuel | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Catedral_Nossa_Senhora_da_Concei%C3%A7%C3%A3o,_Cachoeira_do_Sul.JPG |
 | saoleopoldo | Ponte 25 de Julho, São Leopoldo | Kelly da Silva KS | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Vista_da_Ponte_25_de_Julho_-_S%C3%A3o_Leopoldo_-_RS.jpg |
-| portoalegre | Lago Guaíba, Porto Alegre | Cristine Denardi Huff | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Porto_Alegre_por_Cristine_Huff_24.jpg |
+| portoalegre | Vista aérea de Porto Alegre, a Usina do Gasômetro e o Lago Guaíba ao entardecer |  |  |  |
 | gravatai | Vista do Morro Itacolomi, Gravataí | Danielgp | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Panor%C3%A2mica_vista_Itacolomi_Gravata%C3%AD_RS.JPG |
 | caxiasdosul | Lagoa do Rizzo, Caxias do Sul | Jackson Cardoso | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Lagoa_do_Rizzo.jpg |
 | auler | Vista de Soledade | P. S. F. Freitas | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Soledade_seen_from_church.jpg |

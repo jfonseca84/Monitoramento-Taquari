@@ -85,8 +85,7 @@ const RAW_PHOTOS: Record<string, StationPhoto> = {
     url: 'https://commons.wikimedia.org/wiki/File:Vista_da_Ponte_25_de_Julho_-_S%C3%A3o_Leopoldo_-_RS.jpg'
   },
   portoalegre: {
-    src: '/images/hero-portoalegre.jpg', what: 'Lago Guaíba, Porto Alegre', author: 'Cristine Denardi Huff', license: 'CC BY-SA 4.0',
-    url: 'https://commons.wikimedia.org/wiki/File:Porto_Alegre_por_Cristine_Huff_24.jpg'
+    src: '/images/hero-portoalegre.jpg', what: 'Vista aérea de Porto Alegre, a Usina do Gasômetro e o Lago Guaíba ao entardecer'
   },
   gravatai: {
     src: '/images/hero-gravatai.jpg', what: 'Vista do Morro Itacolomi, Gravataí', author: 'Danielgp', license: 'CC BY-SA 4.0',
@@ -173,7 +172,7 @@ const RAW_PHOTOS: Record<string, StationPhoto> = {
 
 // Versão das fotos: o Cloudflare e os navegadores guardam /images/* por 24 h pelo nome do arquivo. Ao TROCAR uma foto mantendo o
 // nome, aumente esta versão para forçar todos a baixarem a nova.
-const PHOTO_VERSION = '20261108b';
+const PHOTO_VERSION = '20261108c';
 
 export const STATION_PHOTOS: Record<string, StationPhoto> = Object.fromEntries(
   Object.entries(RAW_PHOTOS).map(([slug, photo]) => [slug, { ...photo, src: `${photo.src}?v=${PHOTO_VERSION}` }])
