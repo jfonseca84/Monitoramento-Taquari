@@ -163,5 +163,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   arroiocaraa: {
     src: '/images/hero-arroiocaraa.jpg', what: 'Rio com corredeira em Caraá'
+  },
+  saosebastiaodocai: {
+    src: '/images/hero-saosebastiaodocai.jpg', what: 'Vista do centro de São Sebastião do Caí'
   }
 };
