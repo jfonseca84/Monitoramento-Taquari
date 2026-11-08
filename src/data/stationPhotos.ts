@@ -116,5 +116,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   estrela: {
     src: '/images/hero-estrela.jpg', what: 'Vista aérea de Estrela e o Rio Taquari ao pôr do sol'
+  },
+  cruzeirodosul: {
+    src: '/images/hero-cruzeirodosul.jpg', what: 'Vista aérea de Cruzeiro do Sul e o Rio Taquari'
   }
 };
