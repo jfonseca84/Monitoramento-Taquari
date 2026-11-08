@@ -166,5 +166,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   saosebastiaodocai: {
     src: '/images/hero-saosebastiaodocai.jpg', what: 'Vista do centro de São Sebastião do Caí'
+  },
+  donafrancisca: {
+    src: '/images/hero-donafrancisca.jpg', what: 'Ponte sobre o lago em Dona Francisca'
   }
 };
