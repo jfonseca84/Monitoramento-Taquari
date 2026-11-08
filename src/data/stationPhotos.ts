@@ -165,7 +165,7 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
     src: '/images/hero-arroiocaraa.jpg', what: 'Rio com corredeira em Caraá'
   },
   saosebastiaodocai: {
-    src: '/images/hero-saosebastiaodocai.jpg', what: 'Vista do centro de São Sebastião do Caí'
+    src: '/images/hero-saosebastiaodocai.jpg', what: 'Vista aérea da praça e da igreja de São Sebastião do Caí'
   },
   donafrancisca: {
     src: '/images/hero-donafrancisca.jpg', what: 'Ponte sobre o lago em Dona Francisca'
