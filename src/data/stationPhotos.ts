@@ -119,5 +119,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   cruzeirodosul: {
     src: '/images/hero-cruzeirodosul.jpg', what: 'Vista aérea de Cruzeiro do Sul e o Rio Taquari'
+  },
+  taquari: {
+    src: '/images/hero-taquari.jpg', what: 'Vista aérea de Taquari e a Lagoa Armênia'
   }
 };
