@@ -804,7 +804,10 @@ const HEADWATER_SEED_CITIES = [
 ];
 
 async function seedHeadwaterCities(): Promise<void> {
-  if (process.env.SEED_HEADWATER_CITIES !== '1') return;
+  // Padrão: cadastra SÓ as estações que ainda não existem (idempotente, nunca altera uma linha existente), a cada partida.
+  // SEED_HEADWATER_CITIES=1 também atualiza nome/rio/coordenadas das existentes; SEED_HEADWATER_CITIES=0 desliga o cadastro.
+  if (process.env.SEED_HEADWATER_CITIES === '0') return;
+  const full = process.env.SEED_HEADWATER_CITIES === '1';
   const client = SupabaseService.getClient();
   // A tabela `cities` real não tem basin/basin_section/classification/station_type/source_origin/
   // municipality — esses campos só existem no lado do frontend (mesclados com initialData.ts por
@@ -813,12 +816,12 @@ async function seedHeadwaterCities(): Promise<void> {
     ...c,
     active: true
   }));
-  const { data, error } = await client.from('cities').upsert(rows, { onConflict: 'slug' }).select('id, slug, name');
+  const { data, error } = await client.from('cities').upsert(rows, { onConflict: 'slug', ignoreDuplicates: !full }).select('id, slug, name');
   if (error) {
     LoggerService.error('SEED', `Falha ao cadastrar estações de cabeceira: ${error.message}`);
     return;
   }
-  LoggerService.info('SEED', `${data?.length ?? 0} estação(ões) de cabeceira cadastrada(s)/atualizada(s): ${(data || []).map((c: any) => c.slug).join(', ')}`);
+  if ((data?.length ?? 0) > 0 || full) LoggerService.info('SEED', `${data?.length ?? 0} estação(ões) de cabeceira ${full ? 'cadastrada(s)/atualizada(s)' : 'nova(s) cadastrada(s)'}: ${(data || []).map((c: any) => c.slug).join(', ')}`);
 }
 
 async function bootstrapWorker() {
