@@ -29,6 +29,8 @@ export class AlertService {
   /** falhas ainda em observação: só viram alerta se persistirem (afterMs) sem uma recuperação no meio */
   private static pending = new Map<string, number>();
   private static sentTimes: number[] = [];
+  /** histórico de incidentes (os últimos 50; some ao reiniciar o worker) */
+  private static history: { at: string; tipo: 'falha' | 'lembrete' | 'recuperacao'; key: string; title: string; enviado: boolean }[] = [];
   private static backlog: Pending[] = [];
   private static stats = { sent: 0, failed: 0, suppressed: 0, queued: 0, recoveries: 0, lastError: '', lastSentAt: '' };
 
@@ -54,6 +56,7 @@ export class AlertService {
     if (cur && now - cur.lastSentAt < repeatMs) { cur.suppressed++; this.stats.suppressed++; return; }
     this.open.set(key, { title, since: cur?.since ?? now, lastSentAt: now, suppressed: 0 });
     LoggerService.warn(PREFIX, `FALHA ${key}: ${title}`);
+    this.record(now, cur ? 'lembrete' : 'falha', key, title);
     void this.deliver({ subject: `[Nível Rio Taquari] FALHA: ${title}`, text: `${title}\n\n${detail}\n\nChave: ${key}\nDesde: ${new Date(cur?.since ?? now).toISOString()}\n${cur ? `Lembrete (alertas repetidos suprimidos: ${cur.suppressed}).\n` : ''}\nEste aviso é técnico e automático. O sistema não é um serviço oficial de alerta.` }, now);
   }
 
@@ -65,7 +68,13 @@ export class AlertService {
     this.open.delete(key);
     this.stats.recoveries++;
     LoggerService.info(PREFIX, `RECUPERADO ${key}: ${title}`);
+    this.record(now, 'recuperacao', key, title);
     void this.deliver({ subject: `[Nível Rio Taquari] RECUPERADO: ${title}`, text: `${title}\n\n${detail}\n\nChave: ${key}\nFalha desde: ${new Date(cur.since).toISOString()}\nRecuperado em: ${new Date(now).toISOString()}\n` }, now);
+  }
+
+  private static record(now: number, tipo: 'falha' | 'lembrete' | 'recuperacao', key: string, title: string): void {
+    this.history.push({ at: new Date(now).toISOString(), tipo, key, title, enviado: this.config().enabled });
+    if (this.history.length > 50) this.history.shift();
   }
 
   private static async deliver(p: Pending, now: number): Promise<void> {
@@ -113,10 +122,11 @@ export class AlertService {
     return {
       enabled: cfg.enabled, missing: cfg.missing, to: cfg.to.length, ...this.stats,
       open: Array.from(this.open.entries()).map(([key, a]) => ({ key, title: a.title, since: new Date(a.since).toISOString(), suppressed: a.suppressed })),
-      queuedNow: this.backlog.length
+      queuedNow: this.backlog.length,
+      history: this.history.slice(-20).reverse()
     };
   }
 
   /** Só para testes */
-  static _reset(): void { this.open.clear(); this.pending.clear(); this.sentTimes = []; this.backlog = []; this.stats = { sent: 0, failed: 0, suppressed: 0, queued: 0, recoveries: 0, lastError: '', lastSentAt: '' }; }
+  static _reset(): void { this.open.clear(); this.pending.clear(); this.history = []; this.sentTimes = []; this.backlog = []; this.stats = { sent: 0, failed: 0, suppressed: 0, queued: 0, recoveries: 0, lastError: '', lastSentAt: '' }; }
 }

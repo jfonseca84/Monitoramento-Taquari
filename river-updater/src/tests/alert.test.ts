@@ -45,6 +45,8 @@ async function main() {
   check(sent.every((s) => !s.text.includes('chave-secreta-de-teste') && !s.subject.includes('chave-secreta')), 'a chave nunca aparece no corpo nem no assunto');
   check(!JSON.stringify(AlertService.getStats()).includes('chave-secreta'), 'nem no que o /health mostra');
   check(sent.every((s) => /não é um serviço oficial de alerta/.test(s.text) || /RECUPERADO/.test(s.subject)), 'e-mails de falha avisam que o sistema não é serviço oficial de alerta');
+  const hist = AlertService.getStats().history;
+  check(hist.length === 3 && hist[0].tipo === 'recuperacao' && hist[1].tipo === 'lembrete' && hist[2].tipo === 'falha' && hist.every((h) => h.enviado), 'histórico de incidentes: falha, lembrete e recuperação (mais recente primeiro)', JSON.stringify(hist.map((h) => h.tipo)));
 
   console.log('\n3. Teto por hora e resumo');
   sent.length = 0; AlertService._reset(); process.env.ALERT_MAX_PER_HOUR = '3';
