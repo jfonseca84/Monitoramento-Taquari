@@ -63,8 +63,7 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
     src: '/images/hero-arroiodomeio.jpg', what: 'Ponte de ferro sobre o Rio Forqueta, Arroio do Meio'
   },
   mucum: {
-    src: '/images/hero-mucum.jpg', what: 'Muçum, RS', author: 'Governo RS', license: 'CC BY-SA 4.0',
-    url: 'https://commons.wikimedia.org/wiki/File:10.02.2026_%E2%80%93_Entrega_de_moradias_definitivas_em_Mu%C3%A7um_-_55087901147.jpg'
+    src: '/images/hero-mucum.jpg', what: 'Vista aérea de Muçum e ponte sobre o Rio Taquari'
   },
   feliz: {
     src: '/images/hero-feliz.jpg', what: 'Vista aérea de Feliz', author: 'Governo RS', license: 'CC BY-SA 4.0',
