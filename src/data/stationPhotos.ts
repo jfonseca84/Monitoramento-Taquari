@@ -128,5 +128,8 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   marau: {
     src: '/images/hero-marau.jpg', what: 'Vista aérea de Marau'
+  },
+  vacaria: {
+    src: '/images/hero-vacaria.jpg', what: 'Vista aérea do centro de Vacaria e a Catedral'
   }
 };
