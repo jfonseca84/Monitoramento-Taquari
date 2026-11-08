@@ -1,12 +1,12 @@
-// Fotos de fundo das estações (como a de Lajeado). Todas vêm do Wikimedia Commons, com licença livre e crédito exibido na tela.
-// `ilustrativa`: a foto é de outro ponto do mesmo rio/região (não há foto livre do local exato) e a tela diz isso.
+// Fotos de fundo das cidades/estações: Wikimedia Commons (licença livre) e fotos de prefeituras. O crédito é um bloco mínimo no canto superior (PhotoCredit).
 export interface StationPhoto {
   src: string;
-  author: string;
-  license: string;
-  url: string;
-  ilustrativa?: boolean;
-  /** o que a foto mostra, para o texto de crédito */
+  author?: string;
+  license?: string;
+  url?: string;
+  /** crédito pronto (ex.: "Foto: Prefeitura de Encantado"); se existir, substitui autor e licença */
+  credit?: string;
+  /** o que a foto mostra (só documentação; não aparece na tela) */
   what: string;
 }
 
@@ -25,11 +25,11 @@ export const STATION_PHOTOS: Record<string, StationPhoto> = {
   },
   passocarreiro: {
     src: '/images/hero-passocarreiro.jpg', what: 'Vale do Rio das Antas, ao pôr do sol', author: 'Rafaela Ely', license: 'CC BY 2.0',
-    url: 'https://commons.wikimedia.org/wiki/File:P%C3%B4r-do-sol_no_Vale_do_Rio_das_Antas_(5982770740).jpg', ilustrativa: true
+    url: 'https://commons.wikimedia.org/wiki/File:P%C3%B4r-do-sol_no_Vale_do_Rio_das_Antas_(5982770740).jpg'
   },
   linhacolombo: {
     src: '/images/hero-linhacolombo.jpg', what: 'Rio Taquari', author: 'Paulo Hopper', license: 'CC BY-SA 4.0',
-    url: 'https://commons.wikimedia.org/wiki/File:Rio_Taquari,_Rio_Grande_do_Sul.jpg', ilustrativa: true
+    url: 'https://commons.wikimedia.org/wiki/File:Rio_Taquari,_Rio_Grande_do_Sul.jpg'
   },
   saofranciscopaula: {
     src: '/images/hero-saofranciscopaula.jpg', what: 'Lago de São Francisco de Paula', author: 'Allanpin', license: 'CC BY-SA 3.0',

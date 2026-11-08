@@ -33,6 +33,7 @@ const LAJEADO_HERO_PHOTOS: Record<string, string> = {
 };
 
 import { STATION_PHOTOS } from '../data/stationPhotos';
+import { PhotoCredit } from './PhotoCredit';
 
 const HeroPhoto: React.FC<{ src: string }> = ({ src }) => (
   <div className="hero-bg absolute inset-0 z-0 pointer-events-none overflow-hidden" aria-hidden>
@@ -201,12 +202,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       <section className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-10 sm:pt-14 pb-12 [@media(min-width:640px)_and_(min-height:821px)]:pb-8 [@media(max-height:820px)]:pt-6 [@media(max-height:820px)]:pb-8 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
         {selectedCity.slug === 'lajeado' && <HeroPhoto src={LAJEADO_HERO_PHOTOS[status ?? 'normal'] ?? LAJEADO_HERO_PHOTOS.normal} />}
         {stationPhoto && <HeroPhoto src={stationPhoto.src} />}
-        {stationPhoto && (
-          <div className="absolute right-3 bottom-2 z-[2] max-w-[70%] text-right text-[10px] leading-tight text-[var(--hm-faint,rgba(255,255,255,.65))]">
-            {stationPhoto.ilustrativa ? 'Foto ilustrativa' : 'Foto'}: {stationPhoto.what} · {stationPhoto.author} ·{' '}
-            <a href={stationPhoto.url} target="_blank" rel="noopener noreferrer" className="underline">{stationPhoto.license}</a> · Wikimedia Commons
-          </div>
-        )}
+        {stationPhoto && <PhotoCredit photo={stationPhoto} />}
 
         {onOpenCotas && hasFloodMaps(selectedCity.slug) && (
           <button
