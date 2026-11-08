@@ -9,6 +9,16 @@ import { sleep, startMock, startWorker, killAll, request } from './lib.mjs';
 const checks: { name: string; ok: boolean; detail: string }[] = [];
 const check = (name: string, ok: boolean, detail = '') => { checks.push({ name, ok: !!ok, detail }); console.log(`  ${ok ? '✔' : '✘'} ${name}${detail ? `  — ${detail}` : ''}`); };
 
+// Espera (no máximo `timeoutMs`) até TODAS as linhas de log aparecerem no processo do worker. Devolve as que não apareceram e quanto esperou.
+// Existe porque os agendadores só iniciam depois do ciclo inicial de sincronização, que consulta fontes externas e leva de segundos a mais de 1 min.
+async function waitForLogs(w: any, wanted: { name: string; re: RegExp }[], timeoutMs = 120_000): Promise<{ missing: string[]; elapsedMs: number }> {
+  const t0 = Date.now();
+  const missingNow = () => wanted.filter((x) => !x.re.test((w.proc as any).logs as string)).map((x) => x.name);
+  while (Date.now() - t0 < timeoutMs && missingNow().length > 0) await sleep(500);
+  return { missing: missingNow(), elapsedMs: Date.now() - t0 };
+}
+const waitInfo = (r: { missing: string[]; elapsedMs: number }) => (r.missing.length ? `NÃO APARECERAM em ${Math.round(r.elapsedMs / 1000)} s: ${r.missing.join('; ')}` : `apareceram após ${(r.elapsedMs / 1000).toFixed(1)} s`);
+
 // quantas vezes por dia uma expressão cron simples (minuto e hora, com número ou */n) dispara
 function runsPerDay(expr: string): { count: number; hours: number[]; minutes: number[] } {
   const [min, hour] = expr.split(/\s+/);
@@ -81,16 +91,27 @@ async function parteB() {
     // B1: variáveis desligadas
     console.log('\n-- B1. sem RAIN_GRID_ENABLED / RAIN_RADAR_ENABLED');
     let w = await startWorker({ MOCK_MODE: '0', RAIN_GRID_ENABLED: '', RAIN_RADAR_ENABLED: '' });
-    await sleep(45_000); // passa dos 30 s da primeira coleta, que NÃO deve acontecer
+    // Os agendadores só iniciam depois do ciclo inicial de sincronização (consulta fontes externas): espera pelos LOGS, não por tempo fixo (máx. 120 s)
+    const boot1 = await waitForLogs(w, [
+      { name: 'Agendador de clima iniciado', re: /Agendador de clima iniciado/ },
+      { name: 'Agendador de barragens iniciado', re: /Agendador de barragens iniciado/ },
+      { name: 'Coletas da partida escalonadas', re: /Coletas da partida escalonadas/ },
+      { name: 'Coleta da grade de chuva desativada', re: /Coleta da grade de chuva desativada/ },
+      { name: 'Coleta do radar de chuva desativada', re: /Coleta do radar de chuva desativada/ }
+    ]);
+    // Com os agendadores no ar, passa dos 30 s da primeira coleta da chuva, que NÃO deve acontecer
+    if (boot1.missing.length === 0) await sleep(35_000);
     const l1 = (w.proc as any).logs as string;
-    check('o worker real subiu e registrou os agendadores existentes', has(l1, /Agendador de clima iniciado/) && has(l1, /Agendador de barragens iniciado/), '');
-    check('logs "desativada" para a grade e para o radar', has(l1, /Coleta da grade de chuva desativada/) && has(l1, /Coleta do radar de chuva desativada/));
+    check('o worker real subiu e registrou os agendadores existentes', has(l1, /Agendador de clima iniciado/) && has(l1, /Agendador de barragens iniciado/), waitInfo(boot1));
+    check('logs "desativada" para a grade e para o radar', has(l1, /Coleta da grade de chuva desativada/) && has(l1, /Coleta do radar de chuva desativada/), waitInfo(boot1));
     check('nenhum agendador de chuva foi iniciado e nenhuma coleta de chuva rodou', !has(l1, /Agendador da grade de chuva iniciado|Agendador do radar de chuva iniciado/) && !has(l1, /\[CHUVA-(GRADE|RADAR)\] (lote|Grade atualizada|Radar atualizado|bloco)/));
     const [f1, r1, t1, h1] = await Promise.all([request(w.port, '/api/rain-forecast'), request(w.port, '/api/rain-radar'), request(w.port, '/api/rain-radar-tile?f=1&z=6&x=22&y=37'), request(w.port, '/health', { enc: 'identity' })]);
     check('rotas desligadas respondem 503 (previsão, lista e bloco)', f1.status === 503 && r1.status === 503 && t1.status === 503, `${f1.status}/${r1.status}/${t1.status}`);
     const hj1 = JSON.parse(h1.body.toString());
     check('/health informa grade e radar desativados', hj1.rain?.grid?.enabled === false && hj1.rain?.radar?.enabled === false, JSON.stringify(hj1.rain));
-    check('os coletores existentes seguem rodando (clima)', has(l1, /\[CLIMA\] Ciclo iniciado/) || has(l1, /\[WEATHER\]/), '');
+    // O clima respeita o atraso da partida escalonada (60 s depois dos agendadores): espera o log do CICLO (não o do agendador), máx. 120 s
+    const clima1 = await waitForLogs(w, [{ name: '[CLIMA] Ciclo iniciado (primeiro ciclo de clima da partida)', re: /\[CLIMA\] Ciclo iniciado/ }]);
+    check('os coletores existentes seguem rodando (clima)', has((w.proc as any).logs as string, /\[CLIMA\] Ciclo iniciado/), waitInfo(clima1));
     w.stop();
     await sleep(1500);
 
