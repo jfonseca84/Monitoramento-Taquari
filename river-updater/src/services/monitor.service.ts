@@ -3,6 +3,7 @@ import { HealthService, STATION_STALE_MINUTES } from './health.service.js';
 import { AlertService } from './alert.service.js';
 import { RainGridService, isRainGridEnabled } from './rain-grid.service.js';
 import { RainRadarService, isRainRadarEnabled } from './rain-radar.service.js';
+import { allGates } from './source-gates.js';
 
 /**
  * Vigia interno do worker (a cada 5 min): transforma condições persistentes em alertas com deduplicação (AlertService).
@@ -16,6 +17,27 @@ const PREFIX = 'MONITOR';
 const EVERY_MS = 5 * 60_000;
 const FIRST_AFTER_MS = 3 * 60_000;
 const CYCLE_STALE_MIN = 30;
+/** Uma queda de estações só é anunciada se persistir por este tempo (ALERT_STATION_PERSIST_MIN); oscilações curtas não geram e-mail */
+const stationPersistMs = (): number => (Number(process.env.ALERT_STATION_PERSIST_MIN) > 0 ? Number(process.env.ALERT_STATION_PERSIST_MIN) : 20) * 60_000;
+
+/** Fonte (portão) a que pertence a origem da leitura da estação: 'telemetria.ana.gov.br' → ana, 'nivelguaiba.com.br' → nivelguaiba, etc. */
+export function gateIdFromOrigin(origin: string): string | null {
+  const o = (origin || '').toLowerCase();
+  if (o.includes('ana.gov')) return 'ana';
+  if (o.includes('nivelguaiba')) return 'nivelguaiba';
+  if (o.includes('niveldosrios')) return 'niveldosrios';
+  return null;
+}
+
+/** A fonte desta leitura já tem incidente (alerta anunciado ou disjuntor aberto/em teste)? Então a estação atrasada é consequência, não novo problema. */
+export function sourceHasIncident(origin: string): boolean {
+  const id = gateIdFromOrigin(origin);
+  if (!id) return false;
+  if (AlertService.isOpen(`fonte:${id}`)) return true;
+  const g = allGates.find((x) => x.id === id);
+  return !!g && g.snapshot().state !== 'closed';
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let first: ReturnType<typeof setTimeout> | null = null;
 const bootedAt = Date.now();
@@ -36,10 +58,14 @@ export class MonitorService {
     const st = HealthService.getStations();
     if (st.length > 0) {
       const stale = st.filter((s) => s.ageMinutes > STATION_STALE_MINUTES);
-      if (stale.length >= Math.max(5, Math.ceil(st.length * 0.4))) {
-        AlertService.down('dados:estacoes', `${stale.length} de ${st.length} estações sem leitura nova`, `Sem leitura há mais de ${STATION_STALE_MINUTES} min: ${stale.slice(0, 12).map((s) => `${s.slug} (${s.ageMinutes} min, ${s.source})`).join('; ')}${stale.length > 12 ? '…' : ''}`, now);
+      // Atrasos explicados por uma fonte com incidente (ANA fora, por exemplo) pertencem a ESSE incidente: não geram um segundo alerta
+      const own = stale.filter((s) => !sourceHasIncident(s.source));
+      if (own.length >= Math.max(5, Math.ceil(st.length * 0.4))) {
+        AlertService.down('dados:estacoes', 'Estações sem leitura nova', `${own.length} de ${st.length} estações sem leitura nova há mais de ${STATION_STALE_MINUTES} min (sem incidente de fonte aberto): ${own.slice(0, 12).map((s) => `${s.slug} (${s.ageMinutes} min, ${s.source})`).join('; ')}${own.length > 12 ? '…' : ''}`, now, { afterMs: stationPersistMs() });
       } else if (stale.length < Math.ceil(st.length * 0.2)) {
         AlertService.up('dados:estacoes', 'Estações voltaram a atualizar', `${stale.length} de ${st.length} ainda atrasadas.`, now);
+      } else {
+        AlertService.clearPending('dados:estacoes'); // a condição passou antes da persistência: a contagem recomeça se voltar
       }
     }
 

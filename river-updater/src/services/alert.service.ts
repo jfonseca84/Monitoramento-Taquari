@@ -72,6 +72,12 @@ export class AlertService {
     void this.deliver({ subject: `[Nível Rio Taquari] RECUPERADO: ${title}`, text: `${title}\n\n${detail}\n\nChave: ${key}\nFalha desde: ${new Date(cur.since).toISOString()}\nRecuperado em: ${new Date(now).toISOString()}\n` }, now);
   }
 
+  /** Há um incidente ANUNCIADO e ainda aberto para esta chave? */
+  static isOpen(key: string): boolean { return this.open.has(key); }
+
+  /** A condição deixou de existir antes de virar alerta: descarta a observação em andamento (a persistência recomeça do zero). */
+  static clearPending(key: string): void { this.pending.delete(key); }
+
   private static record(now: number, tipo: 'falha' | 'lembrete' | 'recuperacao', key: string, title: string): void {
     this.history.push({ at: new Date(now).toISOString(), tipo, key, title, enviado: this.config().enabled });
     if (this.history.length > 50) this.history.shift();

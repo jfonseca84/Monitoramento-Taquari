@@ -888,20 +888,9 @@ async function bootstrapWorker() {
   MonitorService.start();
   CronService.startFlowScheduler();
 
-  // Coleta meteorológica inicial (não bloqueia o boot em caso de falha)
+  // Coletas iniciais ESCALONADAS (clima, barragens, modelos, vazão; a grade de chuva tem o próprio atraso). Não bloqueia o boot em caso de falha
   if (connTest.ok) {
-    CronService.runWeatherOnce().catch((err) => {
-      LoggerService.warn('WORKER', `Falha na coleta meteorológica inicial: ${err?.message || err}`);
-    });
-    CronService.runModelsOnce().catch((err) => {
-      LoggerService.warn('WORKER', `Falha na coleta inicial de modelos: ${err?.message || err}`);
-    });
-    CronService.runDamOnce().catch((err) => {
-      LoggerService.warn('WORKER', `Falha na coleta inicial de barragens: ${err?.message || err}`);
-    });
-    CronService.runFlowOnce().catch((err) => {
-      LoggerService.warn('WORKER', `Falha na coleta inicial de vazão: ${err?.message || err}`);
-    });
+    CronService.scheduleBootCollections();
   }
 
   // 5. Manter o processo continuamente ativo (Heartbeat a cada 5 minutos)
@@ -916,6 +905,7 @@ async function bootstrapWorker() {
     CronService.stopWeatherScheduler();
     CronService.stopDamScheduler();
     CronService.stopFlowScheduler();
+    CronService.stopBootTimers();
     CronService.stopRainSchedulers();
     MonitorService.stop();
     httpServer.close(() => {

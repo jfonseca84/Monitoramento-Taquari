@@ -17,7 +17,19 @@ const WEATHER_CRON_EXPRESSION = '*/15 * * * *';
 // Modelos globais (ECMWF/ICON/GFS) atualizam a cada 6-12h: de hora em hora basta
 const MODELS_CRON_EXPRESSION = '20 * * * *';
 const DAM_CRON_EXPRESSION = '*/30 * * * *';
-const FLOW_CRON_EXPRESSION = '*/15 * * * *'; // a ANA publica leitura nova a cada 15 min
+// A ANA publica leitura nova a cada 15 min. Continua a cada 15 min, mas nos minutos 2, 17, 32 e 47: o ciclo de nível (*/5) cai nos minutos
+// 0, 15, 30 e 45 e, juntos, os dois estouravam o tempo da ANA ao mesmo tempo (a abertura do disjuntor coincidia com esses minutos).
+const FLOW_CRON_EXPRESSION = '2-59/15 * * * *';
+
+// Partida do worker (cada deploy reinicia): as coletas saem em sequência, não todas no mesmo segundo. Tempos contados a partir do fim do ciclo
+// inicial de nível. A grade de chuva e o radar mantêm a primeira coleta original (~30 s, não alterada): a grade (Open-Meteo, 11 requisições)
+// termina antes do clima, e os modelos (Open-Meteo) saem depois do clima. A vazão (ANA) só depois de a ANA já ter sido consultada.
+export const BOOT_DELAYS_MS = {
+  dam: 40_000,
+  weather: 60_000,
+  models: 120_000,
+  flow: 150_000
+} as const;
 // Chuva na bacia (desligadas por padrão): previsão em grade a cada 3 h; radar a cada 10 min
 const RAIN_GRID_CRON_EXPRESSION = '10 */3 * * *';
 const RAIN_RADAR_CRON_EXPRESSION = '*/10 * * * *';
@@ -31,6 +43,7 @@ export class CronService {
   private static rainRadarCronTask: ScheduledTask | null = null;
   private static rainTimers: ReturnType<typeof setTimeout>[] = [];
   private static flowCronTask: ScheduledTask | null = null;
+  private static bootTimers: ReturnType<typeof setTimeout>[] = [];
   private static isExecuting = false;
   private static isWeatherExecuting = false;
   private static isModelsExecuting = false;
@@ -272,6 +285,30 @@ export class CronService {
     this.rainTimers = [];
     if (this.rainGridCronTask) { this.rainGridCronTask.stop(); this.rainGridCronTask = null; LoggerService.info('CHUVA-GRADE', 'Agendador da grade de chuva interrompido.'); }
     if (this.rainRadarCronTask) { this.rainRadarCronTask.stop(); this.rainRadarCronTask = null; LoggerService.info('CHUVA-RADAR', 'Agendador do radar de chuva interrompido.'); }
+  }
+
+  /**
+   * Coletas da partida, escalonadas (uma de cada vez): clima → barragens → modelos → vazão. Cada uma já tem a sua trava contra execução
+   * simultânea. Falha em uma não impede as seguintes. A grade de chuva usa o próprio atraso (startRainGridScheduler).
+   */
+  public static scheduleBootCollections(delays: { weather: number; dam: number; models: number; flow: number } = BOOT_DELAYS_MS): void {
+    const jobs: Array<[string, number, () => Promise<void>]> = [
+      ['clima', delays.weather, () => this.runWeatherOnce()],
+      ['barragens', delays.dam, () => this.runDamOnce()],
+      ['modelos', delays.models, () => this.runModelsOnce()],
+      ['vazão', delays.flow, () => this.runFlowOnce()]
+    ];
+    for (const [name, delay, run] of jobs) {
+      this.bootTimers.push(setTimeout(() => {
+        run().catch((err: any) => LoggerService.warn('WORKER', `Falha na coleta inicial de ${name}: ${err?.message || err}`));
+      }, delay));
+    }
+    LoggerService.info('WORKER', `Coletas da partida escalonadas: ${jobs.map(([n, d]) => `${n} +${Math.round(d / 1000)}s`).join(', ')}`);
+  }
+
+  public static stopBootTimers(): void {
+    for (const t of this.bootTimers) clearTimeout(t);
+    this.bootTimers = [];
   }
 
   public static stopDamScheduler(): void {

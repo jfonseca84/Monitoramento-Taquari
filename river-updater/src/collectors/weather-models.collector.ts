@@ -1,6 +1,7 @@
 import { LoggerService } from '../logs/logger.service.js';
 import { SupabaseService, DBCity } from '../services/supabase.service.js';
 import { WeatherModelsService, CitySeries, ModelId } from '../services/weather-models.service.js';
+import { OPEN_METEO_SHARED as OM } from './weather.collector.js';
 
 // Previsão de chuva por modelo (europeu, alemão e americano), por cidade. Coletor INDEPENDENTE do de clima:
 // não toca em weather_readings nem em weather_forecasts; se falhar, o site continua como está.
@@ -30,6 +31,11 @@ interface ModelLocation {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function fetchBatch(batch: DBCity[], label: string): Promise<ModelLocation[] | null> {
+  // Bloqueio do limite diário COMPARTILHADO com o clima e a grade de chuva: com o limite excedido nenhuma chamada sai
+  if (OM.isDailyLimitBlocked()) {
+    LoggerService.warn(LOG, `${label} | limite diário da Open-Meteo excedido | sem nova chamada`);
+    return null;
+  }
   const params = new URLSearchParams({
     latitude: batch.map((c) => c.latitude).join(','),
     longitude: batch.map((c) => c.longitude).join(','),
@@ -42,6 +48,9 @@ async function fetchBatch(batch: DBCity[], label: string): Promise<ModelLocation
   const url = `${BASE_URL}?${params.toString()}`;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    // Pausa COMPARTILHADA após 429/5xx (clima, modelos e grade respeitam a mesma espera)
+    await OM.waitForCooldown();
+    if (OM.isDailyLimitBlocked()) return null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     const started = Date.now();
@@ -56,10 +65,19 @@ async function fetchBatch(batch: DBCity[], label: string): Promise<ModelLocation
       const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
       const retryable = res.status === 429 || res.status >= 500;
       LoggerService.warn(LOG, `${label} | tentativa ${attempt}/${MAX_ATTEMPTS} | HTTP ${res.status} | ${detail}${retryable ? '' : ' | sem retry'}`);
-      // Limite diário: repetir é inútil
-      if (!retryable || /daily api request limit/i.test(detail)) return null;
-      const ra = Number(res.headers.get('retry-after'));
-      if (attempt < MAX_ATTEMPTS) await sleep(!isNaN(ra) && ra > 0 ? Math.min(ra * 1000, 60000) : BACKOFF_MS[attempt - 1]);
+      // Limite diário: repetir é inútil. Marca o bloqueio compartilhado até 00:00 UTC (clima e grade também deixam de chamar)
+      if (res.status === 429 && OM.isDailyLimitError(detail)) {
+        OM.blockUntilNextUtcMidnight();
+        LoggerService.error(LOG, `${label} | limite diário da Open-Meteo excedido | pausando novas chamadas até 00:00 UTC | sem retry`);
+        return null;
+      }
+      if (!retryable) return null;
+      const ra = OM.parseRetryAfterMs(res.headers.get('retry-after'));
+      if (attempt < MAX_ATTEMPTS) {
+        const wait = Math.min(ra !== null && ra > 0 ? ra : BACKOFF_MS[attempt - 1], OM.maxWaitMs);
+        if (res.status === 429 || res.status >= 500) OM.cooldown.until = Math.max(OM.cooldown.until, Date.now() + wait);
+        await sleep(wait);
+      }
     } catch (err: any) {
       const reason = err?.name === 'AbortError' ? `TIMEOUT ${TIMEOUT_MS}ms` : err?.message || String(err);
       LoggerService.warn(LOG, `${label} | tentativa ${attempt}/${MAX_ATTEMPTS} | ${reason}`);
