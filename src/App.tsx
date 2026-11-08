@@ -7,15 +7,17 @@ import { BasinMap } from './components/BasinMap';
 // Mapa novo (MapLibre) carregado SOB DEMANDA: quem não usa essa visualização não baixa a biblioteca do mapa
 const BasinMapGL = React.lazy(() => import('./components/BasinMapGL').then((m) => ({ default: m.BasinMapGL })));
 
-// Mapa novo (MapLibre) em teste: ?gl=1 liga (e lembra durante a sessão, pois a troca de bacia muda a URL); ?gl=0 desliga
+// Mapa novo (MapLibre): é o mapa padrão. ?gl=0 volta ao mapa antigo (e lembra durante a sessão, pois a troca de bacia muda a URL); ?gl=1 volta a ligar.
+// Para desligar o mapa novo para todos sem publicar código novo: variável VITE_MAPA_GL=false (vale a partir do próximo build).
+const glDefault = () => String(import.meta.env.VITE_MAPA_GL ?? '') !== 'false';
 const glEnabled = () => {
   try {
     const q = new URLSearchParams(window.location.search).get('gl');
-    if (q === '1') sessionStorage.setItem('mapaGl', '1');
-    if (q === '0') sessionStorage.removeItem('mapaGl');
-    return sessionStorage.getItem('mapaGl') === '1';
+    if (q === '1' || q === '0') sessionStorage.setItem('mapaGl', q);
+    const s = sessionStorage.getItem('mapaGl');
+    return s === '1' ? true : s === '0' ? false : glDefault();
   } catch {
-    return false;
+    return glDefault();
   }
 };
 import { StationInfoCard } from './components/StationInfoCard';
