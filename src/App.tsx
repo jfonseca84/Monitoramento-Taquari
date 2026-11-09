@@ -94,7 +94,13 @@ export default function App() {
     // "Início" sempre volta pro mapa de bacia (Taquari/Guaíba) de verdade: Barragens e Cabeceiras são
     // sub-telas de tela cheia dentro da própria aba Início, então clicar em Início com uma delas aberta
     // não muda de aba (activeTab já era 'inicio') e, sem isso, nada acontecia além de rolar a página.
-    if (tab === 'inicio' && (basin === 'barragens' || basin === 'cabeceiras')) setBasin('taquari');
+    if (tab === 'inicio') {
+      // Início = página inicial de verdade (nivelriotaquari.com.br): bacia do Taquari e a cidade padrão (Lajeado),
+      // mesmo que a pessoa tenha navegado para outra cidade ou para a bacia do Guaíba.
+      setBasin('taquari');
+      const home = cities.find((c) => c.slug === BASIN_DEFAULT_CITY.taquari);
+      if (home && selectedCity?.slug !== home.slug) setSelectedCity(home);
+    }
   };
   // Ao trocar de página (Sobre, Histórico...), ela sempre abre no início. Trocar de CIDADE não passa por aqui: a posição é mantida.
   useEffect(() => {
