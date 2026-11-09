@@ -256,7 +256,7 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
       const cardOn = !chuva || sz.h >= CARD_MIN_H_CHUVA;
       const reservaBase = chuva && !(desktop && cardOn)
         ? PLAYER_RESERVE + 30 // sem o card: só o rodapé (opções + barra de tempo)
-        : desktop && sz.h > 0
+        : sz.h > 0 // celular também: o desenho da bacia termina acima da legenda e do card, menor e mais no alto
         ? Math.max(120, sz.h - (Math.min(sz.h * CARD_TOP_RATIO, sz.h - CARD_BOTTOM_MIN - (chuva ? PLAYER_RESERVE : 0) - sz.cardH) - CARD_GAP - LEGEND_H) + 12)
         : 120;
       const topo = chuva ? 145 : 100; // na aba de chuva as pastilhas passam acima do desenho
