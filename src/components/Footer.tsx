@@ -7,10 +7,7 @@ import { useSiteSettings } from '../context/SiteSettingsContext';
 import { LegalPopup, readTermsAccepted, writeTermsAccepted } from './LegalPopup';
 import { LEGAL_UPDATED_AT, PrivacyContent, TermsContent } from '../data/legalContent';
 
-const LOGOS_PER_VIEW_DESKTOP = 5;
-const LOGOS_PER_VIEW_MOBILE = 3; // celular: 3 por vez, em tamanho maior
 const LOGO_SLOTS = 20;
-const LOGO_INTERVAL_MS = 3000;
 
 interface FooterProps {
   className?: string;
@@ -26,15 +23,6 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
     setTermsAccepted(true);
   };
   const { settings } = useSiteSettings();
-  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches);
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    const onChange = () => setIsMobile(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-  const LOGOS_PER_VIEW = isMobile ? LOGOS_PER_VIEW_MOBILE : LOGOS_PER_VIEW_DESKTOP;
-
   const loadSponsors = async () => {
     try {
       const data = await fetchSponsorsPublic(); // Only active sponsors
@@ -65,46 +53,17 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
   // Somente patrocinadores ativos reais (com logo ou nome)
   const activeSponsors = sponsors.filter(s => s.active && (s.logo_url || s.name));
 
-  // Carrossel: 20 espaços (5 por vez); os que não têm parceiro ativo mostram "LOGO"
+  // Grade fixa: 20 espaços; os sem parceiro ativo mostram "Logo"
   const slotCount = Math.max(LOGO_SLOTS, activeSponsors.length);
   const slots: (Sponsor | null)[] = Array.from({ length: slotCount }, (_, i) => activeSponsors[i] || null);
-  const canRotate = slots.length > LOGOS_PER_VIEW;
-  const loopSlots = canRotate ? [...slots, ...slots] : slots;
-  const pageCount = Math.ceil(slots.length / LOGOS_PER_VIEW);
-
-  const [logoIdx, setLogoIdx] = useState(0);
-  const [skipTransition, setSkipTransition] = useState(false);
-  const [paused, setPaused] = useState(false);
-
-  // Avança 1 posição a cada 3 s (pausa no hover)
-  useEffect(() => {
-    if (!canRotate || paused) return;
-    const timer = setInterval(() => {
-      setSkipTransition(false);
-      setLogoIdx((i) => i + 1);
-    }, LOGO_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [canRotate, paused, logoIdx]);
-
-  // Laço contínuo: ao chegar na cópia da lista, volta ao início sem animação
-  useEffect(() => {
-    if (!canRotate || logoIdx < slots.length) return;
-    const t = setTimeout(() => {
-      setSkipTransition(true);
-      setLogoIdx(0);
-    }, 650);
-    return () => clearTimeout(t);
-  }, [canRotate, logoIdx, slots.length]);
-
-  const currentPage = Math.floor((logoIdx % Math.max(slots.length, 1)) / LOGOS_PER_VIEW);
 
   const renderSlot = (sponsor: Sponsor | null, idx: number) => {
     const key = `${sponsor?.id || 'slot'}-${idx}`;
-    const boxClass = 'aspect-square max-w-[150px] mx-auto rounded-[10px] border border-[var(--hm-line)] flex items-center justify-center overflow-hidden';
+    const boxClass = 'aspect-square w-full mx-auto rounded-[10px] border border-[var(--hm-line)] flex items-center justify-center overflow-hidden';
 
     if (sponsor && sponsor.logo_url) {
       const content = (
-        <div className={`${boxClass} bg-white p-3`}>
+        <div className={`${boxClass} bg-white p-1.5 sm:p-2`}>
           <img
             src={sponsor.logo_url}
             alt={sponsor.name || `Patrocinador ${idx + 1}`}
@@ -113,7 +72,7 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
         </div>
       );
       return (
-        <div key={key} className="shrink-0 px-1.5" style={{ flexBasis: `${100 / LOGOS_PER_VIEW}%` }} title={sponsor.name}>
+        <div key={key} className="min-w-0" title={sponsor.name}>
           {sponsor.website ? (
             <a
               href={sponsor.website.startsWith('http') ? sponsor.website : `https://${sponsor.website}`}
@@ -129,10 +88,10 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
     }
 
     return (
-      <div key={key} className="shrink-0 px-1.5" style={{ flexBasis: `${100 / LOGOS_PER_VIEW}%` }}>
+      <div key={key} className="min-w-0">
         <div className={`${boxClass} bg-[var(--hm-a)] select-none`}>
-          <span className={`text-xs font-bold tracking-[0.08em] text-[var(--hm-muted)] text-center px-2 ${sponsor?.name ? 'uppercase' : ''}`}>
-            {sponsor?.name ? sponsor.name.substring(0, 10) : 'Sua logo aqui'}
+          <span className={`text-[9px] sm:text-[10px] font-bold tracking-[0.04em] text-[var(--hm-muted)] text-center px-1 leading-tight ${sponsor?.name ? 'uppercase' : ''}`}>
+            {sponsor?.name ? sponsor.name.substring(0, 10) : 'Logo'}
           </span>
         </div>
       </div>
@@ -146,16 +105,13 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
       <div className="max-w-[1600px] mx-auto flex flex-col gap-8 min-w-0">
 
         {/* 1. MENSAGEM DE AGRADECIMENTO E APRESENTAÇÃO INSTITUCIONAL (TOPO DO RODAPÉ) */}
-        <div className="px-[22px] py-[18px] rounded-[10px] bg-[var(--hm-a)] border border-[var(--hm-line)] text-[13px] leading-[1.6] text-[var(--hm-soft)] text-center flex flex-col gap-3 lg:[container-type:inline-size]">
-          <p className="m-0 lg:whitespace-nowrap lg:text-[clamp(9px,1.1cqw,13px)]">
-            O Nível Rio Taquari monitora os rios da Bacia Taquari-Antas, com foco no Rio Taquari e seus principais afluentes, levando informação em tempo real e contribuindo para a prevenção no Vale do Taquari.
-          </p>
-          <p className="m-0 lg:whitespace-nowrap lg:text-[clamp(9px,1.1cqw,13px)]">
-            Este projeto é possível graças às empresas que acreditam na informação de qualidade e na proteção da nossa região.
+        <div className="px-[22px] py-[18px] rounded-[10px] bg-[var(--hm-a)] border border-[var(--hm-line)] text-[13px] leading-[1.6] text-[var(--hm-soft)] text-center">
+          <p className="m-0 max-w-[1100px] mx-auto text-[14px] sm:text-[15px]">
+            Este projeto não comercializa espaços publicitários. As empresas apresentadas abaixo são apoiadoras que, de forma voluntária, realizaram contribuições para viabilizar o desenvolvimento e a continuidade desta iniciativa. Nosso agradecimento a todas que acreditam na importância da pesquisa, da informação e da proteção da nossa região.
           </p>
         </div>
 
-        {/* 2. EMPRESAS PARCEIRAS (CARROSSEL) */}
+        {/* 2. EMPRESAS PARCEIRAS (GRADE FIXA) */}
         {slots.length > 0 && (
           <div className="flex flex-col gap-[18px] min-w-0">
             <div className="flex items-center gap-4">
@@ -164,42 +120,9 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
               <span className="flex-1 h-px bg-[var(--hm-line)]" />
             </div>
 
-            <div
-              className="overflow-hidden min-w-0 w-full sm:max-w-[870px] sm:mx-auto"
-              onMouseEnter={() => setPaused(true)}
-              onMouseLeave={() => setPaused(false)}
-            >
-              <div
-                className="flex"
-                style={{
-                  transform: `translateX(-${(logoIdx * 100) / LOGOS_PER_VIEW}%)`,
-                  transition: skipTransition ? 'none' : 'transform .6s ease'
-                }}
-              >
-                {loopSlots.map((s, i) => renderSlot(s, i))}
-              </div>
+            <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-10 gap-2 sm:gap-3 w-full">
+              {slots.map((s, i) => renderSlot(s, i))}
             </div>
-
-            {pageCount > 1 && (
-              <div className="flex justify-center gap-1.5">
-                {Array.from({ length: pageCount }, (_, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    aria-label={`Página ${i + 1} de parceiros`}
-                    onClick={() => {
-                      setSkipTransition(false);
-                      setLogoIdx(i * LOGOS_PER_VIEW);
-                    }}
-                    className="h-1.5 rounded-[3px] cursor-pointer transition-[width] duration-300"
-                    style={{
-                      width: i === currentPage ? 22 : 6,
-                      backgroundColor: i === currentPage ? 'var(--hm-accent)' : 'var(--hm-line)'
-                    }}
-                  />
-                ))}
-              </div>
-            )}
           </div>
         )}
 
