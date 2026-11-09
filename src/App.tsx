@@ -95,10 +95,11 @@ export default function App() {
     // sub-telas de tela cheia dentro da própria aba Início, então clicar em Início com uma delas aberta
     // não muda de aba (activeTab já era 'inicio') e, sem isso, nada acontecia além de rolar a página.
     if (tab === 'inicio') {
-      // Início = página inicial de verdade (nivelriotaquari.com.br): bacia do Taquari e a cidade padrão (Lajeado),
-      // mesmo que a pessoa tenha navegado para outra cidade ou para a bacia do Guaíba.
-      setBasin('taquari');
-      const home = cities.find((c) => c.slug === BASIN_DEFAULT_CITY.taquari);
+      // Início volta para a cidade (e a bacia) em que a pessoa entrou no site: Porto Alegre para quem entrou por lá,
+      // Estrela para quem entrou por Estrela etc. Sem registro, cai na cidade padrão (Lajeado).
+      const entrada = homeRef.current;
+      setBasin(entrada?.basin ?? 'taquari');
+      const home = cities.find((c) => c.slug === (entrada?.slug ?? BASIN_DEFAULT_CITY.taquari));
       if (home && selectedCity?.slug !== home.slug) setSelectedCity(home);
     }
   };
@@ -133,6 +134,8 @@ export default function App() {
   }, [selectedCity?.slug, activeTab]);
   // Bacia exibida no mapa e no menu de estações da página Início
   const [basin, setBasin] = useState<BasinKey>('taquari');
+  // Cidade e bacia em que a pessoa ENTROU no site (endereço ou padrão): é pra lá que o botão Início volta
+  const homeRef = useRef<{ slug: string; basin: BasinKey } | null>(null);
   // Barragem selecionada quando basin === 'barragens' (compartilhada pelo mapa e pelo menu lateral)
   const [selectedDamName, setSelectedDamName] = useState<string>(DAM_LOCATIONS[0].name);
   const [damFlows, setDamFlows] = useState<DamFlow[]>([]);
@@ -339,6 +342,7 @@ export default function App() {
         const route = isAdminPath(window.location.pathname) ? null : parseRoute(window.location.pathname, cityList);
         const defaultCity = route?.city || cityList.find((c) => c.slug === 'lajeado') || cityList[0];
         setSelectedCity(defaultCity);
+        homeRef.current = { slug: defaultCity.slug, basin: basinOfCity(defaultCity.slug) ?? 'taquari' };
         if (route) applyRoute(route);
         else if (isUnknownPath(window.location.pathname, route)) setNotFound(true);
       } else if (currentSel) {
