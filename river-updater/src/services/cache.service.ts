@@ -673,6 +673,8 @@ export class CacheService {
   // ------------------------------------------------------------------------------------------
   private static FLOOD_EVENTS_TTL_MS = envMs('FLOOD_EVENTS_TTL_MS', 15 * 60 * 1000); // 15 minutos
   private static FLOOD_EVENTS_MAX_ROWS = 20000;
+  // Nenhuma régua da bacia passa disso (recorde de Lajeado: 29,5 m). Leituras acima são lixo de coleta (ex.: 44–90 m em Encantado) e não podem virar "cheia".
+  private static FLOOD_MAX_PLAUSIBLE_LEVEL = 35;
   // Gap entre duas leituras acima da cota que ainda conta como a MESMA cheia (o rio não teve tempo
   // de descer abaixo da cota entre elas, mesmo sem uma leitura registrada nesse intervalo exato).
   private static FLOOD_EVENT_GAP_MS = 40 * 60 * 1000; // 40 minutos
@@ -781,6 +783,7 @@ export class CacheService {
         .select('recorded_at, level')
         .eq('city_id', cityId)
         .gt('level', floodLevel)
+        .lt('level', this.FLOOD_MAX_PLAUSIBLE_LEVEL)
         .order('recorded_at', { ascending: true })
         .range(offset, offset + PAGE - 1);
       if (error) throw new Error(error.message);
