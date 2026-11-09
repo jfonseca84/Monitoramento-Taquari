@@ -102,8 +102,10 @@ export const STATION_RULES: Record<string, StationRule> = {
   lajeado: { chain: [ana('86879300'), guaiba('lajeado'), rios('lajeado')], sharedGauge: ESTRELA_GAUGE },
   estrela: { chain: [ana('86879300'), guaiba('lajeado'), rios('lajeado')], sharedGauge: ESTRELA_GAUGE },
   cruzeirodosul: { chain: [ana('86879300'), guaiba('lajeado'), rios('lajeado')], sharedGauge: ESTRELA_GAUGE },
+  // ANA primeiro (regra: a ANA é sempre a fonte primária; as demais só entram quando a ANA não tem medição válida e atual).
+  // Muçum ANA 86510000 e Taquari ANA 86950000 (SGB, altura de régua): mesmos valores do nivelguaiba nos 97 horários em comum (dif. máx. 0,000 m), conferido em 09/11/2026
+  mucum: { chain: [ana('86510000'), guaiba('mucum'), rios('mucum')] },
   // Sem ANA direta: nivelguaiba e, onde o valor e o horário coincidem, niveldosrios
-  mucum: { chain: [guaiba('mucum'), rios('mucum')] },
   bomretirodosul: { chain: [guaiba('bomretirodosul'), rios('bomretirodosul')] },
   saoleopoldo: { chain: [guaiba('saoleopoldo'), rios('saoleopoldo')] },
   saosebastiaodocai: { chain: [guaiba('saosebastiaodocai'), rios('saosebastiaodocai')] },
@@ -111,11 +113,12 @@ export const STATION_RULES: Record<string, StationRule> = {
   donafrancisca: { chain: [guaiba('donafrancisca'), rios('donafrancisca')] },
   riopardo: { chain: [guaiba('riopardo'), rios('riopardo')] },
   // Só nivelguaiba (a niveldosrios não tem a estação, está desatualizada ou usa outra régua)
-  santatereza: { chain: [guaiba('santatereza')] },
+  // Santa Tereza ANA 86472600: mesmos valores do nivelguaiba (dif. máx. 0,000 m em 97 horários, 09/11/2026)
+  santatereza: { chain: [ana('86472600'), guaiba('santatereza')] },
   rocasales: { chain: [guaiba('rocasales')] },
   gravatai: { chain: [guaiba('gravatai')] },
   montenegro: { chain: [guaiba('montenegro')] },
-  taquari: { chain: [guaiba('taquari')] },
+  taquari: { chain: [ana('86950000'), guaiba('taquari')] },
   taquara: { chain: [guaiba('taquara')] },
   // Só niveldosrios (Cais Mauá; a leitura do nivelguaiba é do Gasômetro, com outro zero)
   portoalegre: { chain: [rios('portoalegre')] }

@@ -56,7 +56,7 @@ export function getCityThresholds(cityName: string) {
 
 export const OFFICIAL_CATALOG_CITIES: Omit<DBCity, 'id'>[] = [
   // VALE DO TAQUARI
-  { name: 'Santa Tereza', slug: 'santatereza', river: 'Rio Taquari', basin: 'taquari', latitude: -29.1678, longitude: -51.7331, active: true, ordem: 0 },
+  { name: 'Santa Tereza', slug: 'santatereza', river: 'Rio Taquari', basin: 'taquari', latitude: -29.1781, longitude: -51.7322, active: true, ordem: 0 },
   { name: 'Linha José Júlio', slug: 'linhajosejulio', river: 'Rio das Antas', basin: 'taquari', latitude: -29.0978, longitude: -51.6997, active: true, ordem: 1 },
   { name: 'Passo Carreiro', slug: 'passocarreiro', river: 'Rio Carreiro', basin: 'taquari', latitude: -28.8489, longitude: -51.8325, active: true, ordem: 2 },
   { name: 'Linha Colombo', slug: 'linhacolombo', river: 'Rio Guaporé', basin: 'taquari', latitude: -28.9122, longitude: -51.9531, active: true, ordem: 3 },
@@ -65,7 +65,7 @@ export const OFFICIAL_CATALOG_CITIES: Omit<DBCity, 'id'>[] = [
   // Régua ANA 86878700 (operada pela Defesa Civil RS), no Rio Forqueta, perto da foz; sem cotas conhecidas (só nível)
   { name: 'Forqueta', slug: 'forqueta', river: 'Rio Forqueta', basin: 'taquari', latitude: -29.4214, longitude: -51.9661, active: true, ordem: 14 },
   { name: 'Porto Mariante', slug: 'portomariante', river: 'Rio Taquari', basin: 'taquari', latitude: -29.6922, longitude: -51.97, active: true, ordem: 13 },
-  { name: 'Muçum', slug: 'mucum', river: 'Rio Taquari', basin: 'taquari', latitude: -29.1672, longitude: -51.8661, active: true, ordem: 1 },
+  { name: 'Muçum', slug: 'mucum', river: 'Rio Taquari', basin: 'taquari', latitude: -29.1672, longitude: -51.8686, active: true, ordem: 1 },
   { name: 'Encantado', slug: 'encantado', river: 'Rio Taquari', basin: 'taquari', latitude: -29.2344, longitude: -51.855, active: true, ordem: 2 },
   { name: 'Roca Sales', slug: 'rocasales', river: 'Rio Taquari', basin: 'taquari', latitude: -29.2811, longitude: -51.8672, active: true, ordem: 3 },
   { name: 'Lajeado', slug: 'lajeado', river: 'Rio Taquari', basin: 'taquari', latitude: -29.4678, longitude: -51.9614, active: true, ordem: 4 },
@@ -78,9 +78,9 @@ export const OFFICIAL_CATALOG_CITIES: Omit<DBCity, 'id'>[] = [
   { name: 'Gravataí', slug: 'gravatai', river: 'Rio Gravataí', basin: 'guaiba', latitude: -29.9444, longitude: -50.9919, active: true, ordem: 9 },
   { name: 'Montenegro', slug: 'montenegro', river: 'Rio Caí', basin: 'guaiba', latitude: -29.6889, longitude: -51.4611, active: true, ordem: 10 },
   { name: 'São Sebastião do Caí', slug: 'saosebastiaodocai', river: 'Rio Caí', basin: 'guaiba', latitude: -29.5872, longitude: -51.3767, active: true, ordem: 11 },
-  { name: 'Taquari', slug: 'taquari', river: 'Rio Taquari', basin: 'guaiba', latitude: -29.7997, longitude: -51.8592, active: true, ordem: 12 },
+  { name: 'Taquari', slug: 'taquari', river: 'Rio Taquari', basin: 'guaiba', latitude: -29.8069, longitude: -51.8758, active: true, ordem: 12 },
   { name: 'Taquara', slug: 'taquara', river: 'Rio dos Sinos', basin: 'guaiba', latitude: -29.6506, longitude: -50.7803, active: true, ordem: 13 },
-  { name: 'Cachoeira do Sul', slug: 'cachoeiradosul', river: 'Rio Jacuí', basin: 'guaiba', latitude: -30.0392, longitude: -52.8933, active: true, ordem: 14 },
+  { name: 'Cachoeira do Sul', slug: 'cachoeiradosul', river: 'Rio Jacuí', basin: 'guaiba', latitude: -30.0078, longitude: -53.0156, active: true, ordem: 14 },
   { name: 'Dona Francisca', slug: 'donafrancisca', river: 'Rio Jacuí', basin: 'guaiba', latitude: -29.6169, longitude: -53.3628, active: true, ordem: 15 },
   { name: 'Feliz', slug: 'feliz', river: 'Rio Caí', basin: 'guaiba', latitude: -29.4517, longitude: -51.3050, active: true, ordem: 16 },
   // Réguas de altura (nível do rio, não altitude) verificadas em 07/11/2026 na ANA; sem cotas conhecidas: só nível

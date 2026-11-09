@@ -21,7 +21,7 @@ const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) || 0) + 1
 const brt = (ms: number, len: number) => new Date(ms - 3 * 3600_000).toISOString().slice(0, len);
 const floorMin = (ms: number) => Math.floor(ms / MIN) * MIN;
 
-const ANA_DEFAULT_LEVEL: Record<string, number> = { '86879300': 14.54, '86720000': 4.83, '86500000': 2.95, '86472000': 5.1, '86560000': 2.4, '86160000': 1.3, '86780000': 2.0, '86895000': 7.7, '85642000': 6.0 };
+const ANA_DEFAULT_LEVEL: Record<string, number> = { '86879300': 14.54, '86720000': 4.83, '86500000': 2.95, '86472000': 5.1, '86560000': 2.4, '86160000': 1.3, '86780000': 2.0, '86895000': 7.7, '85642000': 6.0, '86510000': 4.3, '86950000': 3.8, '86472600': 4.27 };
 const GUAIBA_DEFAULT_LEVEL = (file: string) => (file === 'lajeado' ? 14.54 : file === 'encantado' ? 4.83 : file === 'mucum' ? 6.18 : file === 'riopardo' ? 4.06 : file === 'taquara' ? 1.03 : 3 + (file.length % 7) * 0.5);
 const RIOS_DEFAULT: Record<string, number> = { lajeado: 14.54, mucum: 6.18, riopardo: 4.06, portoalegre: 1.28, bomretirodosul: 9.1, saoleopoldo: 2.3, saosebastiaodocai: 3.58, feliz: 1.56, donafrancisca: 5.59, encantado: 4.83, rocasales: 4.83, taquara: 0.93, gravatai: 1.95, cachoeiradosul: 19.37 };
 
@@ -148,7 +148,8 @@ try {
   check('as três cidades têm registros próprios, cada um na sua estação, com a mesma leitura (sem criar medição nova)', new Set(await Promise.all(TRIO.map(async (s) => (await lastRow(s)).station_id))).size === 3);
   check('o Nível Guaíba NÃO foi consultado para essas cidades (a ANA bastou: cadeia sequencial, não indiscriminada)', !hits.guaiba.get('lajeado'), `consultas ao arquivo lajeado.json do Guaíba=${hits.guaiba.get('lajeado') || 0}`);
   check('estação só ANA (Passo Carreiro) gravada com a fonte ANA', origin(await lastRow('passocarreiro')).includes('ana.gov.br'));
-  check('estação sem ANA (Santa Tereza) gravada pelo Nível Guaíba', origin(await lastRow('santatereza')).includes('nivelguaiba'));
+  for (const s of ['mucum', 'taquari', 'santatereza']) check(`${s}: a ANA é a fonte primária (regra: ANA sempre primeiro)`, origin(await lastRow(s)).includes('ana.gov.br'), origin(await lastRow(s)));
+  check('Muçum gravada com o nível da ANA (4,30 m), não com o do Guaíba (6,18 m)', (await lastRow('mucum')).level === 4.3, String((await lastRow('mucum')).level));
   check('Porto Alegre (só Nível dos Rios): horário = readingAt (~14 min atrás), NÃO a hora da consulta', near(ms(await lastRow('portoalegre')), floorMin(Date.now() - 14 * MIN), 120_000), `idade=${Math.round((Date.now() - ms(await lastRow('portoalegre'))) / MIN)} min`);
   check('cidade atualizada com a fonte real (cities.source_origin)', origin(cityOf('lajeado') && (await getDb('cities')).find((c) => c.slug === 'lajeado')).includes('ana.gov.br'));
   check('o ciclo terminou com sucesso', r1.success === true && r1.updatedCount > 0, `gravadas=${r1.updatedCount}`);
@@ -190,7 +191,7 @@ try {
   await run();
   const anaHits1 = [...hits.ana.values()].reduce((a, b) => a + b, 0);
   check('com 429 o disjuntor da ANA abriu', anaGate.snapshot().state === 'open', anaGate.snapshot().state);
-  check('houve só uma consulta de teste antes de abrir (não martelou a ANA com as 9 estações)', anaHits1 <= 3, `consultas=${anaHits1}`);
+  check('houve só uma consulta de teste antes de abrir (não martelou a ANA com as 12 estações)', anaHits1 <= 4, `consultas=${anaHits1}`);
   check('Lajeado/Estrela/Cruzeiro foram para o Nível Guaíba', (await Promise.all(TRIO.map(async (s) => origin(await lastRow(s))))).every((o) => o.includes('nivelguaiba')));
   hits.ana.clear();
   await run();
@@ -206,6 +207,13 @@ try {
   check('a consulta de teste deu certo: o disjuntor fechou', anaGate.snapshot().state === 'closed', anaGate.snapshot().state);
   check('Lajeado volta a ser gravada pela ANA (fonte prioritária reassumiu)', origin(await lastRow('lajeado')).includes('ana.gov.br'));
   check('as demais estações da ANA voltam (Passo Carreiro e Encantado)', origin(await lastRow('passocarreiro')).includes('ana.gov.br') && origin(await lastRow('encantado')).includes('ana.gov.br'));
+
+  // ========================================================================================
+  console.log('\n=== 3b. Sem medição pela ANA (Muçum, Taquari, Santa Tereza): só então entra a fonte seguinte');
+  await reset();
+  for (const code of ['86510000', '86950000', '86472600']) S.ana.set(code, { mode: 'empty' });
+  await run();
+  for (const s of ['mucum', 'taquari', 'santatereza']) check(`${s}: ANA sem medição → gravada pelo Nível Guaíba`, origin(await lastRow(s)).includes('nivelguaiba'), origin(await lastRow(s)));
 
   // ========================================================================================
   console.log('\n=== 4. ANA com HTTP 500');
