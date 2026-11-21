@@ -439,7 +439,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         {/* Espaço entre a linha do título e a primeira cidade */}
         <div aria-hidden className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} shrink-0 h-3`} />
 
-        {!cotasMenu && damsActive && DAM_LOCATIONS.map((dam) => {
+        {!cotasMenu && damsActive && DAM_LOCATIONS.map((dam, idx) => {
           const on = dam.name === (selectedDamName ?? DAM_LOCATIONS[0].name);
           const flow = damFlows.find((f) => f.stationCode === dam.stationCode) || null;
           const status = flow?.status ?? 'indisponivel';
@@ -460,17 +460,17 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                 onSelectDam?.(dam.name);
               }}
               aria-current={on ? 'true' : undefined}
-              style={on ? { clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk } : undefined}
-              className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk, '--sel-bg': selectedBg } as React.CSSProperties) : undefined}
+              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
-              }`}
+              }${idx < DAM_LOCATIONS.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
               <MenuRowLines
                 name={dam.name}
                 trend={dDelta !== null ? { glyph: dUp ? '▲' : dDown ? '▼' : '■', color: dColor, title: 'Variação da vazão na última hora', label: dUp ? 'vazão subindo' : dDown ? 'vazão descendo' : 'vazão estável' } : null}
                 dotColor={on && status !== 'normal' && status !== 'indisponivel' ? selectedInk : DAM_STATUS_DOT[status]}
                 dotTitle={status}
-                value={<span className="text-[13px] font-light" title="Vazão defluente (m³/s)">{damFlowFmt(flow?.vazaoM3s ?? null)}</span>}
+                value={<span className="text-[13px] font-light" title="Vazão defluente (m³/s)">{typeof flow?.vazaoM3s === 'number' && flow.vazaoM3s >= 100 ? String(Math.round(flow.vazaoM3s)) : damFlowFmt(flow?.vazaoM3s ?? null)}</span>}
                 delta={dDelta !== null ? { text: <span className="text-[12px]">{`${dUp ? '+' : ''}${damFlowFmt(dDelta)}`}</span>, color: dColor, title: 'Variação da vazão na última hora (m³/s)' } : null}
                 levelW={38}
                 deltaW={36}
@@ -479,7 +479,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           );
         })}
 
-        {!cotasMenu && cabeceirasActive && cabeceiraCities.map((city) => {
+        {!cotasMenu && cabeceirasActive && cabeceiraCities.map((city, idx) => {
           const on = isSelected(city);
           const rain = headwaterRain.find((h) => h.cityId === city.id) || null;
           const dot = rainDot(rain?.rain24h ?? null);
@@ -497,10 +497,10 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                 onSelectCity(city);
               }}
               aria-current={on ? 'true' : undefined}
-              style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-              className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)', '--sel-bg': 'var(--hm-sel-bg)' } as React.CSSProperties) : undefined}
+              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
-              }`}
+              }${idx < cabeceiraCities.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
               <MenuRowLines
                 name={city.name}
@@ -521,7 +521,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                       }
                     : null
                 }
-                levelW={54}
+                levelW={62}
                 deltaW={40}
               />
             </button>
