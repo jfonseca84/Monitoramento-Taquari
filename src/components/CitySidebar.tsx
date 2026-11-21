@@ -407,7 +407,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                   }}
                   aria-current={on ? 'true' : undefined}
                   style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-                  className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'}`}
+                  className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'}`}
                 >
                   <span className="flex items-center gap-1.5">
                     <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: STATUS_COLORS[st] }} />
@@ -450,7 +450,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const dDelta = flow && typeof flow.vazaoM3s === 'number' && typeof dPrev === 'number' ? flow.vazaoM3s - dPrev : null;
           const dUp = dDelta !== null && dDelta > 0.05;
           const dDown = dDelta !== null && dDelta < -0.05;
-          const dColor = on ? 'inherit' : dUp ? '#F2A65A' : dDown ? '#7DCB9A' : 'var(--hm-soft)';
+          // Cor = situação (a mesma da bolinha que existia); a direção (sobe/desce) fica só no formato do triângulo
+          const dColor = on && status !== 'normal' && status !== 'indisponivel' ? 'inherit' : DAM_STATUS_DOT[status];
           return (
             <button
               key={dam.name}
@@ -461,13 +462,13 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               aria-current={on ? 'true' : undefined}
               style={on ? { clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk } : undefined}
               className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
-                on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
+                on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }`}
             >
               <MenuRowLines
                 name={dam.name}
                 trend={dDelta !== null ? { glyph: dUp ? '▲' : dDown ? '▼' : '■', color: dColor, title: 'Variação da vazão na última hora', label: dUp ? 'vazão subindo' : dDown ? 'vazão descendo' : 'vazão estável' } : null}
-                dotColor={on ? selectedInk : DAM_STATUS_DOT[status]}
+                dotColor={on && status !== 'normal' && status !== 'indisponivel' ? selectedInk : DAM_STATUS_DOT[status]}
                 dotTitle={status}
                 value={<span className="text-[13px] font-light" title="Vazão defluente (m³/s)">{damFlowFmt(flow?.vazaoM3s ?? null)}</span>}
                 delta={dDelta !== null ? { text: <span className="text-[12px]">{`${dUp ? '+' : ''}${damFlowFmt(dDelta)}`}</span>, color: dColor, title: 'Variação da vazão na última hora (m³/s)' } : null}
@@ -487,7 +488,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const rP = rainPrev[city.id];
           const rUp = r1 !== null && typeof rP === 'number' && r1 > rP + 0.05;
           const rDown = r1 !== null && typeof rP === 'number' && r1 < rP - 0.05;
-          const rColor = on ? 'inherit' : rUp ? '#F2A65A' : rDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const rColor = dot;
           return (
             <button
               key={city.id}
@@ -498,7 +499,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               aria-current={on ? 'true' : undefined}
               style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
               className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
-                on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
+                on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }`}
             >
               <MenuRowLines
@@ -543,7 +544,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const chUp = hasChange && chDelta > 0.005;
           const chDown = hasChange && chDelta < -0.005;
           const chStale = !!ch && ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
-          const chColor = on ? 'inherit' : chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
+          // Cor = situação do rio (verde normal, amarelo atenção, laranja alerta, vermelho inundação); a direção fica só no formato do triângulo
+          const chColor = on && hasAlert ? 'inherit' : city.status_level ? STATUS_COLORS[city.status_level] : 'var(--hm-soft)';
           const chHours = ch && ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
           const chTitle = ch
             ? `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${chHours} h)` : 'Variação na última hora'}${chStale ? ' · régua desatualizada' : ''}`
@@ -560,13 +562,13 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               aria-current={on ? 'true' : undefined}
               style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk, '--sel-bg': selectedBg } as React.CSSProperties) : undefined}
               className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
-                on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
+                on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }${idx < stations.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
               <MenuRowLines
                 name={city.name}
                 trend={hasChange ? { glyph: chUp ? '▲' : chDown ? '▼' : '■', color: chColor, dim: chDim, title: chTitle, label: chUp ? 'subindo' : chDown ? 'descendo' : 'estável' } : null}
-                dotColor={on ? selectedInk : dotColor(city)}
+                dotColor={on && hasAlert ? selectedInk : dotColor(city)}
                 dotTitle={city.status_level || undefined}
                 value={<span className="text-[14px] font-light">{formatLevel(city.current_level)} m</span>}
                 delta={hasChange ? { text: <span className="text-[13px]">{`${chUp ? '+' : ''}${formatLevel(chDelta)}`}</span>, color: chColor, dim: chDim, title: chTitle } : null}
