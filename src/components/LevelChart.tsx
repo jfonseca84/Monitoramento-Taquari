@@ -61,7 +61,9 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
     level: r.level,
     delta: r.delta,
     carried: r.carried,
-    lastAt: r.carried ? fmtClock(r.carriedFrom as number, true) : ''
+    lastAt: r.carried ? fmtClock(r.carriedFrom as number, true) : '',
+    // quando a leitura de fechamento falhou, a variação cobre menos de 1 h: mostra o tempo real
+    spanMin: r.spanMin ?? 0
   }));
 
   // Barra = nível ÷ cota de inundação (cheia a partir da cota de inundação),
@@ -110,8 +112,13 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
                 <div className={`h-1.5 bg-[#38414C] rounded-[3px] overflow-hidden ${r.carried ? 'opacity-50' : ''}`}>
                   {r.level !== null && <div className="h-full rounded-[3px]" style={{ width: `${pct}%`, backgroundColor: bandColor(r.level) }} />}
                 </div>
-                <span className="text-[13px] font-semibold whitespace-nowrap text-right" style={{ color: up ? '#F2A65A' : '#7DCB9A' }}>
+                <span className="flex flex-col items-end text-[13px] font-semibold whitespace-nowrap text-right" style={{ color: up ? '#F2A65A' : '#7DCB9A' }}>
                   {r.delta === null ? '' : `${up ? '▲ +' : down ? '▼ ' : '■ '}${formatLevel(r.delta)}`}
+                  {r.delta !== null && r.spanMin > 0 && (
+                    <span className="text-[10px] sm:text-[11px] font-medium leading-[1.15] text-[var(--hm-soft)]" title={`A leitura de fechamento da hora não chegou: a variação cobre ${r.spanMin} min`}>
+                      em {r.spanMin} min
+                    </span>
+                  )}
                 </span>
                 <span className={`text-xl sm:text-2xl font-extrabold tracking-[-0.03em] text-right whitespace-nowrap ${r.carried ? 'opacity-60' : ''}`}>
                   {r.level === null ? '--' : `${formatLevel(r.level)} m`}

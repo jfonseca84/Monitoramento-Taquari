@@ -174,7 +174,8 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       setHourInfo({
         delta: withDelta ? withDelta.delta : null,
         deltaMark: withDelta ? withDelta.mark : null,
-        isLatestRow: !!withDelta && withDelta === table[0],
+        // "Em dia" = a variação é a da hora cheia atual. Com a leitura de fechamento ainda por chegar a tabela começa na hora anterior: aí mostra "medição das HHh"
+        isLatestRow: !!withDelta && withDelta === table[0] && withDelta.mark >= Math.floor(Date.now() / 3600000) * 3600000,
         newest: newest > 0 ? newest : null,
         last: lastMeasuredChange(readings)
       });
@@ -315,7 +316,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
             {trendArrow} {rateStr}
             {showUntil && hasHourly && hourInfo.deltaMark !== null && (
               <span className="block text-[11px] font-semibold normal-case tracking-normal opacity-80" data-testid="delta-until">
-                variação até {fmtWhen(hourInfo.deltaMark)}
+                medição das {fmtWhen(hourInfo.deltaMark).replace(/:00$/, 'h').replace(':', 'h')}
               </span>
             )}
             {spanChange && (

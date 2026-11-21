@@ -783,12 +783,12 @@ export class CacheService {
 
     // Só as leituras acima do nível de encerramento (o resto do tempo não interessa pra esse cálculo).
     const PAGE = 1000;
-    const rows: Array<{ recorded_at: string; level: number }> = [];
+    const rows: Array<{ recorded_at: string; level: number; source_origin?: string | null }> = [];
     for (let offset = 0; ; offset += PAGE) {
       if (rows.length >= this.FLOOD_EVENTS_MAX_ROWS) break;
       const { data, error } = await client
         .from('river_levels')
-        .select('recorded_at, level')
+        .select('recorded_at, level, source_origin')
         .eq('city_id', cityId)
         .gt('level', resetLevel)
         .lt('level', this.FLOOD_MAX_PLAUSIBLE_LEVEL)
@@ -803,7 +803,7 @@ export class CacheService {
     // Cheias: início = primeira leitura acima da cota; pico = maior leitura enquanto está aberta; fim = primeira leitura de volta na
     // cota ou abaixo dela. Voltar a passar da cota depois disso é um repique: outra cheia. sumLevel/count acumulam só as leituras
     // acima da cota, para o nível médio real do episódio (nada estimado).
-    type Episode = { startAt: string; endAt: string; peakAt: string; peakLevel: number; startLevel: number; sumLevel: number; count: number };
+    type Episode = { startAt: string; endAt: string; peakAt: string; peakLevel: number; peakSource?: string | null; startLevel: number; sumLevel: number; count: number };
     const events: Array<Episode & { ongoing: boolean }> = [];
     let current: Episode | null = null;
     let prevMs = -Infinity;
@@ -822,7 +822,7 @@ export class CacheService {
       prevMs = ms;
       if (level > floodLevel) {
         if (!current) {
-          current = { startAt: row.recorded_at, endAt: row.recorded_at, peakAt: row.recorded_at, peakLevel: level, startLevel: level, sumLevel: level, count: 1 };
+          current = { startAt: row.recorded_at, endAt: row.recorded_at, peakAt: row.recorded_at, peakLevel: level, peakSource: row.source_origin, startLevel: level, sumLevel: level, count: 1 };
         } else {
           current.endAt = row.recorded_at;
           current.sumLevel += level;
@@ -830,6 +830,7 @@ export class CacheService {
           if (level > current.peakLevel) {
             current.peakLevel = level;
             current.peakAt = row.recorded_at;
+            current.peakSource = row.source_origin;
           }
         }
       } else if (current) {
@@ -852,8 +853,12 @@ export class CacheService {
       const days = Math.floor(durationMs / 86400000);
       const hours = Math.floor((durationMs % 86400000) / 3600000);
       const durationFormatted = days > 0 ? `${days}d ${hours}h` : `${hours}h`;
+      // Evento com UMA só leitura acima da cota (ex.: pico informado pela Prefeitura/Defesa Civil sem medições em volta): duração, nível
+      // médio e elevação não existem (dariam 0 h, o próprio pico e 0 m, que não são fatos), então ficam ausentes (N/D no site).
+      if (e.count < 2) return { ...e, peakSource: e.peakSource ?? undefined };
       return {
         ...e,
+        peakSource: e.peakSource ?? undefined,
         durationFormatted,
         durationDays,
         avgLevel: Number((e.sumLevel / e.count).toFixed(2)),
@@ -887,6 +892,7 @@ export class CacheService {
     type AnaJob = { eventIdx: number; kind: 'rain'; code: string } | { eventIdx: number; kind: 'flow' };
     const jobs: AnaJob[] = [];
     enriched.forEach((e, eventIdx) => {
+      if (e.count < 2) return; // sem janela de tempo medida: chuva e vazão do "evento" não têm o que cobrir
       if (cityBasin === 'taquari') {
         for (const code of TAQUARI_HEADWATER_CODES) jobs.push({ eventIdx, kind: 'rain', code });
       }

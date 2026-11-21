@@ -21,7 +21,7 @@ const PLOT_H = 240; // altura da área das barras (px)
 const SLOT_W = 38; // largura reservada para cada cheia (px): barras próximas umas das outras
 const BAR_W = 14; // barras finas
 
-// Dia do pico (dd/mm) para o rótulo vertical ao lado da barra; vazio se a data não tiver dia.
+// Dia do pico (dd/mm) para o rótulo vertical dentro da barra; vazio se a data não tiver dia.
 const dayLabel = (e: { peakDateTime?: string }) => {
   const m = /^(\d{2})\/(\d{2})\/\d{4}/.exec(e.peakDateTime || '');
   return m ? `${m[1]}/${m[2]}` : '';
@@ -30,12 +30,13 @@ const dayLabel = (e: { peakDateTime?: string }) => {
 const DayTag = ({ e }: { e: { peakDateTime?: string } }) => {
   const d = dayLabel(e);
   return d ? (
-    <span
-      aria-hidden
-      className="absolute bottom-0 whitespace-nowrap pointer-events-none text-[8px] leading-none font-semibold opacity-80"
-      style={{ left: BAR_W + 2, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-    >
-      {d}
+    <span aria-hidden className="absolute inset-x-0 bottom-2 flex justify-center pointer-events-none">
+      <span
+        className="whitespace-nowrap text-[8px] leading-none font-bold text-white"
+        style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)', textShadow: '0 0 2px rgba(0,0,0,0.55)' }}
+      >
+        {d}
+      </span>
     </span>
   ) : null;
 };
@@ -379,16 +380,10 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
                   <div key={v} className="absolute inset-x-0 border-t border-dashed border-[var(--hm-line)]" style={{ bottom: `${pct(v)}%` }} />
                 ))}
                 {showCota && (
-                  <div className="absolute inset-x-0 border-t border-dashed z-[1]" style={{ bottom: `${pct(floodCota)}%`, borderColor: COLOR_RECORD, opacity: 0.9 }}>
-                    <span className="absolute left-1 -top-4 text-[10px] font-extrabold" style={{ color: COLOR_RECORD, textShadow: '0 1px 2px rgba(0,0,0,0.7)' }}>
-                      Cota de inundação {formatLevel(floodCota)} m
-                    </span>
-                  </div>
+                  <div className="absolute inset-x-0 border-t border-dashed z-[1]" style={{ bottom: `${pct(floodCota)}%`, borderColor: COLOR_RECORD, opacity: 0.9 }} />
                 )}
                 {showNow && (
-                  <div className="absolute inset-x-0 border-t border-dashed z-[1]" style={{ bottom: `${pct(now)}%`, borderColor: nowLineColor, opacity: 0.95 }}>
-                    <span className="absolute left-1 -top-4 text-[10px] font-extrabold" style={{ color: nowLineColor, textShadow: '0 1px 2px rgba(0,0,0,0.7)' }}>Agora {formatLevel(now)} m</span>
-                  </div>
+                  <div className="absolute inset-x-0 border-t border-dashed z-[1]" style={{ bottom: `${pct(now)}%`, borderColor: nowLineColor, opacity: 0.95 }} />
                 )}
                 <div className="relative flex h-full items-end">
                   {recent.map((e) => {
@@ -478,6 +473,12 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
         )}
         {sorted.some((e) => e.isRecord) && (
           <span className="flex items-center gap-2"><span className="w-3 h-3 rounded-[3px]" style={{ backgroundColor: COLOR_RECORD }} />Recorde</span>
+        )}
+        {showCota && (
+          <span className="flex items-center gap-2"><span className="w-4 border-t-2 border-dashed" style={{ borderColor: COLOR_RECORD }} />Cota de inundação {formatLevel(floodCota)} m</span>
+        )}
+        {showNow && (
+          <span className="flex items-center gap-2"><span className="w-4 border-t-2 border-dashed" style={{ borderColor: nowLineColor }} />Agora {formatLevel(now)} m</span>
         )}
       </div>
     </>,

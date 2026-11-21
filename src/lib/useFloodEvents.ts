@@ -12,6 +12,9 @@ interface FloodEventRow {
   peakAt: string;
   peakLevel: number;
   ongoing: boolean;
+  /** de onde veio a leitura do pico (ex.: 'Prefeitura de Lajeado / Defesa Civil'); count = leituras acima da cota que formam o evento */
+  peakSource?: string;
+  count?: number;
   durationFormatted?: string;
   durationDays?: number;
   avgLevel?: number;
@@ -31,6 +34,8 @@ interface FloodEventRow {
 // campos medidos de verdade (início, pico, fim) — nada de chuva/vazão/duração estimadas.
 const floodEventRowToEvent = (row: FloodEventRow, city: City): HistoricalFloodEvent => {
   const peak = new Date(row.peakAt);
+  // Pico lançado por uma fonte oficial, com uma só leitura e sem acompanhamento: não há início nem fim medidos (a hora é a do próprio pico)
+  const picoUnico = (row.count ?? 2) < 2 && !row.ongoing;
   const fmt = (iso: string) =>
     new Date(iso)
       .toLocaleString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -48,8 +53,8 @@ const floodEventRowToEvent = (row: FloodEventRow, city: City): HistoricalFloodEv
     maxLevel: Number(row.peakLevel),
     peakDateTime: fmt(row.peakAt),
     shortPeak: fmt(row.peakAt),
-    startDateTime: fmt(row.startAt),
-    endDateTime: row.ongoing ? 'Em acompanhamento' : fmt(row.endAt),
+    startDateTime: picoUnico ? undefined : fmt(row.startAt),
+    endDateTime: picoUnico ? undefined : row.ongoing ? 'Em acompanhamento' : fmt(row.endAt),
     durationFormatted: row.durationFormatted,
     durationDays: row.durationDays,
     avgLevel: row.avgLevel,
@@ -61,6 +66,12 @@ const floodEventRowToEvent = (row: FloodEventRow, city: City): HistoricalFloodEv
     avgFlowM3s: row.avgFlowM3s,
     volumeDischargedBillionM3: row.volumeDischargedBillionM3,
     description: (() => {
+      const cota = `${city.flood_level} m`;
+      // Uma só leitura acima da cota: o pico foi informado por uma fonte oficial, sem medições ao longo do evento no banco
+      if (picoUnico) {
+        const quem = row.peakSource ? `informado por ${row.peakSource}` : 'registrado uma única vez';
+        return `Pico ${quem} (passou da cota de inundação de ${cota}). Não há medições do nível ao longo deste evento no banco do site, por isso duração, nível médio e elevação não são calculados; chuva e vazão também ficam sem registro.`;
+      }
       const parts: string[] = ['Duração, nível médio e elevação vêm das leituras reais do nível durante o evento'];
       if (row.accumulatedRainMm !== undefined) parts.push('a chuva, da medição por pluviômetro nas cabeceiras');
       if (row.avgFlowM3s !== undefined) parts.push('a vazão e o volume, da curva-chave oficial da ANA/CPRM na própria estação');
@@ -69,7 +80,7 @@ const floodEventRowToEvent = (row: FloodEventRow, city: City): HistoricalFloodEv
         row.avgFlowM3s === undefined
           ? ' Vazão e volume não aparecem aqui: esta cidade não tem estação de vazão própria cadastrada.'
           : '';
-      return `Detectado automaticamente pelo monitoramento em tempo real do site (ultrapassou a cota de inundação de ${city.flood_level} m). ${medidos}${faltando}`;
+      return `Enchente detectada pelo monitoramento do site: começa na primeira leitura acima da cota de inundação (${cota}), o pico é acompanhado e ela termina na primeira leitura de volta na cota ou abaixo; voltar a passar da cota depois é outra enchente (repique). ${medidos}${faltando}`;
     })()
   };
 };
