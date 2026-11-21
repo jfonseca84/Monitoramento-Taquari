@@ -46,19 +46,20 @@ interface HourRow {
   level: number | null; // null = sem leitura perto dessa hora (nunca se inventa valor)
 }
 
-// Linhas SEMPRE em horas cheias (21:00, 20:00, 19:00...), da mais recente para a mais antiga.
-// Assim a variação entre duas linhas seguidas é exatamente a da última hora (nunca 15, 20 ou 45 min).
-// A linha mais recente é a última hora cheia já alcançada pela leitura mais nova.
-function hourlyRows(readings: Reading[], now: number = Date.now()): HourRow[] {
-  const points = readings.map((r) => ({ t: new Date(r.recorded_at).getTime(), level: r.level }));
-  if (points.length === 0) return [];
-  const newest = points.reduce((m, p) => (p.t > m ? p.t : m), 0);
-  let anchor = Math.round(newest / HOUR_MS) * HOUR_MS;
-  if (anchor > now) anchor -= HOUR_MS;
+// Horas pesquisadas para trás: o histórico traz ~200 leituras, e as estações que só medem de 3 em 3 h precisam de janela maior
+const SEARCH_HOURS = 36;
+
+interface Point {
+  t: number;
+  level: number;
+}
+
+// Marcas de hora em hora a partir de "anchor" (anchor, anchor-1h, anchor-2h...), cada uma com a leitura mais próxima dentro da tolerância
+function marksFrom(points: Point[], anchor: number): HourRow[] {
   const rows: HourRow[] = [];
-  for (let i = 0; i <= HOURS_TO_SHOW; i++) {
+  for (let i = 0; i <= SEARCH_HOURS; i++) {
     const mark = anchor - i * HOUR_MS;
-    let best: { t: number; level: number } | null = null;
+    let best: Point | null = null;
     for (const p of points) {
       const dist = Math.abs(p.t - mark);
       if (dist <= HOUR_TOLERANCE_MS && (!best || dist < Math.abs(best.t - mark))) best = p;
@@ -66,6 +67,21 @@ function hourlyRows(readings: Reading[], now: number = Date.now()): HourRow[] {
     rows.push({ mark, level: best ? best.level : null });
   }
   return rows;
+}
+
+// Marcas SEMPRE de hora em hora, da mais recente para a mais antiga, para que a variação entre duas linhas seguidas seja exatamente a da última hora
+// (nunca 15, 20 ou 45 min). Preferência pelas horas cheias (21:00, 20:00...). Estações que medem de hora em hora mas em outro minuto (ex.: :30)
+// seguem o minuto da própria leitura mais nova (21:30, 20:30...). Vence a fase que tiver mais horas com leitura nas últimas 12; empate fica com a hora cheia.
+function hourlyRows(readings: Reading[], now: number = Date.now()): HourRow[] {
+  const points: Point[] = readings.map((r) => ({ t: new Date(r.recorded_at).getTime(), level: r.level }));
+  if (points.length === 0) return [];
+  const newest = points.reduce((m, p) => (p.t > m ? p.t : m), 0);
+  let top = Math.round(newest / HOUR_MS) * HOUR_MS;
+  if (top > now) top -= HOUR_MS;
+  const onTheHour = marksFrom(points, top);
+  const ownPhase = marksFrom(points, newest);
+  const covered = (rows: HourRow[]) => rows.slice(0, HOURS_TO_SHOW).filter((r) => r.level !== null).length;
+  return covered(onTheHour) >= covered(ownPhase) ? onTheHour : ownPhase;
 }
 
 // "Nível ao longo do dia": últimas 12 horas cheias (21:00, 20:00...) com leituras reais, mais recentes primeiro
@@ -104,16 +120,22 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
   }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
   const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
-  const rows = (hourly || []).slice(0, HOURS_TO_SHOW).map((r, i, list) => {
-    const d = new Date(r.mark);
-    const time = d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-    const sameDay = d.toLocaleDateString('en-CA', { timeZone: TZ }) === todayKey;
-    const label = sameDay ? time : `${d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${time}`;
-    // Variação na última hora: contra a hora cheia imediatamente anterior (só existe se as duas têm leitura)
-    const older = (hourly || [])[i + 1] ?? list[i + 1];
-    const delta = r.level !== null && older && older.level !== null ? r.level - older.level : null;
-    return { key: `${r.mark}`, label, level: r.level, delta };
-  });
+  // Só aparecem as horas que têm leitura real (nunca se inventa valor). A variação só existe quando a hora imediatamente anterior também tem leitura,
+  // então ela é sempre a da última hora; em estações que só medem de 3 em 3 h as linhas ficam sem variação.
+  const all = hourly || [];
+  const rows = all
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => r.level !== null)
+    .slice(0, HOURS_TO_SHOW)
+    .map(({ r, i }) => {
+      const d = new Date(r.mark);
+      const time = d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+      const sameDay = d.toLocaleDateString('en-CA', { timeZone: TZ }) === todayKey;
+      const label = sameDay ? time : `${d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${time}`;
+      const older = all[i + 1];
+      const delta = older && older.level !== null ? (r.level as number) - older.level : null;
+      return { key: `${r.mark}`, label, level: r.level as number, delta };
+    });
 
   // Barra = nível ÷ cota de inundação (cheia a partir da cota de inundação),
   // na cor da faixa da leitura: inundação, alerta, atenção ou normal
