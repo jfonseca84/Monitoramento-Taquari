@@ -118,3 +118,35 @@ export function hourlyTable(hourly: HourRow[]): HourTableRow[] {
       return { mark: r.mark, level: r.level as number, delta, carried, carriedFrom: r.carriedFrom };
     });
 }
+
+export interface LastChange {
+  /** Variação (m) entre as duas últimas medições válidas */
+  delta: number;
+  /** Intervalo real entre elas (ms) */
+  gapMs: number;
+  fromMs: number;
+  toMs: number;
+}
+
+/**
+ * Variação entre a ÚLTIMA medição válida e a medição anterior (pelo menos 30 min antes), com o intervalo real entre as duas.
+ * Serve às réguas que não têm duas leituras com 1 hora entre elas (medem de 3 em 3 h, 2 vezes ao dia ou pararam): em vez de esconder
+ * a variação, mostra a última que foi medida e quanto tempo ela cobre. Nada é estimado; null só quando há uma leitura só.
+ */
+export function lastMeasuredChange(readings: Reading[]): LastChange | null {
+  const pts = readings
+    .map((r) => ({ t: new Date(r.recorded_at).getTime(), level: r.level }))
+    .filter((p) => Number.isFinite(p.t))
+    .sort((a, b) => a.t - b.t);
+  if (pts.length < 2) return null;
+  const last = pts[pts.length - 1];
+  let prev: { t: number; level: number } | null = null;
+  for (let i = pts.length - 2; i >= 0; i--) {
+    if (last.t - pts[i].t >= 30 * 60 * 1000) {
+      prev = pts[i];
+      break;
+    }
+  }
+  if (!prev) return null;
+  return { delta: last.level - prev.level, gapMs: last.t - prev.t, fromMs: prev.t, toMs: last.t };
+}
