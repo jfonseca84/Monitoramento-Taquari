@@ -4,12 +4,72 @@ import { City } from '../types';
 import { ChevronDown, ArrowLeft } from 'lucide-react';
 import { BASIN_LABELS, BASIN_STATIONS, BasinKey, CABECEIRAS_ENABLED, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel } from './homeTheme';
 import { ConnectionStatusType } from '../lib/supabase';
-import { DAM_LOCATIONS, DamFlow, damFlowFmt } from '../data/damsData';
-import { HeadwaterRainSummary, rainFmt } from '../data/headwaterRainData';
+import { DAM_LOCATIONS, DamFlow, damFlowFmt, fetchDamHistory } from '../data/damsData';
+import { HeadwaterRainSummary, rainFmt, fetchWeatherHistory } from '../data/headwaterRainData';
 import { fetchHourlyReadings, hourChangeSummary, HourChange } from '../lib/hourlyLevels';
 
 // Variação da última hora por estação, guardada enquanto a leitura dela não mudar (chave: id + atualização + nível)
 const HOUR_CHANGE_CACHE = new Map<string, HourChange>();
+
+// Valor da linha do histórico que está 1 hora antes de "atMs" (tolerância de 15 min); null se não houver. Serve às abas Barragens e Chuva na bacia.
+function valueOneHourBefore<T extends { recorded_at: string }>(rows: T[], atMs: number, pick: (r: T) => number | null): number | null {
+  let best: { d: number; v: number } | null = null;
+  for (const r of rows) {
+    const d = Math.abs(new Date(r.recorded_at).getTime() - (atMs - 3_600_000));
+    const v = pick(r);
+    if (d <= 15 * 60_000 && v !== null && Number.isFinite(v) && (!best || d < best.d)) best = { d, v };
+  }
+  return best ? best.v : null;
+}
+const PREV_HOUR_CACHE = new Map<string, number | null>();
+
+interface RowTrend { glyph: string; color: string; dim?: boolean; title?: string; label?: string }
+interface RowDelta { text: React.ReactNode; color: string; dim?: boolean; title?: string }
+
+// Duas linhas de cada item do menu, em colunas fixas para tudo ficar alinhado entre as estações:
+//  linha 1: nome;
+//  linha 2: triângulo (sobe/desce; no lugar da bolinha de situação, que só aparece quando não há variação) | nível | barrinha | variação, em colunas de largura fixa; os números CENTRALIZADOS dentro de cada coluna.
+// A largura do menu não muda: as colunas têm largura fixa e pequena.
+const MenuRowLines: React.FC<{
+  name: string;
+  trend: RowTrend | null;
+  dotColor: string;
+  dotTitle?: string;
+  value: React.ReactNode;
+  delta: RowDelta | null;
+  levelW: number;
+  deltaW: number;
+}> = ({ name, trend, dotColor, dotTitle, value, delta, levelW, deltaW }) => (
+  <>
+    <span className="flex items-center max-w-full min-w-0">
+      <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{name}</span>
+    </span>
+    <span className="grid items-center w-full min-w-0" style={{ gridTemplateColumns: `8px ${levelW}px 1px ${deltaW}px`, columnGap: 4 }}>
+      {trend ? (
+        <span
+          className={`text-[10px] leading-none text-center ${trend.dim ? 'opacity-60' : ''}`}
+          style={{ color: trend.color }}
+          title={trend.title}
+          aria-label={trend.label}
+        >
+          {trend.glyph}
+        </span>
+      ) : (
+        <span className="w-[7px] h-[7px] rounded-full" style={{ backgroundColor: dotColor }} title={dotTitle} />
+      )}
+      <span className="justify-self-center text-center whitespace-nowrap tabular-nums max-w-full overflow-hidden text-ellipsis">{value}</span>
+      <span className={`w-px h-[13px] bg-current ${delta ? 'opacity-30' : 'opacity-0'}`} aria-hidden />
+      <span
+        className={`text-center whitespace-nowrap tabular-nums font-extrabold tracking-[-0.02em] ${delta?.dim ? 'opacity-60' : ''}`}
+        style={{ color: delta?.color }}
+        title={delta?.title}
+      >
+        {delta?.text}
+      </span>
+    </span>
+  </>
+);
+
 
 interface CitySidebarProps {
   cities: City[];
@@ -183,6 +243,65 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   const cabeceiraCities = cabeceirasActive ? cities.filter((c) => c.active !== false && c.basin_section === 'cabeceira') : [];
   const currentHeadwaterRain = cabeceirasActive ? headwaterRain.find((h) => h.cityId === currentCity.id) || null : null;
 
+  // Hora anterior (para a tendência): vazão de cada barragem (Barragens) e chuva da hora anterior de cada estação (Chuva na bacia).
+  // Leituras horárias que o servidor já guarda; busca em lotes e guarda enquanto a leitura não mudar.
+  const [damPrev, setDamPrev] = useState<Record<string, number | null>>({});
+  const damsKey = damsActive ? damFlows.map((f) => `${f.stationCode}:${f.recordedAt ?? ''}`).join('|') : '';
+  useEffect(() => {
+    if (!damsActive) return;
+    let alive = true;
+    (async () => {
+      const next: Record<string, number | null> = {};
+      for (const dam of DAM_LOCATIONS) {
+        const flow = damFlows.find((f) => f.stationCode === dam.stationCode);
+        if (!flow || !flow.recordedAt) continue;
+        const k = `dam:${dam.stationCode}:${flow.recordedAt}`;
+        if (!PREV_HOUR_CACHE.has(k)) {
+          const rows = await fetchDamHistory(dam.stationCode);
+          PREV_HOUR_CACHE.set(k, rows.length ? valueOneHourBefore(rows, new Date(flow.recordedAt).getTime(), (r) => r.vazao_defluente) : null);
+        }
+        next[dam.stationCode] = PREV_HOUR_CACHE.get(k) ?? null;
+      }
+      if (alive) setDamPrev(next);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [damsKey]);
+
+  const [rainPrev, setRainPrev] = useState<Record<string, number | null>>({});
+  const rainKey = cabeceirasActive ? headwaterRain.map((h) => `${h.cityId}:${h.recordedAt ?? ''}`).join('|') : '';
+  useEffect(() => {
+    if (!cabeceirasActive) return;
+    let alive = true;
+    (async () => {
+      const list = headwaterRain.filter((h) => h.recordedAt);
+      const keyOf = (h: HeadwaterRainSummary) => `rain:${h.cityId}:${h.recordedAt}`;
+      const publish = () => {
+        const next: Record<string, number | null> = {};
+        for (const h of list) if (PREV_HOUR_CACHE.has(keyOf(h))) next[h.cityId] = PREV_HOUR_CACHE.get(keyOf(h)) ?? null;
+        setRainPrev(next);
+      };
+      publish();
+      const todo = list.filter((h) => !PREV_HOUR_CACHE.has(keyOf(h)));
+      for (let i = 0; i < todo.length; i += 6) {
+        await Promise.all(
+          todo.slice(i, i + 6).map(async (h) => {
+            const rows = await fetchWeatherHistory(h.cityId);
+            PREV_HOUR_CACHE.set(keyOf(h), rows.length ? valueOneHourBefore(rows, new Date(h.recordedAt as string).getTime(), (r) => r.rain_1h_mm) : null);
+          })
+        );
+        if (!alive) return;
+        publish();
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rainKey]);
+
   // Painel/gaveta de estações (toque-fora-fecha + lista). No computador é a coluna normal da
   // direita (renderizada no lugar); no celular vira uma gaveta "fixed" — indo por portal direto
   // pro <body> pra garantir que "fixed" seja relativo à tela mesmo dentro de ancestrais com
@@ -326,6 +445,12 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const status = flow?.status ?? 'indisponivel';
           const selectedBg = status !== 'normal' && status !== 'indisponivel' ? DAM_STATUS_DOT[status] : 'var(--hm-sel-bg)';
           const selectedInk = status !== 'normal' && status !== 'indisponivel' ? STATUS_INK.atencao : 'var(--hm-sel-text)';
+          // Variação REAL da vazão na última hora (leitura horária da barragem menos a da hora anterior); sem a hora anterior, não mostra variação
+          const dPrev = damPrev[dam.stationCode];
+          const dDelta = flow && typeof flow.vazaoM3s === 'number' && typeof dPrev === 'number' ? flow.vazaoM3s - dPrev : null;
+          const dUp = dDelta !== null && dDelta > 0.05;
+          const dDown = dDelta !== null && dDelta < -0.05;
+          const dColor = on ? 'inherit' : dUp ? '#F2A65A' : dDown ? '#7DCB9A' : 'var(--hm-soft)';
           return (
             <button
               key={dam.name}
@@ -339,17 +464,16 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                 on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }`}
             >
-              <span className="flex items-center gap-[5px] max-w-full min-w-0">
-                <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{dam.name}</span>
-              </span>
-              <span className="flex items-center gap-1.5 max-w-full min-w-0">
-                <span
-                  className="w-[7px] h-[7px] rounded-full shrink-0"
-                  style={on ? { backgroundColor: selectedInk } : { backgroundColor: DAM_STATUS_DOT[status] }}
-                  title={status}
-                />
-                <span className="text-[10px] opacity-65 whitespace-nowrap overflow-hidden text-ellipsis min-w-0 notranslate" translate="no">{dam.municipality}</span>
-              </span>
+              <MenuRowLines
+                name={dam.name}
+                trend={dDelta !== null ? { glyph: dUp ? '▲' : dDown ? '▼' : '■', color: dColor, title: 'Variação da vazão na última hora', label: dUp ? 'vazão subindo' : dDown ? 'vazão descendo' : 'vazão estável' } : null}
+                dotColor={on ? selectedInk : DAM_STATUS_DOT[status]}
+                dotTitle={status}
+                value={<span className="text-[13px] font-light" title="Vazão defluente (m³/s)">{damFlowFmt(flow?.vazaoM3s ?? null)}</span>}
+                delta={dDelta !== null ? { text: <span className="text-[12px]">{`${dUp ? '+' : ''}${damFlowFmt(dDelta)}`}</span>, color: dColor, title: 'Variação da vazão na última hora (m³/s)' } : null}
+                levelW={38}
+                deltaW={36}
+              />
             </button>
           );
         })}
@@ -358,6 +482,12 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const on = isSelected(city);
           const rain = headwaterRain.find((h) => h.cityId === city.id) || null;
           const dot = rainDot(rain?.rain24h ?? null);
+          // Chuva da última hora e a tendência em relação à hora anterior (mais chuva ▲, menos chuva ▼; sem triângulo quando igual ou sem a hora anterior)
+          const r1 = rain?.rain1h ?? null;
+          const rP = rainPrev[city.id];
+          const rUp = r1 !== null && typeof rP === 'number' && r1 > rP + 0.05;
+          const rDown = r1 !== null && typeof rP === 'number' && r1 < rP - 0.05;
+          const rColor = on ? 'inherit' : rUp ? '#F2A65A' : rDown ? '#7DCB9A' : 'var(--hm-soft)';
           return (
             <button
               key={city.id}
@@ -371,15 +501,28 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                 on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }`}
             >
-              <span className="flex items-center gap-[5px] max-w-full min-w-0">
-                <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{city.name}</span>
-              </span>
-              <span className="flex items-center gap-1.5 max-w-full min-w-0">
-                <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: dot }} />
-                <span className="text-[10px] opacity-65 whitespace-nowrap overflow-hidden text-ellipsis min-w-0">
-                  {rainFmt(rain?.rain24h ?? null)} mm (24h)
-                </span>
-              </span>
+              <MenuRowLines
+                name={city.name}
+                trend={rUp || rDown ? { glyph: rUp ? '▲' : '▼', color: rColor, title: 'Chuva da última hora em relação à hora anterior', label: rUp ? 'chovendo mais' : 'chovendo menos' } : null}
+                dotColor={dot}
+                value={<span className="text-[9.5px] opacity-65">{rainFmt(rain?.rain24h ?? null)} mm/24h</span>}
+                delta={
+                  r1 !== null
+                    ? {
+                        text: (
+                          <>
+                            <span className="text-[13px]">{rainFmt(r1)}</span>
+                            <span className="text-[8px] font-semibold opacity-70"> mm/h</span>
+                          </>
+                        ),
+                        color: rColor,
+                        title: 'Chuva na última hora (mm)'
+                      }
+                    : null
+                }
+                levelW={54}
+                deltaW={40}
+              />
             </button>
           );
         })}
@@ -420,40 +563,16 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                 on ? 'pl-6 max-lg:pl-5' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }${idx < stations.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
-              <span className="flex items-center gap-[5px] max-w-full min-w-0">
-                <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{city.name}</span>
-                {hasChange && (
-                  <span
-                    className={`shrink-0 text-[10px] leading-none ${chDim ? 'opacity-60' : ''}`}
-                    style={{ color: chColor }}
-                    title={chTitle}
-                    aria-label={chUp ? 'subindo' : chDown ? 'descendo' : 'estável'}
-                  >
-                    {chUp ? '▲' : chDown ? '▼' : '■'}
-                  </span>
-                )}
-              </span>
-              <span className="flex items-center gap-1.5 max-w-full min-w-0">
-                <span
-                  className="w-[7px] h-[7px] rounded-full shrink-0"
-                  style={on ? { backgroundColor: selectedInk } : { backgroundColor: dotColor(city) }}
-                  title={city.status_level || undefined}
-                />
-                <span className="text-[15px] font-light shrink-0 whitespace-nowrap">{formatLevel(city.current_level)} m</span>
-                {hasChange && (
-                  <>
-                    <span className="w-px h-[13px] shrink-0 bg-current opacity-30" aria-hidden />
-                    <span
-                      className={`text-[14px] font-extrabold shrink-0 whitespace-nowrap tracking-[-0.02em] ${chDim ? 'opacity-60' : ''}`}
-                      style={{ color: chColor }}
-                      title={chTitle}
-                    >
-                      {chUp ? '+' : ''}
-                      {formatLevel(chDelta)}
-                    </span>
-                  </>
-                )}
-              </span>
+              <MenuRowLines
+                name={city.name}
+                trend={hasChange ? { glyph: chUp ? '▲' : chDown ? '▼' : '■', color: chColor, dim: chDim, title: chTitle, label: chUp ? 'subindo' : chDown ? 'descendo' : 'estável' } : null}
+                dotColor={on ? selectedInk : dotColor(city)}
+                dotTitle={city.status_level || undefined}
+                value={<span className="text-[14px] font-light">{formatLevel(city.current_level)} m</span>}
+                delta={hasChange ? { text: <span className="text-[13px]">{`${chUp ? '+' : ''}${formatLevel(chDelta)}`}</span>, color: chColor, dim: chDim, title: chTitle } : null}
+                levelW={58}
+                deltaW={36}
+              />
             </button>
           );
         })}
