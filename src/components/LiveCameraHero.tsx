@@ -248,6 +248,18 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   const isDown = rate !== null && rate < -0.005;
   const trendArrow = isUp ? '▲' : isDown ? '▼' : '■';
   const trendColor = isUp ? 'var(--hero-up)' : isDown ? 'var(--hero-down)' : 'var(--hm-text)';
+  // Frase de apoio dentro do card da situação
+  const statusNote = semCotas
+    ? 'Régua sem cotas de referência'
+    : status === 'normal'
+      ? 'Nível abaixo da cota de atenção'
+      : status === 'atencao'
+        ? 'Nível acima da cota de atenção'
+        : status === 'alerta'
+          ? 'Nível acima da cota de alerta'
+          : status === 'inundacao'
+            ? 'Nível acima da cota de inundação'
+            : '';
   // Número em cima e a unidade (M/H) embaixo, centralizados
   const rateNum = rate !== null ? `${isUp ? '+' : ''}${formatLevel(rate)}` : '--';
   const rateUnit = rate !== null && !hasHourly ? 'm' : 'm/h';
@@ -324,39 +336,43 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         <div className={`flex w-full flex-col gap-2 sm:flex-row sm:gap-0 sm:rounded-[4px] sm:shadow-[0_3px_10px_rgba(15,23,42,0.3)] ${upstreamStations.length > 0 ? 'max-w-[640px] [@media(max-height:820px)_and_(min-width:640px)]:max-w-[540px]' : 'max-w-[440px]'} ${status === 'inundacao' ? 'flood-badge-wave-sm' : ''}`}>
         <div className={`flex w-full rounded-[4px] shadow-[0_3px_10px_rgba(15,23,42,0.3)] sm:contents ${status === 'inundacao' ? 'flood-badge-wave-xs' : ''}`}>
           <div
-            className="flex-1 basis-0 min-w-[110px] flex items-center justify-center text-center gap-2.5 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
+            className="flex-1 basis-0 min-w-[110px] flex flex-col items-center justify-center text-center gap-0.5 px-3.5 py-3 [@media(max-height:820px)]:py-2.5 rounded-l-[4px]"
             style={
               status && !semCotas
                 ? { backgroundColor: STATUS_COLORS[status], color: STATUS_INK[status] }
                 : { backgroundColor: 'var(--hm-line)', color: 'var(--hm-text)' }
             }
           >
-            {semCotas ? 'Sem cotas' : status ? STATUS_LABELS[status] : '--'}
+            <span className="text-[9px] font-extrabold uppercase tracking-[0.06em] leading-tight opacity-70">Situação</span>
+            <span className="text-sm font-extrabold uppercase tracking-[0.03em]">{semCotas ? 'Sem cotas' : status ? STATUS_LABELS[status] : '--'}</span>
+            <span className="text-[10px] font-semibold leading-tight opacity-80" data-testid="status-note">{statusNote}</span>
           </div>
           <div
-            className={`shrink-0 sm:w-[176px] min-w-[150px] px-3 py-3 [@media(max-height:820px)]:py-2.5 [@media(max-height:820px)_and_(min-width:640px)]:w-[148px] [@media(max-height:820px)_and_(min-width:640px)]:min-w-[140px] [@media(max-height:820px)_and_(min-width:640px)]:px-2 [@media(max-height:820px)_and_(min-width:640px)]:py-2 flex flex-col items-center justify-center gap-0.5 text-center font-extrabold uppercase bg-[var(--hm-chip)] whitespace-nowrap ${upstreamStations.length > 0 ? 'max-sm:flex-1 max-sm:rounded-r-[4px]' : 'flex-1 rounded-r-[4px]'}`}
-            style={{ color: trendColor }}
+            className={`shrink-0 sm:w-[176px] min-w-[150px] px-3 py-3 [@media(max-height:820px)]:py-2.5 [@media(max-height:820px)_and_(min-width:640px)]:w-[148px] [@media(max-height:820px)_and_(min-width:640px)]:min-w-[140px] [@media(max-height:820px)_and_(min-width:640px)]:px-2 [@media(max-height:820px)_and_(min-width:640px)]:py-2 flex flex-col items-center justify-center gap-0.5 text-center font-extrabold uppercase bg-[#1F2A3D] text-white whitespace-nowrap ${upstreamStations.length > 0 ? 'max-sm:flex-1 max-sm:rounded-r-[4px]' : 'flex-1 rounded-r-[4px]'}`}
           >
+            <span className="text-[9px] font-extrabold tracking-[0.06em] leading-tight text-[#9FB3CC]">Variação</span>
             <span className="flex items-center justify-center gap-2 leading-none">
-              <span className="text-[16px] [@media(max-height:820px)_and_(min-width:640px)]:text-[14px]" aria-hidden="true">{trendArrow}</span>
+              <span className="text-[16px] [@media(max-height:820px)_and_(min-width:640px)]:text-[14px]" style={{ color: isUp ? '#F2A65A' : isDown ? '#7DCB9A' : '#A9BBD3' }} aria-hidden="true">{trendArrow}</span>
               <span className="text-[21px] [@media(max-height:820px)_and_(min-width:640px)]:text-[18px] tracking-[0.01em]">{rateNum}</span>
               <span className="text-[12px] [@media(max-height:820px)_and_(min-width:640px)]:text-[11px] tracking-[0.06em] self-end pb-[3px]">{rateUnit}</span>
             </span>
-            {noRecent && hourInfo.newest !== null && (
-              <span className="block whitespace-normal text-center text-[11px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="no-recent-reading">
+            {noRecent && hourInfo.newest !== null ? (
+              <span className="block whitespace-normal text-center text-[10px] leading-tight font-semibold normal-case tracking-normal text-[#A9BBD3]" data-testid="no-recent-reading">
                 sem leitura na última hora
               </span>
-            )}
-            {showUntil && hasHourly && hourInfo.deltaMark !== null && (
-              <span className="block whitespace-normal text-center text-[11px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="delta-until">
+            ) : showUntil && hasHourly && hourInfo.deltaMark !== null ? (
+              <span className="block whitespace-normal text-center text-[10px] leading-tight font-semibold normal-case tracking-normal text-[#A9BBD3]" data-testid="delta-until">
                 medição das {fmtWhen(hourInfo.deltaMark).replace(/:00$/, 'h').replace(':', 'h')}
               </span>
-            )}
-            {spanChange && (
-              <span className="block whitespace-normal text-center text-[11px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="delta-span">
+            ) : spanChange ? (
+              <span className="block whitespace-normal text-center text-[10px] leading-tight font-semibold normal-case tracking-normal text-[#A9BBD3]" data-testid="delta-span">
                 em {gapLabel(spanChange.gapMs)} · até {fmtWhen(spanChange.toMs)}
               </span>
-            )}
+            ) : rate !== null ? (
+              <span className="block whitespace-normal text-center text-[10px] leading-tight font-semibold normal-case tracking-normal text-[#A9BBD3]" data-testid="trend-note">
+                {isUp ? 'Rio subindo' : isDown ? 'Rio descendo' : 'Rio estável'}
+              </span>
+            ) : null}
           </div>
         </div>
           {upstreamStations.length > 0 && <UpstreamRiseCard stations={upstreamStations} changes={upstreamChanges} />}
