@@ -101,8 +101,13 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   const [maxToday, setMaxToday] = useState<number | null>(null);
   // Última medição gravada em river_levels (hora real da leitura exibida)
   const [latestReading, setLatestReading] = useState<LatestReading | null>(null);
-  // Variação real da última hora (m); null = sem leitura da hora anterior
-  const [hourDelta, setHourDelta] = useState<number | null>(null);
+  // Variação real da última hora (m) e de qual hora ela é; newest = medição mais nova da régua (ms)
+  const [hourInfo, setHourInfo] = useState<{ delta: number | null; deltaMark: number | null; isLatestRow: boolean; newest: number | null }>({
+    delta: null,
+    deltaMark: null,
+    isLatestRow: true,
+    newest: null
+  });
   // Vazão real do rio (ANA), quando a cidade tem código de estação cadastrado (hoje só Lajeado)
   const [riverFlow, setRiverFlow] = useState<RiverFlowReading[]>([]);
   const refreshTick = useRefreshTick();
@@ -151,10 +156,20 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   // Variação da última hora: calculada com as mesmas leituras e a mesma regra da tabela "Nível ao longo do dia" (src/lib/hourlyLevels.ts)
   useEffect(() => {
     let isMounted = true;
-    setHourDelta(null);
+    setHourInfo({ delta: null, deltaMark: null, isLatestRow: true, newest: null });
     fetchHourlyReadings(selectedCity.id, `${selectedCity.updated_at ?? ''}|${selectedCity.current_level}`).then((readings) => {
       if (!isMounted) return;
-      setHourDelta(readings ? (hourlyTable(hourlyRows(readings))[0]?.delta ?? null) : null);
+      if (!readings || readings.length === 0) return;
+      const table = hourlyTable(hourlyRows(readings));
+      // A variação mostrada é a da primeira linha da tabela que tem variação real (a primeira, quando a régua está em dia)
+      const withDelta = table.find((r) => r.delta !== null);
+      const newest = readings.reduce((m, r) => Math.max(m, new Date(r.recorded_at).getTime()), 0);
+      setHourInfo({
+        delta: withDelta ? withDelta.delta : null,
+        deltaMark: withDelta ? withDelta.mark : null,
+        isLatestRow: !!withDelta && withDelta === table[0],
+        newest: newest > 0 ? newest : null
+      });
     });
     return () => {
       isMounted = false;
@@ -180,7 +195,23 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
 
   // Tendência: variação REAL da última hora = a mesma da primeira linha da tabela "Nível ao longo do dia" (diferença entre duas leituras
   // medidas com 1 hora entre elas). Nunca usa a taxa calculada pelo coletor nem estimativa: sem leitura da hora anterior, mostra "--".
-  const rate = hourDelta;
+  // Régua sem medição há 3 h ou mais: mostra a última variação medida COM o horário dela e o aviso "Desatualizado" (nunca esconde nem estima).
+  // 3 h porque estações da ANA que medem de hora em hora chegam com 1 a 2,5 h de atraso normalmente.
+  const STALE_MEASURE_MS = 3 * 60 * 60 * 1000;
+  const rate = hourInfo.delta;
+  const measureAgeMs = hourInfo.newest !== null ? Date.now() - hourInfo.newest : null;
+  const measureStale = measureAgeMs !== null && measureAgeMs >= STALE_MEASURE_MS;
+  const showUntil = hourInfo.deltaMark !== null && (measureStale || !hourInfo.isLatestRow);
+  const fmtWhen = (ms: number) => {
+    const d = new Date(ms);
+    const time = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+    const sameDay = d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) === new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    return sameDay ? time : `${d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })} ${time}`;
+  };
+  const ageLabel = (ms: number) => {
+    const h = Math.floor(ms / 3_600_000);
+    return h >= 48 ? `há ${Math.floor(h / 24)} dias` : `há ${h} h`;
+  };
   const isUp = rate !== null && rate > 0.005;
   const isDown = rate !== null && rate < -0.005;
   const trendArrow = isUp ? '▲' : isDown ? '▼' : '■';
@@ -264,12 +295,24 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
             style={{ color: trendColor }}
           >
             {trendArrow} {rateStr}
+            {showUntil && hourInfo.deltaMark !== null && (
+              <span className="block text-[11px] font-semibold normal-case tracking-normal opacity-80" data-testid="delta-until">
+                variação até {fmtWhen(hourInfo.deltaMark)}
+              </span>
+            )}
           </div>
         </div>
 
         <div className={`text-[15px] [@media(min-width:640px)_and_(min-height:821px)]:-mt-3 ${MUTED}`}>
           {readingLabel}
         </div>
+
+        {/* Só quando o aviso de consulta desatualizada (acima) não aparece: régua parada com a consulta do site em dia diria "Atualizado às..." sem este aviso */}
+        {measureStale && !checkState.stale && hourInfo.newest !== null && measureAgeMs !== null && (
+          <div className="text-[13px] font-semibold leading-snug text-[#F2A65A]" data-testid="stale-measure">
+            Desatualizado · última medição às {fmtWhen(hourInfo.newest)} ({ageLabel(measureAgeMs)})
+          </div>
+        )}
 
         {checkState.stale && checkState.measureLine && (
           <div className={`text-[13px] leading-snug ${MUTED}`} data-testid="measure-line">{checkState.measureLine}</div>
