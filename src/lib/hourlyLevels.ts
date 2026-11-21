@@ -41,7 +41,7 @@ interface Point {
 // Leituras brutas de river_levels pelo endpoint de histórico que o worker já expõe.
 // timeframe=7d traz as ~200 leituras mais recentes (mais de 13 h, que é o que a tabela horária precisa);
 // "all" traz as mais recentes existentes (estação parada há dias).
-async function fetchReadings(cityId: string, timeframe: '7d' | 'all', version?: number | string): Promise<Reading[] | null> {
+async function fetchReadings(cityId: string, timeframe: '7d' | '12h' | 'all', version?: number | string): Promise<Reading[] | null> {
   try {
     const res = await fetch(
       `/api/history?cityId=${encodeURIComponent(cityId)}&timeframe=${timeframe}&v=${encodeURIComponent(String(version ?? ''))}`
@@ -58,8 +58,8 @@ async function fetchReadings(cityId: string, timeframe: '7d' | 'all', version?: 
 }
 
 /** Leituras reais da estação; null = endpoint indisponível (quem chama decide a alternativa) */
-export async function fetchHourlyReadings(cityId: string, version?: number | string): Promise<Reading[] | null> {
-  let readings = await fetchReadings(cityId, '7d', version);
+export async function fetchHourlyReadings(cityId: string, version?: number | string, windowTf: '7d' | '12h' = '7d'): Promise<Reading[] | null> {
+  let readings = await fetchReadings(cityId, windowTf, version);
   // Sem leitura recente (estação parada): usa as mais recentes que existirem
   if (readings && readings.length === 0) readings = await fetchReadings(cityId, 'all', version);
   return readings;
@@ -149,4 +149,24 @@ export function lastMeasuredChange(readings: Reading[]): LastChange | null {
   }
   if (!prev) return null;
   return { delta: last.level - prev.level, gapMs: last.t - prev.t, fromMs: prev.t, toMs: last.t };
+}
+
+export interface HourChange {
+  /** Variação (m) a mostrar; null só quando a régua tem uma única leitura */
+  delta: number | null;
+  /** true = não existe variação de 1 hora; é a das duas últimas medições (intervalo em gapMs) */
+  viaSpan: boolean;
+  gapMs: number | null;
+  /** medição mais nova da régua (ms) */
+  newest: number | null;
+}
+
+/** Resumo para listas (menu de estações): a mesma variação que o topo e a tabela mostram, sem texto de apoio */
+export function hourChangeSummary(readings: Reading[]): HourChange {
+  const newest = readings.reduce((m, r) => Math.max(m, new Date(r.recorded_at).getTime() || 0), 0);
+  const table = hourlyTable(hourlyRows(readings));
+  const withDelta = table.find((r) => r.delta !== null);
+  if (withDelta) return { delta: withDelta.delta, viaSpan: false, gapMs: null, newest: newest || null };
+  const span = lastMeasuredChange(readings);
+  return { delta: span ? span.delta : null, viaSpan: !!span, gapMs: span ? span.gapMs : null, newest: newest || null };
 }
