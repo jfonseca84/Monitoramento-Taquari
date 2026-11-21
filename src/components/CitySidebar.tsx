@@ -392,6 +392,21 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const selectedBg = hasAlert ? STATUS_COLORS[city.status_level!] : 'var(--hm-sel-bg)';
           const selectedInk = hasAlert ? STATUS_INK[city.status_level!] : 'var(--hm-sel-text)';
 
+          // Variação real da última hora (mesma regra do topo e da tabela). Sem variação de 1 h, a das duas últimas medições (com o intervalo na dica).
+          // Triângulo ao lado do nome (sobe/desce) e o número, com sinal, depois de uma barrinha ao lado do nível.
+          const ch = hourChanges[city.id];
+          const hasChange = !!ch && ch.delta !== null;
+          const chDelta = hasChange ? (ch.delta as number) : 0;
+          const chUp = hasChange && chDelta > 0.005;
+          const chDown = hasChange && chDelta < -0.005;
+          const chStale = !!ch && ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
+          const chColor = on ? 'inherit' : chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const chHours = ch && ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
+          const chTitle = ch
+            ? `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${chHours} h)` : 'Variação na última hora'}${chStale ? ' · régua desatualizada' : ''}`
+            : undefined;
+          const chDim = !!ch && (chStale || ch.viaSpan);
+
           return (
             <button
               key={city.id}
@@ -407,6 +422,16 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
             >
               <span className="flex items-center gap-[5px] max-w-full min-w-0">
                 <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{city.name}</span>
+                {hasChange && (
+                  <span
+                    className={`shrink-0 text-[10px] leading-none ${chDim ? 'opacity-60' : ''}`}
+                    style={{ color: chColor }}
+                    title={chTitle}
+                    aria-label={chUp ? 'subindo' : chDown ? 'descendo' : 'estável'}
+                  >
+                    {chUp ? '▲' : chDown ? '▼' : '■'}
+                  </span>
+                )}
               </span>
               <span className="flex items-center gap-1.5 max-w-full min-w-0">
                 <span
@@ -415,27 +440,19 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                   title={city.status_level || undefined}
                 />
                 <span className="text-[15px] font-light shrink-0 whitespace-nowrap">{formatLevel(city.current_level)} m</span>
-                {(() => {
-                  // Variação real da última hora (mesma regra do topo e da tabela). Sem variação de 1 h, a das duas últimas medições (com o intervalo na dica).
-                  const ch = hourChanges[city.id];
-                  if (!ch || ch.delta === null) return null;
-                  const up = ch.delta > 0.005;
-                  const down = ch.delta < -0.005;
-                  const stale = ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
-                  const color = on ? 'inherit' : up ? '#F2A65A' : down ? '#7DCB9A' : 'var(--hm-soft)';
-                  const hours = ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
-                  const title = `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${hours} h)` : 'Variação na última hora'}${stale ? ' · régua desatualizada' : ''}`;
-                  return (
+                {hasChange && (
+                  <>
+                    <span className="w-px h-[13px] shrink-0 bg-current opacity-30" aria-hidden />
                     <span
-                      className={`text-[14px] font-extrabold shrink-0 whitespace-nowrap tracking-[-0.02em] ${stale || ch.viaSpan ? 'opacity-60' : ''}`}
-                      style={{ color }}
-                      title={title}
+                      className={`text-[14px] font-extrabold shrink-0 whitespace-nowrap tracking-[-0.02em] ${chDim ? 'opacity-60' : ''}`}
+                      style={{ color: chColor }}
+                      title={chTitle}
                     >
-                      {up ? '▲ +' : down ? '▼ ' : '■ '}
-                      {formatLevel(ch.delta)}
+                      {chUp ? '+' : ''}
+                      {formatLevel(chDelta)}
                     </span>
-                  );
-                })()}
+                  </>
+                )}
               </span>
             </button>
           );
