@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ReadingSourceNote } from './ReadingSourceNote';
 import { Timeframe, ChartDataPoint, City } from '../types';
 import { getCityThresholds } from '../data/cityThresholds';
-import { SURFACE_A, MUTED, SECTION_PAD, STATUS_COLORS, formatLevel, isRealHistory, isValidNumber } from './homeTheme';
+import { SURFACE_A, MUTED, SECTION_PAD, STATUS_COLORS, formatLevel, isRealHistory } from './homeTheme';
+import { HourRow, fetchHourlyReadings, hourlyRows, hourlyTable } from '../lib/hourlyLevels';
 
 interface LevelChartProps {
   selectedCity: City;
@@ -11,62 +12,7 @@ interface LevelChartProps {
   setTimeframe: (tf: Timeframe) => void;
 }
 
-interface Reading {
-  level: number;
-  recorded_at: string;
-}
-
-const HOURS_TO_SHOW = 12;
 const TZ = 'America/Sao_Paulo';
-const HOUR_MS = 60 * 60 * 1000;
-// A fonte mede de 15 em 15 min: a linha de cada hora cheia usa a leitura mais próxima dela, até 15 min de distância
-const HOUR_TOLERANCE_MS = 15 * 60 * 1000;
-
-// Leituras brutas de river_levels pelo endpoint de histórico que o worker já expõe.
-// timeframe=7d traz as ~200 leituras mais recentes (mais de 13 h, que é o que a tabela horária precisa);
-// "all" traz as mais recentes existentes (estação parada há dias).
-async function fetchReadings(cityId: string, timeframe: '7d' | 'all', version?: number | string): Promise<Reading[] | null> {
-  try {
-    const res = await fetch(
-      `/api/history?cityId=${encodeURIComponent(cityId)}&timeframe=${timeframe}&v=${encodeURIComponent(String(version ?? ''))}`
-    );
-    if (!res.ok) return null;
-    const rows = await res.json();
-    if (!Array.isArray(rows)) return null;
-    return rows
-      .map((r: any) => ({ level: Number(r?.level), recorded_at: r?.recorded_at }))
-      .filter((r: Reading) => isValidNumber(r.level) && typeof r.recorded_at === 'string' && !isNaN(new Date(r.recorded_at).getTime()));
-  } catch {
-    return null;
-  }
-}
-
-interface HourRow {
-  mark: number; // hora cheia (ms), ex.: 21:00
-  level: number | null; // null = sem leitura perto dessa hora (nunca se inventa valor)
-}
-
-// Linhas SEMPRE em horas cheias (21:00, 20:00, 19:00...), da mais recente para a mais antiga.
-// Assim a variação entre duas linhas seguidas é exatamente a da última hora (nunca 15, 20 ou 45 min).
-// A linha mais recente é a última hora cheia já alcançada pela leitura mais nova.
-function hourlyRows(readings: Reading[], now: number = Date.now()): HourRow[] {
-  const points = readings.map((r) => ({ t: new Date(r.recorded_at).getTime(), level: r.level }));
-  if (points.length === 0) return [];
-  const newest = points.reduce((m, p) => (p.t > m ? p.t : m), 0);
-  let anchor = Math.round(newest / HOUR_MS) * HOUR_MS;
-  if (anchor > now) anchor -= HOUR_MS;
-  const rows: HourRow[] = [];
-  for (let i = 0; i <= HOURS_TO_SHOW; i++) {
-    const mark = anchor - i * HOUR_MS;
-    let best: { t: number; level: number } | null = null;
-    for (const p of points) {
-      const dist = Math.abs(p.t - mark);
-      if (dist <= HOUR_TOLERANCE_MS && (!best || dist < Math.abs(best.t - mark))) best = p;
-    }
-    rows.push({ mark, level: best ? best.level : null });
-  }
-  return rows;
-}
 
 // "Nível ao longo do dia": últimas 12 horas cheias (21:00, 20:00...) com leituras reais, mais recentes primeiro
 export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData }) => {
@@ -83,11 +29,7 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
     }
     const readingVersion = `${selectedCity.updated_at ?? ''}|${selectedCity.current_level}`;
     (async () => {
-      let readings = await fetchReadings(selectedCity.id, '7d', readingVersion);
-      // Sem leitura recente (estação parada): mostra as horas mais recentes que existirem
-      if (readings && readings.length === 0) {
-        readings = await fetchReadings(selectedCity.id, 'all', readingVersion);
-      }
+      let readings = await fetchHourlyReadings(selectedCity.id, readingVersion);
       // Sem o endpoint do worker: usa o histórico do banco já carregado (nunca o ilustrativo)
       if (!readings) {
         readings = isRealHistory(chartData)
@@ -104,16 +46,23 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
   }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
   const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
-  const rows = (hourly || []).slice(0, HOURS_TO_SHOW).map((r, i, list) => {
-    const d = new Date(r.mark);
+  // Uma linha por hora. Hora com leitura: mostra o nível medido. Hora SEM leitura nova: repete o último nível conhecido com a etiqueta "sem leitura nova"
+  // (a pessoa vê que o rio seguia naquele nível, e que a régua não atualizou). A variação só aparece entre duas horas com leitura REAL, então é sempre a
+  // da última hora; nas horas repetidas ela fica em branco para não afirmar uma variação que não foi medida.
+  const fmtClock = (ms: number, withDate: boolean) => {
+    const d = new Date(ms);
     const time = d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
     const sameDay = d.toLocaleDateString('en-CA', { timeZone: TZ }) === todayKey;
-    const label = sameDay ? time : `${d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${time}`;
-    // Variação na última hora: contra a hora cheia imediatamente anterior (só existe se as duas têm leitura)
-    const older = (hourly || [])[i + 1] ?? list[i + 1];
-    const delta = r.level !== null && older && older.level !== null ? r.level - older.level : null;
-    return { key: `${r.mark}`, label, level: r.level, delta };
-  });
+    return sameDay || !withDate ? time : `${d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${time}`;
+  };
+  const rows = hourlyTable(hourly || []).map((r) => ({
+    key: `${r.mark}`,
+    label: fmtClock(r.mark, true),
+    level: r.level,
+    delta: r.delta,
+    carried: r.carried,
+    lastAt: r.carried ? fmtClock(r.carriedFrom as number, true) : ''
+  }));
 
   // Barra = nível ÷ cota de inundação (cheia a partir da cota de inundação),
   // na cor da faixa da leitura: inundação, alerta, atenção ou normal
@@ -150,14 +99,21 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
                 key={r.key}
                 className="grid grid-cols-[76px_minmax(0,1fr)_64px_92px] sm:grid-cols-[104px_minmax(0,1fr)_76px_112px] gap-3 sm:gap-4 items-center py-3.5 border-b border-[#333C47]"
               >
-                <span className="text-sm sm:text-base font-extrabold tracking-[-0.02em] whitespace-nowrap">{r.label}</span>
-                <div className="h-1.5 bg-[#38414C] rounded-[3px] overflow-hidden">
+                <span className="flex flex-col">
+                  <span className="text-sm sm:text-base font-extrabold tracking-[-0.02em] whitespace-nowrap">{r.label}</span>
+                  {r.carried && (
+                    <span className="text-[10px] sm:text-[11px] font-medium leading-[1.15] text-[var(--hm-soft)]" title={`Última leitura: ${r.lastAt}`}>
+                      sem leitura nova · última {r.lastAt}
+                    </span>
+                  )}
+                </span>
+                <div className={`h-1.5 bg-[#38414C] rounded-[3px] overflow-hidden ${r.carried ? 'opacity-50' : ''}`}>
                   {r.level !== null && <div className="h-full rounded-[3px]" style={{ width: `${pct}%`, backgroundColor: bandColor(r.level) }} />}
                 </div>
                 <span className="text-[13px] font-semibold whitespace-nowrap text-right" style={{ color: up ? '#F2A65A' : '#7DCB9A' }}>
                   {r.delta === null ? '' : `${up ? '▲ +' : down ? '▼ ' : '■ '}${formatLevel(r.delta)}`}
                 </span>
-                <span className="text-xl sm:text-2xl font-extrabold tracking-[-0.03em] text-right whitespace-nowrap">
+                <span className={`text-xl sm:text-2xl font-extrabold tracking-[-0.03em] text-right whitespace-nowrap ${r.carried ? 'opacity-60' : ''}`}>
                   {r.level === null ? '--' : `${formatLevel(r.level)} m`}
                 </span>
               </div>
