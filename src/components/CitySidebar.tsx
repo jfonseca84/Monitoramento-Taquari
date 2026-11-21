@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { City } from '../types';
 import { ChevronDown, ArrowLeft } from 'lucide-react';
+import { ThinScrollbar } from './ThinScrollbar';
 import { BASIN_LABELS, BASIN_STATIONS, BasinKey, CABECEIRAS_ENABLED, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel } from './homeTheme';
 import { ConnectionStatusType } from '../lib/supabase';
 import { DAM_LOCATIONS, DamFlow, damFlowFmt, fetchDamHistory } from '../data/damsData';
@@ -249,6 +250,29 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stationsKey]);
 
+  const scrollNav = (dir: 1 | -1) => {
+    const nav = document.getElementById('city-menu-panel');
+    nav?.scrollBy({ top: dir * Math.round((nav.clientHeight || 300) * 0.6), behavior: 'smooth' });
+  };
+  // Teclado: setas ↑/↓ passam de uma cidade para a outra (a lista acompanha), PageUp/PageDown rolam, Home/End vão ao começo/fim
+  const onNavKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const nav = e.currentTarget;
+    const items = Array.from(nav.querySelectorAll('button[data-city-item]')) as HTMLButtonElement[];
+    const at = items.findIndex((b) => b === document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (items.length === 0) return;
+      e.preventDefault();
+      const to = at < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+      items[to].focus();
+    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+      e.preventDefault();
+      scrollNav(e.key === 'PageDown' ? 1 : -1);
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      nav.scrollTo({ top: e.key === 'Home' ? 0 : nav.scrollHeight, behavior: 'smooth' });
+    }
+  };
+
   const isSelected = (c: City) => selectedCity.id === c.id || selectedCity.slug === c.slug;
   const currentCity = cities.find(isSelected) || selectedCity;
   const dotColor = (c: City) => (c.status_level ? STATUS_COLORS[c.status_level] : '#8A9199');
@@ -389,6 +413,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
       <nav
         id="city-menu-panel"
         aria-label="Estações da Bacia"
+        onKeyDown={onNavKeyDown}
         style={{ top: panelTop, transitionDelay: mobileMenuOpen ? '120ms' : '0ms' }}
         className={`hm-menu-inv ${
           // Celular/tablet: painel fixo que desliza da direita ao abrir e volta ao fechar (no computador é a coluna da direita)
@@ -515,6 +540,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
             <button
               key={city.id}
               type="button"
+              data-city-item
               onClick={() => {
                 onSelectCity(city);
               }}
@@ -579,6 +605,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
             <button
               key={city.id}
               type="button"
+              data-city-item
               onClick={() => {
                 onSelectCity(city);
               }}
@@ -606,7 +633,10 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   );
 
   return (
-    <aside className={`hm-menu-inv w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
+    <aside className={`hm-menu-inv relative w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
+      {/* Barra fina e arrastável (computador) FORA do menu, encostada na borda esquerda dele: move o conteúdo central. O card da cidade selecionada (e a seta dele)
+          ficam acima dela. A barra branca da ponta direita da tela (SiteScrollbar) move o menu de cidades. */}
+      <ThinScrollbar targetSelector="[data-main-scroll]" side="left" outside label="Rolar o conteúdo da página" color="rgba(138,145,153,0.9)" />
 
       {/* MOBILE MENU TRIGGER (oculto no computador), só no modo cotas: botão único (nome da régua
           + chevron), sempre visível pra indicar a régua atual e abrir/fechar o painel. */}

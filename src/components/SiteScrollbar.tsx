@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 // Barra de rolagem fina e branca, fixa na borda direita da tela (só em telas largas; no celular vale a rolagem nativa).
-// Controla a rolagem principal: a coluna central das páginas Início/Histórico (marcada com data-main-scroll)
-// ou, nas demais páginas, a rolagem da própria janela.
+// Tela inicial/Histórico: move o MENU DE CIDADES (a coluna central tem a barra do lado esquerdo do menu). Nas demais páginas: a rolagem principal
+// (coluna marcada com data-main-scroll ou, na falta dela, a janela).
 
 const MIN_THUMB = 40; // altura mínima do polegar (px)
 const HEADER_H = 56; // a barra começa abaixo do cabeçalho
@@ -16,10 +16,20 @@ interface Metrics {
 const getMainScroller = (): HTMLElement | null => {
   // O painel admin abre por cima da página e vem depois dela no documento: vale o último elemento marcado que estiver rolando
   const els = Array.from(document.querySelectorAll<HTMLElement>('[data-main-scroll]')).reverse();
+  let found: HTMLElement | null = null;
   for (const el of els) {
-    if (el.offsetParent !== null && getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 1) return el;
+    if (el.offsetParent !== null && getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 1) {
+      found = el;
+      break;
+    }
   }
-  return null;
+  // Tela inicial no computador: esta barra (a da ponta direita da tela) move o MENU DE CIDADES; o conteúdo central tem a sua própria barra, do lado esquerdo
+  // do menu (ThinScrollbar). Sem rolagem no menu (tela alta), esta barra não aparece.
+  const menu = document.getElementById('city-menu-panel');
+  if (menu && menu.offsetParent !== null && window.innerWidth >= 1024 && (!found || found.closest('main') === menu.closest('main'))) {
+    return menu.scrollHeight > menu.clientHeight + 1 ? menu : null;
+  }
+  return found;
 };
 
 const readMetrics = (el: HTMLElement | null): Metrics => {
@@ -125,7 +135,7 @@ export const SiteScrollbar: React.FC = () => {
       onWheel={onWheel}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
-      className="hidden lg:block fixed right-0 bottom-0 w-4 z-50"
+      className="hidden lg:block fixed right-0 bottom-0 w-2.5 z-[10]"
       style={{ top: HEADER_H }}
       role="scrollbar"
       aria-orientation="vertical"
@@ -134,18 +144,18 @@ export const SiteScrollbar: React.FC = () => {
       aria-valuemax={100}
       aria-valuenow={Math.round((m.scrollTop / range) * 100)}
     >
-      {/* Área de agarrar: ocupa a largura toda da trilha (16 px), então é fácil pegar o polegar de 4 px */}
+      {/* Área de agarrar: ocupa a largura toda da trilha (10 px), então é fácil pegar o polegar fino de 3 px */}
       <div
         onPointerDown={onThumbDown}
         onPointerMove={onThumbMove}
         onPointerUp={onThumbUp}
         onPointerCancel={onThumbUp}
-        className={`absolute right-0 w-4 touch-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+        className={`absolute right-0 w-2.5 touch-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
         style={{ top: thumbTop, height: thumbH }}
       >
         <div
-          className="absolute right-[3px] top-0 bottom-0 rounded-full bg-white pointer-events-none transition-[width,opacity] duration-150"
-          style={{ width: active ? 6 : 4, opacity: active ? 1 : 0.75 }}
+          className="absolute right-[3px] top-0 bottom-0 rounded-full pointer-events-none transition-[width,opacity] duration-150"
+          style={{ width: active ? 5 : 3, opacity: active ? 1 : 0.9, backgroundColor: 'rgba(138,145,153,0.95)' }}
         />
       </div>
     </div>
