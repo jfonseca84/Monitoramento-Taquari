@@ -450,7 +450,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const dDelta = flow && typeof flow.vazaoM3s === 'number' && typeof dPrev === 'number' ? flow.vazaoM3s - dPrev : null;
           const dUp = dDelta !== null && dDelta > 0.05;
           const dDown = dDelta !== null && dDelta < -0.05;
-          const dColor = on ? 'inherit' : dUp ? '#F2A65A' : dDown ? '#7DCB9A' : 'var(--hm-soft)';
+          // Cor = situação (a mesma da bolinha que existia); a direção (sobe/desce) fica só no formato do triângulo
+          const dColor = on ? 'inherit' : DAM_STATUS_DOT[status];
           return (
             <button
               key={dam.name}
@@ -487,7 +488,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const rP = rainPrev[city.id];
           const rUp = r1 !== null && typeof rP === 'number' && r1 > rP + 0.05;
           const rDown = r1 !== null && typeof rP === 'number' && r1 < rP - 0.05;
-          const rColor = on ? 'inherit' : rUp ? '#F2A65A' : rDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const rColor = on ? 'inherit' : dot;
           return (
             <button
               key={city.id}
@@ -543,7 +544,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const chUp = hasChange && chDelta > 0.005;
           const chDown = hasChange && chDelta < -0.005;
           const chStale = !!ch && ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
-          const chColor = on ? 'inherit' : chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
+          // Cor = situação do rio (verde normal, amarelo atenção, laranja alerta, vermelho inundação); a direção fica só no formato do triângulo
+          const chColor = on ? 'inherit' : city.status_level ? STATUS_COLORS[city.status_level] : 'var(--hm-soft)';
           const chHours = ch && ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
           const chTitle = ch
             ? `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${chHours} h)` : 'Variação na última hora'}${chStale ? ' · régua desatualizada' : ''}`
