@@ -49,7 +49,7 @@ const floodEventRowToEvent = (row: FloodEventRow, city: City): HistoricalFloodEv
     peakDateTime: fmt(row.peakAt),
     shortPeak: fmt(row.peakAt),
     startDateTime: fmt(row.startAt),
-    endDateTime: row.ongoing ? 'Em andamento' : fmt(row.endAt),
+    endDateTime: row.ongoing ? 'Em acompanhamento' : fmt(row.endAt),
     durationFormatted: row.durationFormatted,
     durationDays: row.durationDays,
     avgLevel: row.avgLevel,

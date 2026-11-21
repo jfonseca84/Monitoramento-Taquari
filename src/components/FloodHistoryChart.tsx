@@ -21,6 +21,25 @@ const PLOT_H = 240; // altura da área das barras (px)
 const SLOT_W = 38; // largura reservada para cada cheia (px): barras próximas umas das outras
 const BAR_W = 14; // barras finas
 
+// Dia do pico (dd/mm) para o rótulo vertical ao lado da barra; vazio se a data não tiver dia.
+const dayLabel = (e: { peakDateTime?: string }) => {
+  const m = /^(\d{2})\/(\d{2})\/\d{4}/.exec(e.peakDateTime || '');
+  return m ? `${m[1]}/${m[2]}` : '';
+};
+
+const DayTag = ({ e }: { e: { peakDateTime?: string } }) => {
+  const d = dayLabel(e);
+  return d ? (
+    <span
+      aria-hidden
+      className="absolute bottom-0 whitespace-nowrap pointer-events-none text-[8px] leading-none font-semibold opacity-80"
+      style={{ left: BAR_W + 2, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+    >
+      {d}
+    </span>
+  ) : null;
+};
+
 const COLOR_PEAK = 'var(--hm-bar)'; // barras comuns em branco; só 1941 (amarelo) e recorde (vermelho) têm cor
 const COLOR_1941 = STATUS_COLORS.atencao;
 const COLOR_RECORD = STATUS_COLORS.inundacao;
@@ -317,6 +336,7 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
                                 className="absolute inset-0 rounded-t-[4px] transition-[opacity,filter] duration-200"
                                 style={{ backgroundColor: barColor(e), opacity: on ? 1 : 0.85, filter: on ? 'brightness(1.08)' : 'none' }}
                               />
+                              <DayTag e={e} />
                             </span>
                           </button>
                         );
@@ -410,6 +430,7 @@ export const FloodHistoryChart: React.FC<FloodHistoryChartProps> = ({ city, even
                               boxShadow: on ? `0 0 6px 0 color-mix(in srgb, ${barColor(e)} 40%, transparent)` : 'none'
                             }}
                           />
+                          <DayTag e={e} />
                         </span>
                       </button>
                     );

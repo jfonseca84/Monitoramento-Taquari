@@ -675,9 +675,14 @@ export class CacheService {
   private static FLOOD_EVENTS_MAX_ROWS = 20000;
   // Nenhuma régua da bacia passa disso (recorde de Lajeado: 29,5 m). Leituras acima são lixo de coleta (ex.: 44–90 m em Encantado) e não podem virar "cheia".
   private static FLOOD_MAX_PLAUSIBLE_LEVEL = 35;
-  // Gap entre duas leituras acima da cota que ainda conta como a MESMA cheia (o rio não teve tempo
-  // de descer abaixo da cota entre elas, mesmo sem uma leitura registrada nesse intervalo exato).
-  private static FLOOD_EVENT_GAP_MS = 40 * 60 * 1000; // 40 minutos
+  // Uma cheia COMEÇA na primeira leitura acima da cota de inundação (já entra no histórico nesse momento), tem o pico acompanhado
+  // enquanto o rio sobe e TERMINA na primeira leitura de volta na cota ou abaixo dela. Se o rio baixar e voltar a passar da cota
+  // depois (repique), é OUTRA cheia. Este tempo NÃO é tolerância de oscilação: só cobre BURACO DE COLETA (nenhuma leitura em todo
+  // esse tempo): sem leitura não dá para saber se o rio baixou, então a cheia é encerrada na última leitura que existe. Um rio não baixa
+  // de 19 m a 17 m e volta a passar de 19 m em menos de 6 h; por isso, abaixo disso, leituras acima de 17 m sem nenhuma abaixo de 19 m são a mesma cheia.
+  private static FLOOD_EVENT_GAP_MS = envMs('FLOOD_EVENT_GAP_MS', 6 * 60 * 60 * 1000); // 6 horas
+  // Cheia sem leitura nova há mais que isso não está mais "em andamento" (régua parada).
+  private static FLOOD_ONGOING_MAX_AGE_MS = 2 * 60 * 60 * 1000;
   // No máximo essa quantidade de chamadas à ANA (chuva + vazão, somando todos os eventos da cidade) em
   // andamento ao mesmo tempo, pra não competir com o resto do worker (níveis, clima) pela mesma API.
   private static FLOOD_ANA_CONCURRENCY = 3;
@@ -773,7 +778,10 @@ export class CacheService {
       throw new Error('Cidade sem cota de inundação configurada');
     }
 
-    // Só as leituras que já estavam ACIMA da cota (o resto do tempo não interessa pra esse cálculo).
+    // Também buscamos leituras logo abaixo da cota: é a primeira delas que marca o FIM da cheia (o rio caiu de volta).
+    const resetLevel = floodLevel - 2;
+
+    // Só as leituras acima do nível de encerramento (o resto do tempo não interessa pra esse cálculo).
     const PAGE = 1000;
     const rows: Array<{ recorded_at: string; level: number }> = [];
     for (let offset = 0; ; offset += PAGE) {
@@ -782,7 +790,7 @@ export class CacheService {
         .from('river_levels')
         .select('recorded_at, level')
         .eq('city_id', cityId)
-        .gt('level', floodLevel)
+        .gt('level', resetLevel)
         .lt('level', this.FLOOD_MAX_PLAUSIBLE_LEVEL)
         .order('recorded_at', { ascending: true })
         .range(offset, offset + PAGE - 1);
@@ -792,45 +800,47 @@ export class CacheService {
       if (data.length < PAGE) break;
     }
 
-    // Agrupa leituras próximas no tempo em episódios; um espaçamento maior que FLOOD_EVENT_GAP_MS
-    // indica que o nível caiu abaixo da cota entre elas e depois subiu de novo (outra cheia).
-    // sumLevel/count acumulam só enquanto o evento está aberto, para o nível médio real do episódio
-    // (média das leituras medidas acima da cota, sem estimar nada fora desse intervalo).
-    const events: Array<{
-      startAt: string;
-      endAt: string;
-      peakAt: string;
-      peakLevel: number;
-      startLevel: number;
-      sumLevel: number;
-      count: number;
-      ongoing: boolean;
-    }> = [];
-    let current: { startAt: string; endAt: string; peakAt: string; peakLevel: number; startLevel: number; sumLevel: number; count: number } | null = null;
+    // Cheias: início = primeira leitura acima da cota; pico = maior leitura enquanto está aberta; fim = primeira leitura de volta na
+    // cota ou abaixo dela. Voltar a passar da cota depois disso é um repique: outra cheia. sumLevel/count acumulam só as leituras
+    // acima da cota, para o nível médio real do episódio (nada estimado).
+    type Episode = { startAt: string; endAt: string; peakAt: string; peakLevel: number; startLevel: number; sumLevel: number; count: number };
+    const events: Array<Episode & { ongoing: boolean }> = [];
+    let current: Episode | null = null;
     let prevMs = -Infinity;
 
-    for (const row of rows) {
+    // Só MEDIÇÕES com horário real (minuto cheio). Linhas com segundos são carimbadas com a hora da CONSULTA e, em fontes que
+    // copiam outra (niveldosrios, coletor da ANA), trazem o nível de horas antes: cada valor atrasado parecia o rio "baixando de 19 m"
+    // e abria cheias falsas (em 21/09/2026, 16,77 m às 17h18 com o rio em 19,26 m desde as 17h15).
+    const measured = rows.filter((r) => new Date(r.recorded_at).getTime() % 60_000 === 0);
+    for (const row of measured) {
       const level = Number(row.level);
       const ms = new Date(row.recorded_at).getTime();
-      if (!current || ms - prevMs > this.FLOOD_EVENT_GAP_MS) {
-        if (current) events.push({ ...current, ongoing: false });
-        current = { startAt: row.recorded_at, endAt: row.recorded_at, peakAt: row.recorded_at, peakLevel: level, startLevel: level, sumLevel: level, count: 1 };
-      } else {
-        current.endAt = row.recorded_at;
-        current.sumLevel += level;
-        current.count += 1;
-        if (level > current.peakLevel) {
-          current.peakLevel = level;
-          current.peakAt = row.recorded_at;
-        }
+      if (current && ms - prevMs > this.FLOOD_EVENT_GAP_MS) { // buraco de coleta: encerra na última leitura conhecida
+        events.push({ ...current, ongoing: false });
+        current = null;
       }
       prevMs = ms;
+      if (level > floodLevel) {
+        if (!current) {
+          current = { startAt: row.recorded_at, endAt: row.recorded_at, peakAt: row.recorded_at, peakLevel: level, startLevel: level, sumLevel: level, count: 1 };
+        } else {
+          current.endAt = row.recorded_at;
+          current.sumLevel += level;
+          current.count += 1;
+          if (level > current.peakLevel) {
+            current.peakLevel = level;
+            current.peakAt = row.recorded_at;
+          }
+        }
+      } else if (current) {
+        // Primeira leitura de volta na cota ou abaixo: é o FIM da cheia
+        current.endAt = row.recorded_at;
+        events.push({ ...current, ongoing: false });
+        current = null;
+      }
     }
-    if (current) {
-      // Se a última leitura acima da cota é recente (dentro do próprio gap), a cheia ainda está em curso.
-      const ongoing = Date.now() - prevMs <= this.FLOOD_EVENT_GAP_MS;
-      events.push({ ...current, ongoing });
-    }
+    // Cheia ainda aberta (o rio não baixou da cota): em acompanhamento se a última leitura é recente
+    if (current) events.push({ ...current, ongoing: Date.now() - prevMs <= this.FLOOD_ONGOING_MAX_AGE_MS });
 
     // Duração, nível médio e elevação total: tudo calculado em cima das leituras reais do próprio
     // evento (início = quando cruzou a cota, fim = última leitura acima dela, ou agora, se em curso).

@@ -174,8 +174,8 @@ try {
   check('o fim/duração acompanham o banco (última leitura nova)', Date.parse(after.endAt) >= now0 + 4 * 60_000 - 1000, after.endAt);
   console.log('\n=== A1b. Um evento NOVO (outro início) não herda o enriquecimento de outro evento');
   const second: any[] = [];
-  for (let k = 0; k < 6; k++) second.push({ station_id: STE.id, city_id: EST.id, level: 20.2, recorded_at: new Date(now0 + 100 * 60_000 + k * 5 * 60_000).toISOString(), source_origin: 'telemetria.ana.gov.br', trend: 'subindo', rate_of_change: 0 });
-  await rest('POST', 'river_levels', '', second);       // mais de 40 min depois: outra cheia
+  for (let k = 0; k < 6; k++) second.push({ station_id: STE.id, city_id: EST.id, level: 20.2, recorded_at: new Date(now0 + 400 * 60_000 + k * 5 * 60_000).toISOString(), source_origin: 'telemetria.ana.gov.br', trend: 'subindo', rate_of_change: 0 });
+  await rest('POST', 'river_levels', '', second);       // mais de 6 h sem nenhuma leitura (buraco de coleta): a primeira cheia é encerrada e esta é outra
   await sleep(1300); await get(w.port, FE2); await sleep(1800);
   r = await get(w.port, FE2); evs = events(r);
   const novo = evs.find((e: any) => e.startAt !== before.startAt);
