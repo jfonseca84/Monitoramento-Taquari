@@ -1,6 +1,6 @@
 // Nível hora a hora: UMA fonte de verdade para a tela inicial.
 // Usada pela tabela "Nível ao longo do dia" e pela variação do topo ("subiu/desceu na última hora"), para os dois mostrarem sempre o mesmo número.
-// Nada aqui é estimado: toda variação é a diferença entre duas leituras REAIS com exatamente 1 hora entre elas.
+// Nada aqui é estimado: toda variação é a diferença entre duas leituras REAIS de horas cheias seguidas (ou, em régua que mede em :30, com exatamente 1 hora entre elas).
 import { isValidNumber } from '../components/homeTheme';
 
 export interface Reading {
@@ -9,9 +9,14 @@ export interface Reading {
 }
 
 export interface HourRow {
-  mark: number; // hora (ms), ex.: 21:00
+  mark: number; // fim da janela (ms), ex.: 21:00 = a hora de 20:00 a 21:00
   level: number | null; // null = sem nenhuma leitura recente para sustentar essa hora
   carriedFrom?: number; // se definido: NÃO houve leitura nova nessa hora; o nível é o da última leitura anterior (ms da medição dela)
+  readAt?: number; // se definido: a última leitura da janela não foi exatamente na hora cheia; é a hora real dela (ms)
+  firstT?: number; // primeira e última leitura DENTRO da janela (hora anterior até esta hora cheia); count = quantas leituras caíram nela
+  firstLevel?: number;
+  lastT?: number;
+  count?: number;
 }
 
 export interface HourTableRow {
@@ -22,12 +27,24 @@ export interface HourTableRow {
   carried: boolean;
   /** ms da medição repetida (só quando carried) */
   carriedFrom?: number;
+  /** ms da última leitura da janela quando não foi exatamente na hora cheia (ex.: 20:55 ou :30); undefined quando foi na própria hora */
+  readAt?: number;
+  /** Minutos reais que a variação cobre, só quando é MENOS de uma hora (ex.: leitura das 8:00 falhou: 7:00 e 7:30 = 30); undefined = hora inteira */
+  spanMin?: number;
 }
 
 export const HOURS_TO_SHOW = 12;
 const HOUR_MS = 60 * 60 * 1000;
-// A fonte mede de 15 em 15 min (algumas de hora em hora): a linha de cada hora usa a leitura mais próxima dela, até 15 min de distância
-const HOUR_TOLERANCE_MS = 15 * 60 * 1000;
+// Cada linha é uma JANELA de uma hora fechada (ex.: 20:00 até 21:00, mostrada como 21:00) e vale o que foi medido DENTRO dela: o nível é o da última leitura da
+// janela e a variação é o nível dela menos o da primeira leitura da janela (às 20:05 e 20:55, por exemplo; não precisa ser às :00). Vale até 2 min de atraso no carimbo.
+const AT_HOUR_MS = 2 * 60 * 1000;
+// Variação dentro da janela: a partir de 45 min entre a primeira e a última leitura conta como a hora inteira (ex.: 7:05 e 7:55). Entre 15 e 45 min ainda
+// é mostrada, mas com o tempo real que cobre ("em 30 min"). Com menos de 15 min não representa a hora e fica em branco.
+const FULL_SPAN_MS = 45 * 60 * 1000;
+const MIN_SPAN_MS = 15 * 60 * 1000;
+// A linha da hora que acabou de fechar só aparece quando chega a leitura de fechamento (a da própria hora cheia ou qualquer uma depois dela), em até 1 h;
+// passada 1 h sem nenhuma leitura nova, a hora fecha com o que existe.
+const PENDING_MS = 60 * 60 * 1000;
 // Horas pesquisadas para trás: o histórico traz ~200 leituras, e as estações que só medem de 3 em 3 h precisam de janela maior
 const SEARCH_HOURS = 36;
 // Uma hora sem leitura nova repete a última leitura conhecida (com aviso) por até 6 h; depois disso a linha some (estação parada)
@@ -65,41 +82,46 @@ export async function fetchHourlyReadings(cityId: string, version?: number | str
   return readings;
 }
 
-// Marcas de hora em hora a partir de "anchor" (anchor, anchor-1h, anchor-2h...). Cada marca usa a leitura mais próxima dentro da tolerância;
-// se não houver, repete a última leitura anterior à marca, marcada como "sem leitura nova" (nunca se mostra como se fosse medição da hora).
+// Janelas de hora em hora a partir de "anchor" (anchor, anchor-1h...). Cada janela é a hora que TERMINA na marca (marca-1h até a marca) e usa as leituras
+// que caíram dentro dela. Janela sem nenhuma leitura repete a última anterior, marcada como "sem leitura nova" (nunca se mostra como medição da hora).
 function marksFrom(points: Point[], anchor: number): HourRow[] {
   const rows: HourRow[] = [];
   for (let i = 0; i <= SEARCH_HOURS; i++) {
     const mark = anchor - i * HOUR_MS;
-    let best: Point | null = null;
-    let before: Point | null = null;
+    const start = mark - HOUR_MS;
+    const end = mark + AT_HOUR_MS;
+    let first: Point | null = null;
+    let last: Point | null = null;
+    let count = 0;
+    let before: Point | null = null; // última leitura anterior à janela
     for (const p of points) {
-      const dist = Math.abs(p.t - mark);
-      if (dist <= HOUR_TOLERANCE_MS && (!best || dist < Math.abs(best.t - mark))) best = p;
-      if (p.t < mark && (!before || p.t > before.t)) before = p;
+      if (p.t >= start && p.t <= end) {
+        count++;
+        if (!first || p.t < first.t) first = p;
+        if (!last || p.t > last.t) last = p;
+      } else if (p.t < start && (!before || p.t > before.t)) before = p;
     }
-    if (best) rows.push({ mark, level: best.level });
-    else if (before && mark - before.t <= CARRY_MAX_MS) rows.push({ mark, level: before.level, carriedFrom: before.t });
+    if (first && last) {
+      rows.push({ mark, level: last.level, lastT: last.t, firstT: first.t, firstLevel: first.level, count, readAt: mark - last.t > AT_HOUR_MS ? last.t : undefined });
+    } else if (before && mark - before.t <= CARRY_MAX_MS) rows.push({ mark, level: before.level, carriedFrom: before.t });
     else rows.push({ mark, level: null });
   }
   return rows;
 }
 
-// Marcas SEMPRE de hora em hora, da mais recente (a hora atual) para a mais antiga, para que a variação entre duas linhas seguidas seja exatamente a da
-// última hora (nunca 15, 20 ou 45 min). Preferência pelas horas cheias (21:00, 20:00...). Estações que medem de hora em hora mas em outro minuto (ex.: :30)
-// seguem o minuto da própria leitura mais nova (21:30, 20:30...). Vence a fase que tiver mais horas com leitura REAL nas últimas 12; empate fica com a hora cheia.
+// Janelas SEMPRE em hora cheia (20:00–21:00, 19:00–20:00...), da mais recente para a mais antiga, mostradas pela hora em que terminam (21:00, 20:00...). A lista nunca
+// muda de fase. Régua que mede em outro minuto (ex.: :30) tem uma leitura por janela; a variação vem então da leitura da janela anterior (1 h antes).
 export function hourlyRows(readings: Reading[], now: number = Date.now()): HourRow[] {
   const points: Point[] = readings.map((r) => ({ t: new Date(r.recorded_at).getTime(), level: r.level }));
   if (points.length === 0) return [];
   const newest = points.reduce((m, p) => (p.t > m ? p.t : m), 0);
-  // Estação parada (última leitura há mais de 6 h): a lista começa na própria última leitura, em vez de horas vazias até agora
+  // Estação parada (última leitura há mais de 6 h): a lista começa na hora cheia da própria última leitura, em vez de horas vazias até agora
   const ref = now - newest > CARRY_MAX_MS ? newest : now;
-  const top = Math.floor(ref / HOUR_MS) * HOUR_MS;
-  const own = newest + Math.max(0, Math.floor((ref - newest) / HOUR_MS)) * HOUR_MS;
-  const onTheHour = marksFrom(points, top);
-  const ownPhase = marksFrom(points, own);
-  const real = (rows: HourRow[]) => rows.slice(0, HOURS_TO_SHOW).filter((r) => r.level !== null && r.carriedFrom === undefined).length;
-  return real(onTheHour) >= real(ownPhase) ? onTheHour : ownPhase;
+  // Estação parada: a primeira janela é a que contém a própria última leitura
+  let top = ref === newest && now - newest > CARRY_MAX_MS ? Math.ceil(newest / HOUR_MS) * HOUR_MS : Math.floor(ref / HOUR_MS) * HOUR_MS;
+  // Hora recém fechada ainda sem a leitura de fechamento: espera (não mostra um valor provisório que depois mudaria); a lista começa na hora anterior
+  if (now - top < PENDING_MS && !points.some((p) => p.t >= top)) top -= HOUR_MS;
+  return marksFrom(points, top);
 }
 
 /**
@@ -114,8 +136,20 @@ export function hourlyTable(hourly: HourRow[]): HourTableRow[] {
     .map(({ r, i }) => {
       const carried = r.carriedFrom !== undefined;
       const older = hourly[i + 1];
-      const delta = !carried && older && older.level !== null && older.carriedFrom === undefined ? (r.level as number) - older.level : null;
-      return { mark: r.mark, level: r.level as number, delta, carried, carriedFrom: r.carriedFrom };
+      let delta: number | null = null;
+      let spanMin: number | undefined;
+      if (!carried) {
+        const span = (r.count ?? 0) >= 2 ? (r.lastT as number) - (r.firstT as number) : 0;
+        if (span >= MIN_SPAN_MS) {
+          // variação da hora = nível da última leitura da janela menos o da primeira (ex.: 20:05 e 20:55); menos de 45 min mostra o tempo real
+          delta = (r.level as number) - (r.firstLevel as number);
+          if (span < FULL_SPAN_MS) spanMin = Math.round(span / 60000);
+        } else if (older && older.level !== null && older.carriedFrom === undefined && older.lastT !== undefined && r.lastT !== undefined && Math.abs(r.lastT - older.lastT - HOUR_MS) <= 5 * 60 * 1000) {
+          // régua com uma leitura por hora (ex.: sempre em :30): variação em relação à leitura da hora anterior, exatamente 1 h antes
+          delta = (r.level as number) - older.level;
+        }
+      }
+      return { mark: r.mark, level: r.level as number, delta, carried, carriedFrom: r.carriedFrom, readAt: r.readAt, spanMin };
     });
 }
 
@@ -166,7 +200,7 @@ export function hourChangeSummary(readings: Reading[]): HourChange {
   const newest = readings.reduce((m, r) => Math.max(m, new Date(r.recorded_at).getTime() || 0), 0);
   const table = hourlyTable(hourlyRows(readings));
   const withDelta = table.find((r) => r.delta !== null);
-  if (withDelta) return { delta: withDelta.delta, viaSpan: false, gapMs: null, newest: newest || null };
+  if (withDelta) return { delta: withDelta.delta, viaSpan: !!withDelta.spanMin, gapMs: withDelta.spanMin ? withDelta.spanMin * 60000 : null, newest: newest || null };
   const span = lastMeasuredChange(readings);
   return { delta: span ? span.delta : null, viaSpan: !!span, gapMs: span ? span.gapMs : null, newest: newest || null };
 }
