@@ -460,7 +460,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const dUp = dDelta !== null && dDelta > 0.05;
           const dDown = dDelta !== null && dDelta < -0.05;
           // Cor pela direção: laranja subindo, verde descendo. No item selecionado usa a cor do texto, que já contrasta com a barra colorida
-          const dColor = on ? 'inherit' : dUp ? '#F2A65A' : dDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const dColor = dUp ? '#F2A65A' : dDown ? '#7DCB9A' : 'var(--hm-soft)';
           return (
             <button
               key={dam.name}
@@ -498,7 +498,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const rUp = r1 !== null && typeof rP === 'number' && r1 > rP + 0.05;
           const rDown = r1 !== null && typeof rP === 'number' && r1 < rP - 0.05;
           // Cor pela direção: laranja chovendo mais, verde chovendo menos; no item selecionado, a cor do texto
-          const rColor = on ? 'inherit' : rUp ? '#F2A65A' : rDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const rColor = rUp ? '#F2A65A' : rDown ? '#7DCB9A' : 'var(--hm-soft)';
           return (
             <button
               key={city.id}
@@ -555,7 +555,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const chDown = hasChange && chDelta < -0.005;
           const chStale = !!ch && ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
           // Cor pela direção: laranja subindo, verde descendo. No item selecionado usa a cor do texto, que já contrasta com a barra colorida
-          const chColor = on ? 'inherit' : chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const chColor = chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
           const chHours = ch && ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
           const chTitle = ch
             ? `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${chHours} h)` : 'Variação na última hora'}${chStale ? ' · régua desatualizada' : ''}`
