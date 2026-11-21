@@ -389,7 +389,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       </section>
 
       {/* c) COTAS DE REFERÊNCIA */}
-      <section className={`${SURFACE_B} [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-4 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
+      <section className={`${SURFACE_B} [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
         {/* Título + régua das cotas (compacta, na mesma linha do resumo); sem régua (estação sem cotas), só o título */}
         {(() => {
           const titulo = (
