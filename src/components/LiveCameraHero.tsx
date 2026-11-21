@@ -8,6 +8,7 @@ import { hasFloodMaps } from '../data/floodMaps';
 import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlowData';
 import { checkInfo } from '../lib/checkTime';
 import { useRefreshTick } from '../lib/refreshBus';
+import { fetchHourlyReadings, hourlyRows, hourlyTable } from '../lib/hourlyLevels';
 import { CitySearchHeader } from './CitySearchHeader';
 import {
   STATUS_COLORS,
@@ -100,6 +101,8 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   const [maxToday, setMaxToday] = useState<number | null>(null);
   // Última medição gravada em river_levels (hora real da leitura exibida)
   const [latestReading, setLatestReading] = useState<LatestReading | null>(null);
+  // Variação real da última hora (m); null = sem leitura da hora anterior
+  const [hourDelta, setHourDelta] = useState<number | null>(null);
   // Vazão real do rio (ANA), quando a cidade tem código de estação cadastrado (hoje só Lajeado)
   const [riverFlow, setRiverFlow] = useState<RiverFlowReading[]>([]);
   const refreshTick = useRefreshTick();
@@ -145,6 +148,19 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     };
   }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
+  // Variação da última hora: calculada com as mesmas leituras e a mesma regra da tabela "Nível ao longo do dia" (src/lib/hourlyLevels.ts)
+  useEffect(() => {
+    let isMounted = true;
+    setHourDelta(null);
+    fetchHourlyReadings(selectedCity.id, `${selectedCity.updated_at ?? ''}|${selectedCity.current_level}`).then((readings) => {
+      if (!isMounted) return;
+      setHourDelta(readings ? (hourlyTable(hourlyRows(readings))[0]?.delta ?? null) : null);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
+
   useEffect(() => {
     let isMounted = true;
     setLatestReading(null);
@@ -162,13 +178,14 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
 
   const riverName = selectedCity.river || '--';
 
-  // Tendência: seta pela direção informada + taxa de variação em m/h com sinal
-  const rate = selectedCity.rate_of_change;
-  const isUp = selectedCity.trend === 'subindo';
-  const isDown = selectedCity.trend === 'descendo';
+  // Tendência: variação REAL da última hora = a mesma da primeira linha da tabela "Nível ao longo do dia" (diferença entre duas leituras
+  // medidas com 1 hora entre elas). Nunca usa a taxa calculada pelo coletor nem estimativa: sem leitura da hora anterior, mostra "--".
+  const rate = hourDelta;
+  const isUp = rate !== null && rate > 0.005;
+  const isDown = rate !== null && rate < -0.005;
   const trendArrow = isUp ? '▲' : isDown ? '▼' : '■';
   const trendColor = isUp ? 'var(--hero-up)' : isDown ? 'var(--hero-down)' : 'var(--hm-text)';
-  const rateStr = isValidNumber(rate) ? `${rate > 0 ? '+' : ''}${formatLevel(rate)} m/h` : '-- m/h';
+  const rateStr = rate !== null ? `${isUp ? '+' : ''}${formatLevel(rate)} m/h` : '-- m/h';
 
   // Hora da leitura exibida: recorded_at da linha de river_levels com o mesmo nível na tela
   // (cities.updated_at é a hora da execução do worker, não a da leitura)
