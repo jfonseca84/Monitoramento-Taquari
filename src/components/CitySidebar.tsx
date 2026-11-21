@@ -6,10 +6,9 @@ import { BASIN_LABELS, BASIN_STATIONS, BasinKey, CABECEIRAS_ENABLED, HOME_FONT, 
 import { ConnectionStatusType } from '../lib/supabase';
 import { DAM_LOCATIONS, DamFlow, damFlowFmt, fetchDamHistory } from '../data/damsData';
 import { HeadwaterRainSummary, rainFmt, fetchWeatherHistory } from '../data/headwaterRainData';
-import { fetchHourlyReadings, hourChangeSummary, HourChange } from '../lib/hourlyLevels';
+import { fetchHourlyReadings, hourChangeSummary, HourChange, HOUR_CHANGE_CACHE, changeNoRecent } from '../lib/hourlyLevels';
 
 // Variação da última hora por estação, guardada enquanto a leitura dela não mudar (chave: id + atualização + nível)
-const HOUR_CHANGE_CACHE = new Map<string, HourChange>();
 
 // Valor da linha do histórico que está 1 hora antes de "atMs" (tolerância de 15 min); null se não houver. Serve às abas Barragens e Chuva na bacia.
 function valueOneHourBefore<T extends { recorded_at: string }>(rows: T[], atMs: number, pick: (r: T) => number | null): number | null {
@@ -562,7 +561,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           // Variação real da última hora (mesma regra do topo e da tabela). Sem variação de 1 h, a das duas últimas medições (com o intervalo na dica).
           // Triângulo ao lado do nome (sobe/desce) e o número, com sinal, depois de uma barrinha ao lado do nível.
           const ch = hourChanges[city.id];
-          const hasChange = !!ch && ch.delta !== null;
+          // Sem leitura na última hora: nenhuma variação é mostrada (um "+0,12" ao lado de uma medição parada passaria a ideia de que o rio subiu agora)
+          const hasChange = !!ch && ch.delta !== null && !changeNoRecent(ch);
           const chDelta = hasChange ? (ch.delta as number) : 0;
           const chUp = hasChange && chDelta > 0.005;
           const chDown = hasChange && chDelta < -0.005;
