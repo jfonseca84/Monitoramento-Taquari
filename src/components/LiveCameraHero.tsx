@@ -9,6 +9,7 @@ import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlo
 import { checkInfo } from '../lib/checkTime';
 import { useRefreshTick } from '../lib/refreshBus';
 import { UpstreamRiseCard } from './UpstreamRiseCard';
+import { CotaRuler } from './CotaRuler';
 import { UPSTREAM_STATIONS } from '../data/upstreamStations';
 import { useHourChanges } from '../lib/useHourChanges';
 import { fetchHourlyReadings, hourlyRows, hourlyTable, lastMeasuredChange, LastChange, typicalGapMs, noRecentThresholdMs } from '../lib/hourlyLevels';
@@ -389,9 +390,19 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
 
       {/* c) COTAS DE REFERÊNCIA */}
       <section className={`${SURFACE_B} [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-4 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
-        <div className="text-sm font-light">
-          Cotas de referência em <strong className="font-extrabold notranslate" translate="no">{selectedCity.name}</strong>
-        </div>
+        {/* Título + régua das cotas (compacta, na mesma linha do resumo); sem régua (estação sem cotas), só o título */}
+        {(() => {
+          const titulo = (
+            <>
+              Cotas de referência em <strong className="font-extrabold notranslate" translate="no">{selectedCity.name}</strong>
+            </>
+          );
+          return !semCotas && Number.isFinite(Number(selectedCity.current_level)) ? (
+            <CotaRuler title={titulo} level={Number(selectedCity.current_level)} attention={thresholds.attention} alert={thresholds.alert} flood={thresholds.flood} />
+          ) : (
+            <div className="text-sm font-light">{titulo}</div>
+          );
+        })()}
         <div className="grid gap-1.5 sm:gap-4" style={{ gridTemplateColumns: `repeat(${quotas.length}, minmax(0, 1fr))` }}>
           {quotas.map((q) => (
             <div key={q.label} className="flex flex-col gap-0.5 border-l-[3px] pl-1.5 sm:pl-3 min-w-0" style={{ borderLeftColor: q.color }}>
