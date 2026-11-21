@@ -2,10 +2,14 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { City } from '../types';
 import { ChevronDown, ArrowLeft } from 'lucide-react';
-import { BASIN_LABELS, BASIN_SECTION_TAGS, BASIN_STATIONS, BasinKey, CABECEIRAS_ENABLED, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel, shortRiverName } from './homeTheme';
+import { BASIN_LABELS, BASIN_STATIONS, BasinKey, CABECEIRAS_ENABLED, HOME_FONT, STATUS_COLORS, STATUS_INK, formatLevel } from './homeTheme';
 import { ConnectionStatusType } from '../lib/supabase';
 import { DAM_LOCATIONS, DamFlow, damFlowFmt } from '../data/damsData';
 import { HeadwaterRainSummary, rainFmt } from '../data/headwaterRainData';
+import { fetchHourlyReadings, hourChangeSummary, HourChange } from '../lib/hourlyLevels';
+
+// Variação da última hora por estação, guardada enquanto a leitura dela não mudar (chave: id + atualização + nível)
+const HOUR_CHANGE_CACHE = new Map<string, HourChange>();
 
 interface CitySidebarProps {
   cities: City[];
@@ -130,6 +134,42 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   const stations = cities
     .filter((c) => slugs.includes(c.slug))
     .sort((a, b) => slugs.indexOf(a.slug) - slugs.indexOf(b.slug));
+
+  // Variação REAL da última hora de cada estação da lista (a mesma regra do topo e da tabela "Nível ao longo do dia", src/lib/hourlyLevels.ts).
+  // Busca as leituras das últimas 12 h de cada estação (respostas já guardadas em cache pelo servidor) em lotes de 6 e guarda o resultado
+  // enquanto a leitura da estação não mudar.
+  const [hourChanges, setHourChanges] = useState<Record<string, HourChange>>({});
+  const stationsKey = stations.map((c) => `${c.id}:${c.updated_at ?? ''}:${c.current_level}`).join('|');
+  useEffect(() => {
+    let alive = true;
+    const keyOf = (c: City) => `${c.id}:${c.updated_at ?? ''}:${c.current_level}`;
+    const publish = () => {
+      const next: Record<string, HourChange> = {};
+      for (const c of stations) {
+        const v = HOUR_CHANGE_CACHE.get(keyOf(c));
+        if (v) next[c.id] = v;
+      }
+      setHourChanges(next);
+    };
+    (async () => {
+      publish();
+      const todo = stations.filter((c) => !HOUR_CHANGE_CACHE.has(keyOf(c)));
+      for (let i = 0; i < todo.length; i += 6) {
+        await Promise.all(
+          todo.slice(i, i + 6).map(async (c) => {
+            const readings = await fetchHourlyReadings(c.id, `${c.updated_at ?? ''}|${c.current_level}`, '12h');
+            if (readings && readings.length > 0) HOUR_CHANGE_CACHE.set(keyOf(c), hourChangeSummary(readings));
+          })
+        );
+        if (!alive) return;
+        publish();
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stationsKey]);
 
   const isSelected = (c: City) => selectedCity.id === c.id || selectedCity.slug === c.slug;
   const currentCity = cities.find(isSelected) || selectedCity;
@@ -346,8 +386,6 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
 
         {!cotasMenu && !damsActive && !cabeceirasActive && stations.map((city, idx) => {
           const on = isSelected(city);
-          const tag = city.basin_section ? BASIN_SECTION_TAGS[city.basin_section] : '';
-          const riverShort = shortRiverName(city.river);
           // Indicador da estação selecionada: branco em nível normal; cor do status
           // (amarelo/laranja/vermelho) só em atenção, alerta ou inundação
           const hasAlert = city.status_level && city.status_level !== 'normal';
@@ -369,15 +407,6 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
             >
               <span className="flex items-center gap-[5px] max-w-full min-w-0">
                 <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{city.name}</span>
-                {tag && (
-                  <span
-                    className={`shrink-0 text-[8px] font-extrabold tracking-[0.04em] px-1 py-px rounded-[3px] ${
-                      on ? 'bg-[color-mix(in_srgb,var(--hm-sel-text)_14%,transparent)] text-[var(--hm-sel-text)]' : 'bg-[var(--hm-line-soft)] text-[var(--hm-soft)]'
-                    }`}
-                  >
-                    {tag}
-                  </span>
-                )}
               </span>
               <span className="flex items-center gap-1.5 max-w-full min-w-0">
                 <span
@@ -386,9 +415,27 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                   title={city.status_level || undefined}
                 />
                 <span className="text-[15px] font-light shrink-0 whitespace-nowrap">{formatLevel(city.current_level)} m</span>
-                {riverShort && (
-                  <span className="text-[10px] opacity-65 whitespace-nowrap overflow-hidden text-ellipsis min-w-0 notranslate" translate="no">{riverShort}</span>
-                )}
+                {(() => {
+                  // Variação real da última hora (mesma regra do topo e da tabela). Sem variação de 1 h, a das duas últimas medições (com o intervalo na dica).
+                  const ch = hourChanges[city.id];
+                  if (!ch || ch.delta === null) return null;
+                  const up = ch.delta > 0.005;
+                  const down = ch.delta < -0.005;
+                  const stale = ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
+                  const color = on ? 'inherit' : up ? '#F2A65A' : down ? '#7DCB9A' : 'var(--hm-soft)';
+                  const hours = ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
+                  const title = `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${hours} h)` : 'Variação na última hora'}${stale ? ' · régua desatualizada' : ''}`;
+                  return (
+                    <span
+                      className={`text-[14px] font-extrabold shrink-0 whitespace-nowrap tracking-[-0.02em] ${stale || ch.viaSpan ? 'opacity-60' : ''}`}
+                      style={{ color }}
+                      title={title}
+                    >
+                      {up ? '▲ +' : down ? '▼ ' : '■ '}
+                      {formatLevel(ch.delta)}
+                    </span>
+                  );
+                })()}
               </span>
             </button>
           );
