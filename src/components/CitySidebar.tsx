@@ -100,6 +100,18 @@ interface CitySidebarProps {
 const SELECTED_CLIP = 'polygon(14px 0,100% 0,100% 100%,14px 100%,0 50%)';
 
 // Cor do status de vazão, igual à usada no mapa (referência estatística, não limite oficial)
+// Tons de "subindo" (laranja) e "descendo" (verde) sobre a barra do item selecionado, escolhidos para contrastar com a cor da barra
+// (verde = normal, amarelo = atenção, laranja = alerta, vermelho = inundação, branca = sem situação). 'flat' = estável: cor do texto da barra.
+type CardKey = 'normal' | 'atencao' | 'alerta' | 'inundacao' | 'none';
+const SELECTED_TONES: Record<CardKey, { up: string; down: string; flat: string }> = {
+  normal: { up: '#7A2E00', down: '#0B3D22', flat: 'inherit' },
+  atencao: { up: '#8A3A00', down: '#0F5A2E', flat: 'inherit' },
+  alerta: { up: '#5A1F00', down: '#0B3D22', flat: 'inherit' },
+  inundacao: { up: '#FFD7B0', down: '#D2F6DF', flat: 'inherit' },
+  none: { up: '#C4600B', down: '#217A4A', flat: 'inherit' }
+};
+const selectedTone = (key: CardKey, dir: 'up' | 'down' | 'flat') => SELECTED_TONES[key][dir];
+
 // Cor do texto sobre a barra do item selecionado de cada situação da vazão
 const DAM_STATUS_INK: Record<string, string> = {
   normal: STATUS_INK.normal,
@@ -460,7 +472,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const dUp = dDelta !== null && dDelta > 0.05;
           const dDown = dDelta !== null && dDelta < -0.05;
           // Cor pela direção: laranja subindo, verde descendo. No item selecionado usa a cor do texto, que já contrasta com a barra colorida
-          const dColor = dUp ? '#F2A65A' : dDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const damCard: CardKey = status === 'normal' ? 'normal' : status === 'elevada' ? 'atencao' : status === 'muito_elevada' ? 'alerta' : 'none';
+          const dColor = on ? selectedTone(damCard, dUp ? 'up' : dDown ? 'down' : 'flat') : dUp ? '#F2A65A' : dDown ? '#7DCB9A' : 'var(--hm-soft)';
           return (
             <button
               key={dam.name}
@@ -498,7 +511,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const rUp = r1 !== null && typeof rP === 'number' && r1 > rP + 0.05;
           const rDown = r1 !== null && typeof rP === 'number' && r1 < rP - 0.05;
           // Cor pela direção: laranja chovendo mais, verde chovendo menos; no item selecionado, a cor do texto
-          const rColor = rUp ? '#F2A65A' : rDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const rColor = on ? selectedTone('none', rUp ? 'up' : rDown ? 'down' : 'flat') : rUp ? '#F2A65A' : rDown ? '#7DCB9A' : 'var(--hm-soft)';
           return (
             <button
               key={city.id}
@@ -555,7 +568,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const chDown = hasChange && chDelta < -0.005;
           const chStale = !!ch && ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
           // Cor pela direção: laranja subindo, verde descendo. No item selecionado usa a cor do texto, que já contrasta com a barra colorida
-          const chColor = chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
+          const chColor = on ? selectedTone((city.status_level as CardKey) ?? 'none', chUp ? 'up' : chDown ? 'down' : 'flat') : chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
           const chHours = ch && ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
           const chTitle = ch
             ? `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${chHours} h)` : 'Variação na última hora'}${chStale ? ' · régua desatualizada' : ''}`
