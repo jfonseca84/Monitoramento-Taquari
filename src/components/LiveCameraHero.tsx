@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { City } from '../types';
 import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { fetchCityHistory } from '../lib/supabase';
-import { getCityThresholds, hasCotas } from '../data/cityThresholds';
+import { getCityThresholds, hasCotas, getCotaNormal } from '../data/cityThresholds';
 import { Layers } from 'lucide-react';
 import { hasFloodMaps } from '../data/floodMaps';
 import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlowData';
@@ -184,8 +184,11 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     : checkState.label;
 
   const quotas = [
-    // Cota normal = nível de referência da cidade (ex.: Lajeado 13,00 m), sem "até": acima dela o rio já não está em situação normal.
-    { label: 'Cota normal', value: thresholds.normal, prefix: '', color: STATUS_COLORS.normal },
+    // Cota normal = nível medido nos dias secos (arredondado para cima), sem "até": acima dela o rio já não está em situação normal.
+    // Só aparece nas estações com valor confiável (ver COTA_NORMAL_MEDIDA); nas demais o cartão não existe.
+    ...(getCotaNormal(selectedCity) !== null
+      ? [{ label: 'Cota normal', value: getCotaNormal(selectedCity) as number, prefix: '', color: STATUS_COLORS.normal }]
+      : []),
     { label: 'Cota de Atenção', value: thresholds.attention, prefix: '', color: STATUS_COLORS.atencao },
     { label: 'Cota de Alerta', value: thresholds.alert, prefix: '', color: STATUS_COLORS.alerta },
     { label: 'Cota de Inundação', value: thresholds.flood, prefix: '', color: STATUS_COLORS.inundacao },
@@ -271,7 +274,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         <div className="text-sm font-light">
           Cotas de referência em <strong className="font-extrabold notranslate" translate="no">{selectedCity.name}</strong>
         </div>
-        <div className="grid grid-cols-5 gap-1.5 sm:gap-4">
+        <div className="grid gap-1.5 sm:gap-4" style={{ gridTemplateColumns: `repeat(${quotas.length}, minmax(0, 1fr))` }}>
           {quotas.map((q) => (
             <div key={q.label} className="flex flex-col gap-0.5 border-l-[3px] pl-1.5 sm:pl-3 min-w-0" style={{ borderLeftColor: q.color }}>
               <span className="text-[clamp(7px,1.9cqw,12px)] font-semibold text-[var(--hm-soft)] whitespace-nowrap overflow-hidden text-ellipsis">{q.label}</span>
