@@ -468,6 +468,9 @@ html:not(.light) .hm-menu-inv {
   #city-menu-panel .hm-sel-pop { clip-path: none !important; }
 }
 
+/* O card da cidade selecionada fica acima das barras de rolagem finas (camada 10) em qualquer tela; a seta dele (41) fica acima dele */
+#city-menu-panel .hm-sel-pop { z-index: 11; }
+
 /* O item selecionado não tem o separador pequeno entre cidades (ele apareceria sobre a faixa branca) */
 #city-menu-panel .hm-sel-pop::after { display: none; }
 
