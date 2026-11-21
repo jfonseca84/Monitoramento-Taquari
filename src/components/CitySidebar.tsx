@@ -100,6 +100,25 @@ interface CitySidebarProps {
 const SELECTED_CLIP = 'polygon(14px 0,100% 0,100% 100%,14px 100%,0 50%)';
 
 // Cor do status de vazão, igual à usada no mapa (referência estatística, não limite oficial)
+// Tons de "subindo" (laranja) e "descendo" (verde) sobre a barra do item selecionado, escolhidos para contrastar com a cor da barra
+// (verde = normal, amarelo = atenção, laranja = alerta, vermelho = inundação, branca = sem situação). 'flat' = estável: cor do texto da barra.
+type CardKey = 'normal' | 'atencao' | 'alerta' | 'inundacao' | 'none';
+const SELECTED_TONES: Record<CardKey, { up: string; down: string; flat: string }> = {
+  normal: { up: '#7A2E00', down: '#0B3D22', flat: 'inherit' },
+  atencao: { up: '#8A3A00', down: '#0F5A2E', flat: 'inherit' },
+  alerta: { up: '#5A1F00', down: '#0B3D22', flat: 'inherit' },
+  inundacao: { up: '#FFD7B0', down: '#D2F6DF', flat: 'inherit' },
+  none: { up: '#C4600B', down: '#217A4A', flat: 'inherit' }
+};
+const selectedTone = (key: CardKey, dir: 'up' | 'down' | 'flat') => SELECTED_TONES[key][dir];
+
+// Cor do texto sobre a barra do item selecionado de cada situação da vazão
+const DAM_STATUS_INK: Record<string, string> = {
+  normal: STATUS_INK.normal,
+  elevada: STATUS_INK.atencao,
+  muito_elevada: STATUS_INK.alerta
+};
+
 const DAM_STATUS_DOT: Record<string, string> = {
   normal: STATUS_COLORS.normal,
   elevada: STATUS_COLORS.atencao,
@@ -339,7 +358,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, { passive: true });
     return () => { nav.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure); };
-  }, [isDesktop, wideFit, selectedCity.id, basin, stations.length, cotasMenu]);
+  // damFlows/selectedDamName/status: a cor da barra depende da situação (que carrega depois); a ponta da seta precisa ser medida de novo
+  }, [isDesktop, wideFit, selectedCity.id, selectedCity.status_level, basin, stations.length, cotasMenu, damFlows, selectedDamName]);
 
   const stationPanel = (
     <>
@@ -439,19 +459,21 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         {/* Espaço entre a linha do título e a primeira cidade */}
         <div aria-hidden className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} shrink-0 h-3`} />
 
-        {!cotasMenu && damsActive && DAM_LOCATIONS.map((dam) => {
+        {!cotasMenu && damsActive && DAM_LOCATIONS.map((dam, idx) => {
           const on = dam.name === (selectedDamName ?? DAM_LOCATIONS[0].name);
           const flow = damFlows.find((f) => f.stationCode === dam.stationCode) || null;
           const status = flow?.status ?? 'indisponivel';
-          const selectedBg = status !== 'normal' && status !== 'indisponivel' ? DAM_STATUS_DOT[status] : 'var(--hm-sel-bg)';
-          const selectedInk = status !== 'normal' && status !== 'indisponivel' ? STATUS_INK.atencao : 'var(--hm-sel-text)';
+          // Barra do item selecionado na cor da situação da vazão (verde normal, amarelo elevada, laranja muito elevada); sem dado, branca
+          const selectedBg = status !== 'indisponivel' ? DAM_STATUS_DOT[status] : 'var(--hm-sel-bg)';
+          const selectedInk = DAM_STATUS_INK[status] ?? 'var(--hm-sel-text)';
           // Variação REAL da vazão na última hora (leitura horária da barragem menos a da hora anterior); sem a hora anterior, não mostra variação
           const dPrev = damPrev[dam.stationCode];
           const dDelta = flow && typeof flow.vazaoM3s === 'number' && typeof dPrev === 'number' ? flow.vazaoM3s - dPrev : null;
           const dUp = dDelta !== null && dDelta > 0.05;
           const dDown = dDelta !== null && dDelta < -0.05;
-          // Cor = situação (a mesma da bolinha que existia); a direção (sobe/desce) fica só no formato do triângulo
-          const dColor = on && status !== 'normal' && status !== 'indisponivel' ? 'inherit' : DAM_STATUS_DOT[status];
+          // Cor pela direção: laranja subindo, verde descendo. No item selecionado usa a cor do texto, que já contrasta com a barra colorida
+          const damCard: CardKey = status === 'normal' ? 'normal' : status === 'elevada' ? 'atencao' : status === 'muito_elevada' ? 'alerta' : 'none';
+          const dColor = on ? selectedTone(damCard, dUp ? 'up' : dDown ? 'down' : 'flat') : dUp ? '#F2A65A' : dDown ? '#7DCB9A' : 'var(--hm-soft)';
           return (
             <button
               key={dam.name}
@@ -460,17 +482,17 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                 onSelectDam?.(dam.name);
               }}
               aria-current={on ? 'true' : undefined}
-              style={on ? { clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk } : undefined}
-              className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk, '--sel-bg': selectedBg } as React.CSSProperties) : undefined}
+              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
-              }`}
+              }${idx < DAM_LOCATIONS.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
               <MenuRowLines
                 name={dam.name}
                 trend={dDelta !== null ? { glyph: dUp ? '▲' : dDown ? '▼' : '■', color: dColor, title: 'Variação da vazão na última hora', label: dUp ? 'vazão subindo' : dDown ? 'vazão descendo' : 'vazão estável' } : null}
-                dotColor={on && status !== 'normal' && status !== 'indisponivel' ? selectedInk : DAM_STATUS_DOT[status]}
+                dotColor={on ? selectedInk : DAM_STATUS_DOT[status]}
                 dotTitle={status}
-                value={<span className="text-[13px] font-light" title="Vazão defluente (m³/s)">{damFlowFmt(flow?.vazaoM3s ?? null)}</span>}
+                value={<span className="text-[13px] font-light" title="Vazão defluente (m³/s)">{typeof flow?.vazaoM3s === 'number' && flow.vazaoM3s >= 100 ? String(Math.round(flow.vazaoM3s)) : damFlowFmt(flow?.vazaoM3s ?? null)}</span>}
                 delta={dDelta !== null ? { text: <span className="text-[12px]">{`${dUp ? '+' : ''}${damFlowFmt(dDelta)}`}</span>, color: dColor, title: 'Variação da vazão na última hora (m³/s)' } : null}
                 levelW={38}
                 deltaW={36}
@@ -479,7 +501,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           );
         })}
 
-        {!cotasMenu && cabeceirasActive && cabeceiraCities.map((city) => {
+        {!cotasMenu && cabeceirasActive && cabeceiraCities.map((city, idx) => {
           const on = isSelected(city);
           const rain = headwaterRain.find((h) => h.cityId === city.id) || null;
           const dot = rainDot(rain?.rain24h ?? null);
@@ -488,7 +510,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const rP = rainPrev[city.id];
           const rUp = r1 !== null && typeof rP === 'number' && r1 > rP + 0.05;
           const rDown = r1 !== null && typeof rP === 'number' && r1 < rP - 0.05;
-          const rColor = dot;
+          // Cor pela direção: laranja chovendo mais, verde chovendo menos; no item selecionado, a cor do texto
+          const rColor = on ? selectedTone('none', rUp ? 'up' : rDown ? 'down' : 'flat') : rUp ? '#F2A65A' : rDown ? '#7DCB9A' : 'var(--hm-soft)';
           return (
             <button
               key={city.id}
@@ -497,10 +520,10 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                 onSelectCity(city);
               }}
               aria-current={on ? 'true' : undefined}
-              style={on ? { clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-              className={`shrink-0 h-[50px] pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)', '--sel-bg': 'var(--hm-sel-bg)' } as React.CSSProperties) : undefined}
+              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
-              }`}
+              }${idx < cabeceiraCities.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
               <MenuRowLines
                 name={city.name}
@@ -521,7 +544,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
                       }
                     : null
                 }
-                levelW={54}
+                levelW={62}
                 deltaW={40}
               />
             </button>
@@ -530,11 +553,11 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
 
         {!cotasMenu && !damsActive && !cabeceirasActive && stations.map((city, idx) => {
           const on = isSelected(city);
-          // Indicador da estação selecionada: branco em nível normal; cor do status
-          // (amarelo/laranja/vermelho) só em atenção, alerta ou inundação
-          const hasAlert = city.status_level && city.status_level !== 'normal';
-          const selectedBg = hasAlert ? STATUS_COLORS[city.status_level!] : 'var(--hm-sel-bg)';
-          const selectedInk = hasAlert ? STATUS_INK[city.status_level!] : 'var(--hm-sel-text)';
+          // Barra da estação selecionada na cor da situação: verde (normal), amarelo (atenção), laranja (alerta), vermelho (inundação);
+          // branca quando a régua não tem cotas
+          const hasStatus = !!city.status_level;
+          const selectedBg = hasStatus ? STATUS_COLORS[city.status_level!] : 'var(--hm-sel-bg)';
+          const selectedInk = hasStatus ? STATUS_INK[city.status_level!] : 'var(--hm-sel-text)';
 
           // Variação real da última hora (mesma regra do topo e da tabela). Sem variação de 1 h, a das duas últimas medições (com o intervalo na dica).
           // Triângulo ao lado do nome (sobe/desce) e o número, com sinal, depois de uma barrinha ao lado do nível.
@@ -544,8 +567,8 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const chUp = hasChange && chDelta > 0.005;
           const chDown = hasChange && chDelta < -0.005;
           const chStale = !!ch && ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
-          // Cor = situação do rio (verde normal, amarelo atenção, laranja alerta, vermelho inundação); a direção fica só no formato do triângulo
-          const chColor = on && hasAlert ? 'inherit' : city.status_level ? STATUS_COLORS[city.status_level] : 'var(--hm-soft)';
+          // Cor pela direção: laranja subindo, verde descendo. No item selecionado usa a cor do texto, que já contrasta com a barra colorida
+          const chColor = on ? selectedTone((city.status_level as CardKey) ?? 'none', chUp ? 'up' : chDown ? 'down' : 'flat') : chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
           const chHours = ch && ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
           const chTitle = ch
             ? `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${chHours} h)` : 'Variação na última hora'}${chStale ? ' · régua desatualizada' : ''}`
@@ -568,7 +591,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               <MenuRowLines
                 name={city.name}
                 trend={hasChange ? { glyph: chUp ? '▲' : chDown ? '▼' : '■', color: chColor, dim: chDim, title: chTitle, label: chUp ? 'subindo' : chDown ? 'descendo' : 'estável' } : null}
-                dotColor={on && hasAlert ? selectedInk : dotColor(city)}
+                dotColor={on ? selectedInk : dotColor(city)}
                 dotTitle={city.status_level || undefined}
                 value={<span className="text-[14px] font-light">{formatLevel(city.current_level)} m</span>}
                 delta={hasChange ? { text: <span className="text-[13px]">{`${chUp ? '+' : ''}${formatLevel(chDelta)}`}</span>, color: chColor, dim: chDim, title: chTitle } : null}
