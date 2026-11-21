@@ -8,6 +8,10 @@ const GEO_URLS = ['/geo/bacia-taquari-antas.json', '/geo/bacia-lago-guaiba.json'
 // Acima desta distância até a estação mais próxima, o usuário está fora da região atendida
 export const MAX_DISTANCE_KM = 60;
 
+// REGRA: a localização do usuário NUNCA escolhe uma régua que não é cidade. Forqueta, Arroio Caraá e Alto Rolante são rios/arroios (réguas sem cotas de atenção, alerta
+// ou inundação), não municípios: quem mora em Lajeado tem que ser localizado em Lajeado. Essas réguas seguem no mapa e no menu, só ficam de fora da localização.
+export const NOT_A_CITY_SLUGS = new Set<string>(['forqueta', 'arroiocaraa', 'altorolante']);
+
 type Ring = [number, number][];
 interface MunFeature {
   properties: { nome: string };
@@ -57,7 +61,7 @@ export interface LocatedCity {
 
 // Retorna a estação do município do usuário ou a mais próxima (até MAX_DISTANCE_KM); null se estiver longe de todas
 export async function findCityForPosition(lat: number, lon: number, cities: City[]): Promise<LocatedCity | null> {
-  const stations = cities.filter((c) => c.active !== false && hasCoords(c));
+  const stations = cities.filter((c) => c.active !== false && hasCoords(c) && !NOT_A_CITY_SLUGS.has(String(c.slug || '')));
   if (stations.length === 0) return null;
 
   // 1) Em qual município o usuário está?
