@@ -1,0 +1,131 @@
+import React, { useMemo } from 'react';
+import { Info } from 'lucide-react';
+import { PROPAGATION_STATIONS, lagsToDestination } from '../data/propagacaoSGB';
+import { StationData, fetchStation } from './api';
+import { ProjectionChart } from './charts';
+import { ViewCtx, useLoad } from './ctx';
+import { HOUR, Projection, estimateLag, fmt, fmtDateTime, projectFromUpstream } from './stats';
+import { COLOR, Empty, Legend, Notice, Panel, Pill, Stat, Strip } from './ui';
+
+// Cidades com projeção, de montante para jusante (as do painel de referência)
+const TARGETS = ['mucum', 'encantado', 'rocasales', 'lajeado', 'bomretirodosul', 'portomariante', 'taquari'];
+const label = (slug: string) => PROPAGATION_STATIONS.find((s) => s.slug === slug)?.label ?? slug;
+
+interface CityProjection { slug: string; projection: Projection | null; reason: string }
+
+export function ProjecoesView({ ctx }: { ctx: ViewCtx }) {
+  const { bySlug, city, onPickSlug } = ctx;
+  const window = 7;
+  const all = useLoad<Record<string, StationData | null>>(
+    bySlug.size ? async () => {
+      const slugs = PROPAGATION_STATIONS.map((s) => s.slug);
+      return Object.fromEntries(await Promise.all(slugs.map(async (s) => [s, bySlug.get(s) ? await fetchStation(bySlug.get(s)!.id, window) : null] as const)));
+    } : null,
+    [bySlug.size]
+  );
+
+  const results: CityProjection[] = useMemo(() => {
+    if (!all) return [];
+    return TARGETS.map((slug): CityProjection => {
+      const down = all[slug]?.levels ?? [];
+      if (down.length < 20) return { slug, projection: null, reason: 'sem leituras suficientes guardadas' };
+      // candidatos: pontos de montante com atraso publicado pelo SGB; Roca Sales (sem atraso publicado) usa o atraso medido
+      type Cand = { slug: string; lag: number; source: 'sgb' | 'medido' };
+      let candidates: Cand[] = lagsToDestination(slug).filter((u) => !u.slug.startsWith('dam:') && u.lagHours >= 3).map((u): Cand => ({ slug: u.slug, lag: u.lagHours, source: 'sgb' }));
+      if (slug === 'rocasales') {
+        candidates = ['mucum', 'encantado'].map((s): Cand | null => {
+          const m = estimateLag(all[s]?.levels ?? [], down);
+          return m && m.lagHours >= 2 ? { slug: s, lag: m.lagHours, source: 'medido' } : null;
+        }).filter((c): c is Cand => c !== null);
+      }
+      if (candidates.length === 0) return { slug, projection: null, reason: 'sem ponto a montante com atraso conhecido' };
+      let best: Projection | null = null;
+      for (const c of candidates) {
+        const p = projectFromUpstream(all[c.slug]?.levels ?? [], down, c.lag, c.slug, c.source);
+        if (p && (!best || p.r2 > best.r2)) best = p;
+      }
+      return best ? { slug, projection: best, reason: '' } : { slug, projection: null, reason: 'montante parada ou relação fraca nos dados guardados' };
+    });
+  }, [all]);
+
+  const selectedSlug = city && TARGETS.includes(city.slug) ? city.slug : null;
+  const current = results.find((r) => r.slug === selectedSlug);
+  const available = results.filter((r) => r.projection);
+
+  if (all === undefined) return <Empty height={260}>Calculando projeções com os dados guardados…</Empty>;
+
+  return (
+    <div className="ca-stack">
+      <Strip><Notice>
+        Projeção <strong>experimental</strong>, calculada só com o que o site guardou: a variação observada em montante, deslocada pelo tempo que a água leva para chegar. Ela vale apenas até o horário em que a água de montante ainda está a caminho. Não substitui os boletins do SGB e da Defesa Civil.
+      </Notice></Strip>
+
+      {selectedSlug ? (
+        current?.projection ? <Detail p={current.projection} slug={selectedSlug} ctx={ctx} /> : (
+          <Panel kicker={label(selectedSlug)} title="sem projeção agora"><Empty height={140}>{current?.reason ?? 'Sem dados.'}. Nada é projetado sem base nos dados.</Empty></Panel>
+        )
+      ) : (
+        <Panel kicker="Escolha" title="uma cidade da lista">
+          <Empty height={120}>Esta estação não tem projeção por propagação. Selecione Muçum, Encantado, Roca Sales, Lajeado, Bom Retiro do Sul, Porto Mariante ou Taquari, ou clique em um dos quadros abaixo.</Empty>
+        </Panel>
+      )}
+
+      <Panel kicker="Todas" title="as cidades" subtitle="Nível observado nas últimas 30 horas (azul) e projeção (laranja) com a faixa de erro típico. Clique para ver o detalhe.">
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          {results.map((r) => {
+            const c = bySlug.get(r.slug);
+            const p = r.projection;
+            const lv = all?.[r.slug]?.levels ?? [];
+            const last = p?.points[p.points.length - 1];
+            return (
+              <button key={r.slug} type="button" onClick={() => onPickSlug(r.slug)}
+                className={`ca-card p-3 text-left transition-colors hover:bg-[var(--hm-hover)] ${r.slug === selectedSlug ? '!border-[var(--hm-accent)]' : ''}`}>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-[14px] font-extrabold text-[var(--hm-text)]">{label(r.slug)}</span>
+                  {p && last ? <span className="text-[12px] font-bold tabular-nums text-[var(--hm-muted)]">agora <strong className="text-[var(--hm-text)]">{fmt(p.nowLevel)}</strong> → <strong style={{ color: COLOR.proj }}>{fmt(last.central)} m</strong> em {p.lagHours} h</span> : null}
+                </div>
+                {p ? <ProjectionChart observed={lv.map((x) => ({ t: x.t, v: x.level }))} projection={p} th={{ attention: c?.attention_level, alert: c?.alert_level, flood: c?.flood_level }} height={170} compact />
+                  : <div className="mt-2"><Empty height={130}>Sem projeção: {r.reason}</Empty></div>}
+              </button>
+            );
+          })}
+        </div>
+        {available.length === 0 && <p className="mt-3 text-[12px] text-[var(--hm-muted)]">Nenhuma cidade tem dados suficientes para projetar agora.</p>}
+      </Panel>
+
+      <Panel kicker="Como a projeção" title="é calculada" subtitle="Passo a passo, para quem quiser conferir.">
+        <ol className="list-decimal space-y-1.5 pl-5 text-[12.5px] leading-snug text-[var(--hm-soft)]">
+          <li><strong>Atraso:</strong> usamos o tempo que a onda de cheia leva entre os pontos, publicado pelo SGB (ou medido nos nossos dados, no caso de Roca Sales).</li>
+          <li><strong>Ganho:</strong> com os dados guardados, medimos quanto o nível de jusante varia para cada metro que variou em montante.</li>
+          <li><strong>Projeção:</strong> nível de agora + ganho × (variação de montante já observada que ainda não chegou).</li>
+          <li><strong>Faixa:</strong> erro típico (80% dos casos) medido em dados guardados que ficaram de fora do ajuste.</li>
+          <li><strong>Limite:</strong> sem chuva futura. A projeção por chuva prevista e solo é a próxima etapa.</li>
+        </ol>
+      </Panel>
+    </div>
+  );
+}
+
+function Detail({ p, slug, ctx }: { p: Projection; slug: string; ctx: ViewCtx }) {
+  const { bySlug, station } = ctx;
+  const c = bySlug.get(slug);
+  const last = p.points[p.points.length - 1];
+  const levels = station?.levels ?? [];
+  const delta = last.central - p.nowLevel;
+  return (
+    <Panel kicker={`${label(slug)}: próximas`} title={`${p.lagHours} horas`} subtitle={`Baseada no que já subiu ou desceu em ${label(p.upstreamSlug)}, ${p.lagHours} h rio acima.`}>
+      <div className="mb-5 grid grid-cols-2 gap-x-5 gap-y-5 xl:grid-cols-4">
+        <Stat label="Nível agora" value={fmt(p.nowLevel)} unit="m" color={COLOR.level} big hint={fmtDateTime(p.nowT)} />
+        <Stat label={`Projeção para ${fmtDateTime(last.t).slice(-5)}`} value={fmt(last.central)} unit="m" color={COLOR.proj} big hint={`faixa ${fmt(last.low)} a ${fmt(last.high)} m`} />
+        <Stat label="Mudança esperada" value={`${delta > 0 ? '+' : ''}${fmt(delta)}`} unit="m" color={delta > 0.05 ? COLOR.alert : COLOR.level} hint={delta > 0.05 ? 'subindo' : delta < -0.05 ? 'descendo' : 'estável'} />
+        <Stat label="Erro típico nos testes" value={fmt(p.testError * 100, 0)} unit="cm" color={COLOR.rain} hint={`${p.testSamples} testes · ajuste R² ${fmt(p.r2, 2)}`} />
+      </div>
+      <Legend items={[{ label: 'Nível observado', color: COLOR.level }, { label: 'Projeção central', color: COLOR.proj, dashed: true }, { label: 'Faixa de erro típico (80%)', color: COLOR.proj, box: true }]} />
+      <ProjectionChart observed={levels.map((x) => ({ t: x.t, v: x.level }))} projection={p} th={{ attention: c?.attention_level, alert: c?.alert_level, flood: c?.flood_level }} height={320} />
+      <div className="mt-2 flex flex-wrap gap-2 text-[11.5px] text-[var(--hm-muted)]">
+        <Pill>Atraso {p.lagHours} h · {p.lagSource === 'sgb' ? 'publicado pelo SGB' : 'medido nos nossos dados'}</Pill>
+        <Pill>Ganho {fmt(p.gain, 2)} m por metro</Pill>
+      </div>
+    </Panel>
+  );
+}

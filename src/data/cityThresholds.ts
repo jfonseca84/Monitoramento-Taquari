@@ -17,6 +17,26 @@ const NO_COTAS_THRESHOLDS: HydrologicalThresholds = {
 };
 export const hasCotas = (city: any): boolean => !(city && typeof city === 'object' && NO_COTAS_SLUGS.has(String(city.slug || '')));
 
+// Cota normal MEDIDA (não é cota oficial do SGB/ANA, que só publicam atenção, alerta e inundação): mediana do nível nos dias secos
+// (até 1 mm no dia e até 30 mm nos 7 dias anteriores) do histórico do banco, 30/07 a 20/11/2026, arredondada PARA CIMA para metro inteiro.
+// Só entram estações cujo valor ficou estável entre critérios de chuva (10, 20 e 30 mm) e com 4 ou mais dias secos; as demais não mostram cota normal.
+// Mediana medida entre parênteses. Reavaliar quando houver mais meses de histórico (inclusive um período seco).
+export const COTA_NORMAL_MEDIDA: Record<string, number> = {
+  lajeado: 13, // 12,87
+  estrela: 13, // 12,91
+  cruzeirodosul: 13, // 12,88
+  encantado: 2, // 1,52
+  linhacolombo: 2, // 1,14
+  passocarreiro: 2, // 1,34
+  passotainhas: 1, // 0,74
+  barradofao: 2, // 1,17
+  portomariante: 3 // 2,87
+};
+export const getCotaNormal = (city: any): number | null => {
+  const v = city && typeof city === 'object' ? COTA_NORMAL_MEDIDA[String(city.slug || '')] : undefined;
+  return typeof v === 'number' ? v : null;
+};
+
 export const CITY_THRESHOLDS: Record<string, HydrologicalThresholds> = {
   "Santa Tereza": { normal: 4.0, attention: 6.0, alert: 9.0, flood: 15.0, normal_level: 4.0, attention_level: 6.0, alert_level: 9.0, flood_level: 15.0 },
   "Muçum": { normal: 4.0, attention: 5.0, alert: 9.0, flood: 18.0, normal_level: 4.0, attention_level: 5.0, alert_level: 9.0, flood_level: 18.0 },

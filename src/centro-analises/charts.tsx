@@ -1,0 +1,427 @@
+import React, { useId, useMemo } from 'react';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { COLOR, AXIS, GRID, TipBox, MODEL_COLORS, MODEL_LABELS, DAM_COLORS } from './ui';
+import { HOUR, HourRow, Projection, fmt, fmtDateTime, fmtInt, fmtSigned, fmtTick } from './stats';
+
+export interface Thresholds { attention?: number | null; alert?: number | null; flood?: number | null }
+
+const CURSOR = { stroke: 'var(--hm-muted)', strokeDasharray: '3 4', strokeWidth: 1 };
+const MARGIN = { top: 10, right: 12, bottom: 0, left: 0 };
+
+function Gradient({ id, color, top = 0.38, bottom = 0.02 }: { key?: React.Key; id: string; color: string; top?: number; bottom?: number }) {
+  return (
+    <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor={color} stopOpacity={top} />
+      <stop offset="100%" stopColor={color} stopOpacity={bottom} />
+    </linearGradient>
+  );
+}
+
+/** Ponto "agora": círculo cheio com anel que pulsa */
+const NowDot = (color: string) => (props: any) => {
+  const { cx, cy } = props;
+  if (typeof cx !== 'number' || typeof cy !== 'number') return <g />;
+  return (
+    <g color={color}>
+      <circle className="ca-pulse" cx={cx} cy={cy} r={6} fill={color} />
+      <circle cx={cx} cy={cy} r={5} fill={color} stroke="var(--hm-a)" strokeWidth={2} />
+    </g>
+  );
+};
+
+const spanOf = (rows: { t: number }[]) => (rows.length ? rows[rows.length - 1].t - rows[0].t : 0);
+const tick = (span: number) => (t: number) => fmtTick(t, span);
+
+/** Limites do eixo Y: ajusta ao dado e inclui a cota de atenção só quando ela está perto. */
+function levelDomain(values: number[], th: Thresholds): [number, number] {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = Math.max(max - min, 0.6);
+  let lo = Math.floor((min - range * 0.15) * 2) / 2;
+  let hi = Math.ceil((max + range * 0.15) * 2) / 2;
+  const near = (v?: number | null) => v != null && v <= max + range * 0.45;
+  for (const v of [th.attention, th.alert, th.flood]) if (near(v)) hi = Math.max(hi, Math.ceil((v as number) + range * 0.1));
+  return [lo, hi];
+}
+
+function ThresholdMarks({ domain, th, axisId }: { domain: [number, number]; th: Thresholds; axisId?: string }) {
+  const [lo, hi] = domain;
+  const items: { y1: number; y2: number; color: string; label: string; v: number }[] = [];
+  const { attention: a, alert: l, flood: f } = th;
+  const top = (v: number | null | undefined, next: number | null | undefined) => (next != null ? next : Math.max(hi, (v ?? hi) + 1));
+  if (a != null) items.push({ y1: a, y2: top(a, l), color: COLOR.attention, label: 'Atenção', v: a });
+  if (l != null) items.push({ y1: l, y2: top(l, f), color: COLOR.alert, label: 'Alerta', v: l });
+  if (f != null) items.push({ y1: f, y2: top(f, null), color: COLOR.flood, label: 'Inundação', v: f });
+  return (
+    <>
+      {items.filter((i) => i.y1 < hi && i.y2 > lo).map((i) => (
+        <React.Fragment key={i.label}>
+          <ReferenceArea yAxisId={axisId} y1={Math.max(i.y1, lo)} y2={Math.min(i.y2, hi)} ifOverflow="hidden" {...({ fill: i.color, fillOpacity: 0.09, stroke: 'none' } as any)} />
+          {i.v >= lo && i.v <= hi && (
+            <ReferenceLine yAxisId={axisId} y={i.v} stroke={i.color} strokeDasharray="6 5" strokeOpacity={0.9} ifOverflow="hidden"
+              label={{ value: `${i.label} ${fmt(i.v, 1)} m`, position: 'insideTopRight', fill: i.color, fontSize: 10.5, fontWeight: 700 }} />
+          )}
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Nível do rio (área) com chuva horária logo abaixo, eixos separados   */
+/* ------------------------------------------------------------------ */
+export function LevelRainChart({ rows, th, height = 290, showRain = true }: { rows: HourRow[]; th: Thresholds; height?: number; showRain?: boolean }) {
+  const gid = useId().replace(/:/g, '');
+  const span = spanOf(rows);
+  const levels = rows.map((r) => r.level).filter((v): v is number => v !== null);
+  const rains = rows.map((r) => r.rain).filter((v): v is number => v !== null);
+  if (levels.length < 2) return null;
+  const domain = levelDomain(levels, th);
+  const last = [...rows].reverse().find((r) => r.level !== null)!;
+  const rainMax = Math.max(5, Math.ceil(Math.max(0, ...rains)));
+  const tip = ({ active, payload }: any) => {
+    if (!active || !payload?.length) return null;
+    const r: HourRow = payload[0].payload;
+    return <TipBox title={fmtDateTime(r.t)} rows={[
+      ...(r.level !== null ? [{ label: 'Nível', value: `${fmt(r.level)} m`, color: COLOR.level }] : []),
+      ...(r.rain !== null ? [{ label: 'Chuva na hora', value: `${fmt(r.rain, 1)} mm`, color: COLOR.rain }] : []),
+    ]} />;
+  };
+  return (
+    <div>
+      <div style={{ height }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={rows} syncId={gid} margin={MARGIN}>
+            <defs><Gradient id={`lv${gid}`} color={COLOR.level} /></defs>
+            <CartesianGrid stroke={GRID} vertical={false} />
+            <XAxis dataKey="t" hide />
+            <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={domain} tickCount={6} tickFormatter={(v) => fmt(v, 1)} />
+            <ThresholdMarks domain={domain} th={th} />
+            <Tooltip content={tip} cursor={CURSOR} />
+            <Area dataKey="level" type="monotone" stroke={COLOR.level} strokeWidth={2.6} fill={`url(#lv${gid})`} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} isAnimationActive={false} className="ca-glow" style={{ color: 'var(--c-level)' }} />
+            <ReferenceDot x={last.t} y={last.level as number} shape={NowDot('var(--c-level)')} ifOverflow="visible" />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      {showRain && (
+        <div style={{ height: 96 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={rows} syncId={gid} margin={{ ...MARGIN, top: 4 }}>
+              <CartesianGrid stroke={GRID} vertical={false} />
+              <XAxis dataKey="t" tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} interval="preserveStartEnd" />
+              <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={[0, rainMax]} tickCount={3} tickFormatter={(v) => `${v} mm`} />
+              <Tooltip content={() => null} cursor={CURSOR} />
+              <Bar dataKey="rain" fill={COLOR.rain} radius={[3, 3, 0, 0]} maxBarSize={9} isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Mini gráfico de área (cartões)                                       */
+/* ------------------------------------------------------------------ */
+export function Spark({ data, color = COLOR.level, height = 44 }: { data: { t: number; v: number | null }[]; color?: string; height?: number }) {
+  const gid = useId().replace(/:/g, '');
+  const values = data.map((d) => d.v).filter((v): v is number => v !== null);
+  if (values.length < 3) return <div style={{ height }} className="flex items-center text-[11px] text-[var(--hm-muted)]">sem série</div>;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const pad = Math.max((max - min) * 0.2, 0.05);
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 3, right: 2, bottom: 2, left: 2 }}>
+          <defs><Gradient id={`sp${gid}`} color={color} top={0.45} bottom={0} /></defs>
+          <YAxis hide domain={[min - pad, max + pad]} />
+          <XAxis dataKey="t" hide />
+          <Area dataKey="v" type="monotone" stroke={color} strokeWidth={2} fill={`url(#sp${gid})`} dot={false} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Vazão                                                                */
+/* ------------------------------------------------------------------ */
+export function FlowChart({ data, height = 220 }: { data: { t: number; flow: number }[]; height?: number }) {
+  const gid = useId().replace(/:/g, '');
+  const span = spanOf(data);
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={MARGIN}>
+          <defs><Gradient id={`fl${gid}`} color={COLOR.flow} /></defs>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => fmtInt(Math.round(v))} />
+          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[{ label: 'Vazão', value: `${fmt(payload[0].payload.flow, 1)} m³/s`, color: COLOR.flow }]} /> : null} />
+          <Area dataKey="flow" type="monotone" stroke={COLOR.flow} strokeWidth={2.4} fill={`url(#fl${gid})`} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Umidade do solo: uma cor, quatro profundidades (do claro ao escuro)  */
+/* ------------------------------------------------------------------ */
+export const SOIL_RAMP = ['#e9c46a', '#d9a13a', '#b98223', '#8a5f17'];
+export const SOIL_LABELS = ['0–1 cm', '1–3 cm', '3–9 cm', '9–27 cm'];
+
+export function SoilChart({ data, height = 220 }: { data: { t: number; s: (number | null)[] }[]; height?: number }) {
+  const rows = useMemo(() => data.map((d) => ({ t: d.t, s0: d.s[0], s1: d.s[1], s2: d.s[2], s3: d.s[3] })), [data]);
+  const span = spanOf(rows);
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={rows} margin={MARGIN}>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={['auto', 'auto']} tickFormatter={(v) => `${Math.round(v)}%`} />
+          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
+            <TipBox title={fmtDateTime(payload[0].payload.t)} rows={SOIL_LABELS.map((l, i) => ({ label: l, value: payload[0].payload[`s${i}`] != null ? `${fmt(payload[0].payload[`s${i}`], 0)}%` : 'N/D', color: SOIL_RAMP[i] }))} />
+          ) : null} />
+          {SOIL_RAMP.map((c, i) => <Line key={i} dataKey={`s${i}`} type="monotone" stroke={c} strokeWidth={2.2} dot={false} activeDot={{ r: 4, stroke: 'var(--hm-a)', strokeWidth: 2 }} connectNulls isAnimationActive={false} />)}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Barragens                                                            */
+/* ------------------------------------------------------------------ */
+export function DamsChart({ rows, codes, names, height = 280 }: { rows: Record<string, number>[]; codes: string[]; names: Record<string, string>; height?: number }) {
+  const gid = useId().replace(/:/g, '');
+  const span = spanOf(rows as any);
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={rows} margin={MARGIN}>
+          <defs>{codes.map((c) => <Gradient key={c} id={`dm${gid}${c}`} color={DAM_COLORS[c]} top={0.28} bottom={0} />)}</defs>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => fmtInt(Math.round(v))} />
+          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
+            <TipBox title={fmtDateTime(payload[0].payload.t)} rows={codes.filter((c) => payload[0].payload[c] != null).map((c) => ({ label: names[c], value: `${fmtInt(Math.round(payload[0].payload[c]))} m³/s`, color: DAM_COLORS[c] }))} />
+          ) : null} />
+          {codes.map((c) => <Area key={c} dataKey={c} type="monotone" stroke={DAM_COLORS[c]} strokeWidth={2.4} fill={`url(#dm${gid}${c})`} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} connectNulls isAnimationActive={false} />)}
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Composição da água liberada por uma usina: turbinada + vertida (empilhado, mesma unidade) */
+export function DamMixChart({ data, height = 200 }: { data: { t: number; turbined: number | null; spilled: number | null }[]; height?: number }) {
+  const gid = useId().replace(/:/g, '');
+  const span = spanOf(data);
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={MARGIN}>
+          <defs><Gradient id={`tb${gid}`} color={COLOR.level} top={0.5} bottom={0.1} /><Gradient id={`sp${gid}`} color={COLOR.proj} top={0.6} bottom={0.15} /></defs>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => fmtInt(Math.round(v))} />
+          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
+            <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[
+              { label: 'Turbinada', value: `${fmtInt(Math.round(payload[0].payload.turbined ?? 0))} m³/s`, color: COLOR.level },
+              { label: 'Vertida', value: `${fmtInt(Math.round(payload[0].payload.spilled ?? 0))} m³/s`, color: COLOR.proj },
+            ]} />
+          ) : null} />
+          <Area dataKey="turbined" stackId="m" type="monotone" stroke={COLOR.level} strokeWidth={1.8} fill={`url(#tb${gid})`} dot={false} isAnimationActive={false} />
+          <Area dataKey="spilled" stackId="m" type="monotone" stroke={COLOR.proj} strokeWidth={1.8} fill={`url(#sp${gid})`} dot={false} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Chuva                                                                */
+/* ------------------------------------------------------------------ */
+export function RainBarsChart({ rows, height = 230 }: { rows: { t: number; mm: number | null }[]; height?: number }) {
+  const span = spanOf(rows);
+  const max = Math.max(5, Math.ceil(Math.max(0, ...rows.map((r) => r.mm ?? 0))));
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={rows} margin={MARGIN}>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} interval="preserveStartEnd" />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} domain={[0, max]} tickFormatter={(v) => `${v} mm`} />
+          <Tooltip cursor={{ fill: 'var(--hm-line-soft)', opacity: 0.6 }} content={({ active, payload }: any) => active && payload?.length ? <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[{ label: 'Chuva na hora', value: payload[0].payload.mm != null ? `${fmt(payload[0].payload.mm, 1)} mm` : 'N/D', color: COLOR.rain }]} /> : null} />
+          <Bar dataKey="mm" fill={COLOR.rain} radius={[4, 4, 0, 0]} maxBarSize={10} isAnimationActive={false} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Chuva acumulada em 24 h ao longo do tempo (uma série, uma unidade) */
+export function RainAccumChart({ data, height = 190 }: { data: { t: number; v: number }[]; height?: number }) {
+  const gid = useId().replace(/:/g, '');
+  const span = spanOf(data);
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={MARGIN}>
+          <defs><Gradient id={`ra${gid}`} color={COLOR.rain} /></defs>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} tickFormatter={(v) => `${Math.round(v)} mm`} />
+          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[{ label: 'Chuva em 24 h', value: `${fmt(payload[0].payload.v, 1)} mm`, color: COLOR.rain }]} /> : null} />
+          <Area dataKey="v" type="monotone" stroke={COLOR.rain} strokeWidth={2.4} fill={`url(#ra${gid})`} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Previsão de cada modelo em cada rodada × chuva realmente medida depois (barras neutras) */
+export function ModelRunsChart({ rows, height = 270 }: { rows: Record<string, number | null>[]; height?: number }) {
+  const span = spanOf(rows as any);
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={MARGIN}>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} tickFormatter={(v) => `${Math.round(v)} mm`} />
+          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
+            <TipBox title={`Rodada de ${fmtDateTime(payload[0].payload.t)}`} rows={[
+              ...Object.keys(MODEL_LABELS).map((m) => ({ label: MODEL_LABELS[m], value: payload[0].payload[m] != null ? `${fmt(payload[0].payload[m], 1)} mm` : 'N/D', color: MODEL_COLORS[m] })),
+              { label: 'Medido depois', value: payload[0].payload.measured != null ? `${fmt(payload[0].payload.measured, 1)} mm` : 'ainda não', color: 'var(--hm-muted)' },
+            ]} />
+          ) : null} />
+          <Bar dataKey="measured" fill="var(--hm-muted)" fillOpacity={0.4} radius={[4, 4, 0, 0]} barSize={12} isAnimationActive={false} />
+          {Object.keys(MODEL_LABELS).map((m) => <Line key={m} dataKey={m} type="monotone" stroke={MODEL_COLORS[m]} strokeWidth={2.4} dot={{ r: 2.5, strokeWidth: 0, fill: MODEL_COLORS[m] }} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} connectNulls isAnimationActive={false} />)}
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Barras horizontais por estação: chuva medida (72 h) e prevista (72 h), como no painel de cabeceiras */
+export function RankedRain({ rows }: { rows: { name: string; measured: number | null; forecast: number | null; estimated: boolean }[] }) {
+  const max = Math.max(10, ...rows.flatMap((r) => [r.measured ?? 0, r.forecast ?? 0]));
+  return (
+    <div className="space-y-3">
+      {rows.map((r) => (
+        <div key={r.name} className="grid grid-cols-[minmax(110px,170px)_1fr] items-center gap-3">
+          <div className="min-w-0">
+            <div className="truncate text-[13px] font-bold text-[var(--hm-text)]">{r.name}</div>
+            <div className="text-[11px] text-[var(--hm-muted)]">{r.estimated ? 'estimada por modelo' : 'medida em pluviômetro'}</div>
+          </div>
+          <div className="space-y-1">
+            {[
+              { v: r.measured, c: COLOR.level, label: 'medida' },
+              { v: r.forecast, c: COLOR.proj, label: 'prevista' },
+            ].map((b) => (
+              <div key={b.label} className="flex items-center gap-2">
+                <div className="h-[9px] flex-1 overflow-hidden rounded-full bg-[var(--hm-chip)]">
+                  {b.v !== null && <div className="h-full rounded-full" style={{ width: `${Math.max(2, (b.v / max) * 100)}%`, background: b.c, opacity: r.estimated && b.label === 'medida' ? 0.55 : 1 }} />}
+                </div>
+                <span className="w-[74px] text-right text-[11.5px] font-bold tabular-nums text-[var(--hm-soft)]">{b.v !== null ? `${fmt(b.v, 0)} mm` : 'N/D'}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Comparação entre estações: variação do nível desde o começo da janela */
+/* ------------------------------------------------------------------ */
+export const STATION_COLORS: Record<string, string> = {
+  linhajosejulio: 'var(--c-level)',
+  passocarreiro: 'var(--c-proj)',
+  mucum: 'var(--c-rain)',
+  encantado: 'var(--c-flow)',
+  rocasales: 'var(--c-pink)',
+  lajeado: 'var(--c-soil)',
+  bomretirodosul: 'var(--c-red)',
+  portomariante: '#5fb3c4',
+  taquari: '#9aa3ad',
+};
+
+export function CompareChart({ rows, series, height = 280 }: { rows: Record<string, number | null>[]; series: { slug: string; label: string }[]; height?: number }) {
+  const span = spanOf(rows as any);
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={rows} margin={MARGIN}>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={42} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} tickFormatter={(v) => `${fmtSigned(v, 1)} m`} />
+          <ReferenceLine y={0} stroke="var(--hm-muted)" strokeOpacity={0.5} />
+          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
+            <TipBox title={fmtDateTime(payload[0].payload.t)} rows={series.filter((s) => payload[0].payload[s.slug] != null).map((s) => ({ label: s.label, value: `${fmtSigned(payload[0].payload[s.slug], 2)} m`, color: STATION_COLORS[s.slug] }))} />
+          ) : null} />
+          {series.map((s) => <Line key={s.slug} dataKey={s.slug} type="monotone" stroke={STATION_COLORS[s.slug]} strokeWidth={2.4} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} connectNulls isAnimationActive={false} />)}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Projeção: observado (azul), projeção central (laranja tracejada), faixa */
+/* ------------------------------------------------------------------ */
+export function ProjectionChart({ observed, projection, th, height = 300, compact = false, hoursBack = 30 }: { observed: { t: number; v: number }[]; projection: Projection; th: Thresholds; height?: number; compact?: boolean; hoursBack?: number }) {
+  const gid = useId().replace(/:/g, '');
+  const rows = useMemo(() => {
+    const t0 = projection.nowT - hoursBack * HOUR;
+    const byHour = new Map<number, number>();
+    for (const p of observed) if (p.t >= t0 - HOUR && p.t <= projection.nowT + HOUR) byHour.set(Math.ceil(p.t / HOUR) * HOUR, p.v);
+    const out: Record<string, any>[] = [];
+    for (let t = t0; t <= projection.nowT; t += HOUR) out.push({ t, obs: byHour.get(t) ?? null });
+    const nowRow = out[out.length - 1];
+    nowRow.proj = projection.nowLevel;
+    nowRow.band = [projection.nowLevel, projection.nowLevel];
+    nowRow.obs = nowRow.obs ?? projection.nowLevel;
+    for (const p of projection.points) out.push({ t: p.t, proj: p.central, band: [p.low, p.high], obs: null });
+    return out;
+  }, [observed, projection, hoursBack]);
+  const all = rows.flatMap((r) => [r.obs, r.proj, ...(r.band ?? [])]).filter((v): v is number => typeof v === 'number');
+  const domain = levelDomain(all, th);
+  const lastP = projection.points[projection.points.length - 1];
+  const span = spanOf(rows as any);
+  const tipC = ({ active, payload }: any) => {
+    if (!active || !payload?.length) return null;
+    const r = payload[0].payload;
+    const future = r.band && r.t > projection.nowT;
+    return <TipBox title={fmtDateTime(r.t)} rows={[
+      ...(r.obs != null ? [{ label: 'Observado', value: `${fmt(r.obs)} m`, color: COLOR.level }] : []),
+      ...(future ? [{ label: 'Projeção', value: `${fmt(r.proj)} m`, color: COLOR.proj }, { label: 'Faixa (80%)', value: `${fmt(r.band[0])} a ${fmt(r.band[1])} m`, color: COLOR.proj }] : []),
+    ]} />;
+  };
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={{ top: 22, right: compact ? 30 : 46, bottom: 0, left: 0 }}>
+          <defs><Gradient id={`pb${gid}`} color={COLOR.proj} top={0.38} bottom={0.16} /></defs>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} minTickGap={compact ? 34 : 48} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={compact ? 38 : 44} domain={domain} tickCount={compact ? 4 : 6} tickFormatter={(v) => fmt(v, 1)} />
+          <ThresholdMarks domain={domain} th={th} />
+          <ReferenceLine x={projection.nowT} stroke="var(--hm-muted)" strokeDasharray="3 4" label={{ value: 'agora', position: 'top', fill: 'var(--hm-muted)', fontSize: 11, fontWeight: 700 }} />
+          <Tooltip content={tipC} cursor={CURSOR} />
+          <Area dataKey="band" stroke="none" fill={`url(#pb${gid})`} isAnimationActive={false} connectNulls={false} activeDot={false} />
+          <Line dataKey="obs" type="monotone" stroke={COLOR.level} strokeWidth={2.8} dot={false} connectNulls={false} isAnimationActive={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} className="ca-glow" style={{ color: 'var(--c-level)' }} />
+          <Line dataKey="proj" type="monotone" stroke={COLOR.proj} strokeWidth={2.6} strokeDasharray="7 5" dot={false} connectNulls isAnimationActive={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} />
+          <ReferenceDot x={projection.nowT} y={projection.nowLevel} shape={NowDot('var(--c-level)')} />
+          <ReferenceDot x={lastP.t} y={lastP.central} r={5} fill={COLOR.proj} stroke="var(--hm-a)" strokeWidth={2}
+            label={{ value: `${fmt(lastP.central)} m`, position: 'right', fill: 'var(--c-proj)', fontSize: 12, fontWeight: 800 }} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

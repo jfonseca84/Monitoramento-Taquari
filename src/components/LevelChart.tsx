@@ -18,10 +18,14 @@ interface Reading {
 
 const HOURS_TO_SHOW = 12;
 const TZ = 'America/Sao_Paulo';
+const HOUR_MS = 60 * 60 * 1000;
+// A fonte mede de 15 em 15 min: a linha de cada hora cheia usa a leitura mais próxima dela, até 15 min de distância
+const HOUR_TOLERANCE_MS = 15 * 60 * 1000;
 
 // Leituras brutas de river_levels pelo endpoint de histórico que o worker já expõe.
-// timeframe=12h traz todas as leituras da janela; "all" traz as mais recentes existentes.
-async function fetchReadings(cityId: string, timeframe: '12h' | 'all', version?: number | string): Promise<Reading[] | null> {
+// timeframe=7d traz as ~200 leituras mais recentes (mais de 13 h, que é o que a tabela horária precisa);
+// "all" traz as mais recentes existentes (estação parada há dias).
+async function fetchReadings(cityId: string, timeframe: '7d' | 'all', version?: number | string): Promise<Reading[] | null> {
   try {
     const res = await fetch(
       `/api/history?cityId=${encodeURIComponent(cityId)}&timeframe=${timeframe}&v=${encodeURIComponent(String(version ?? ''))}`
@@ -37,22 +41,37 @@ async function fetchReadings(cityId: string, timeframe: '12h' | 'all', version?:
   }
 }
 
-// Uma leitura por hora (a última medição de cada hora, no horário de Brasília), da mais recente para a mais antiga
-function lastReadingPerHour(readings: Reading[]): Reading[] {
-  const byHour = new Map<string, Reading>();
-  for (const r of readings) {
-    const d = new Date(r.recorded_at);
-    const key = `${d.toLocaleDateString('en-CA', { timeZone: TZ })}-${d.toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit' })}`;
-    const prev = byHour.get(key);
-    if (!prev || new Date(prev.recorded_at).getTime() < d.getTime()) byHour.set(key, r);
-  }
-  return Array.from(byHour.values()).sort((a, b) => new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime());
+interface HourRow {
+  mark: number; // hora cheia (ms), ex.: 21:00
+  level: number | null; // null = sem leitura perto dessa hora (nunca se inventa valor)
 }
 
-// "Nível ao longo do dia": últimas 12 horas de leituras reais, mais recentes primeiro
+// Linhas SEMPRE em horas cheias (21:00, 20:00, 19:00...), da mais recente para a mais antiga.
+// Assim a variação entre duas linhas seguidas é exatamente a da última hora (nunca 15, 20 ou 45 min).
+// A linha mais recente é a última hora cheia já alcançada pela leitura mais nova.
+function hourlyRows(readings: Reading[], now: number = Date.now()): HourRow[] {
+  const points = readings.map((r) => ({ t: new Date(r.recorded_at).getTime(), level: r.level }));
+  if (points.length === 0) return [];
+  const newest = points.reduce((m, p) => (p.t > m ? p.t : m), 0);
+  let anchor = Math.round(newest / HOUR_MS) * HOUR_MS;
+  if (anchor > now) anchor -= HOUR_MS;
+  const rows: HourRow[] = [];
+  for (let i = 0; i <= HOURS_TO_SHOW; i++) {
+    const mark = anchor - i * HOUR_MS;
+    let best: { t: number; level: number } | null = null;
+    for (const p of points) {
+      const dist = Math.abs(p.t - mark);
+      if (dist <= HOUR_TOLERANCE_MS && (!best || dist < Math.abs(best.t - mark))) best = p;
+    }
+    rows.push({ mark, level: best ? best.level : null });
+  }
+  return rows;
+}
+
+// "Nível ao longo do dia": últimas 12 horas cheias (21:00, 20:00...) com leituras reais, mais recentes primeiro
 export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData }) => {
   const thresholds = getCityThresholds(selectedCity);
-  const [hourly, setHourly] = useState<Reading[] | null>(null);
+  const [hourly, setHourly] = useState<HourRow[] | null>(null);
 
   // Ao trocar de cidade limpa; a cada leitura nova (mesmo com o MESMO nível) a tabela é refeita sem piscar
   const loadedCity = useRef('');
@@ -64,8 +83,8 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
     }
     const readingVersion = `${selectedCity.updated_at ?? ''}|${selectedCity.current_level}`;
     (async () => {
-      let readings = await fetchReadings(selectedCity.id, '12h', readingVersion);
-      // Sem leitura nas últimas 12 h (estação parada): mostra as 12 horas mais recentes que existirem
+      let readings = await fetchReadings(selectedCity.id, '7d', readingVersion);
+      // Sem leitura recente (estação parada): mostra as horas mais recentes que existirem
       if (readings && readings.length === 0) {
         readings = await fetchReadings(selectedCity.id, 'all', readingVersion);
       }
@@ -75,7 +94,7 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
           ? chartData.map((p) => ({ level: Number(p.level), recorded_at: p.timestamp }))
           : [];
       }
-      if (alive) setHourly(lastReadingPerHour(readings).slice(0, HOURS_TO_SHOW + 1));
+      if (alive) setHourly(hourlyRows(readings));
     })();
     return () => {
       alive = false;
@@ -86,14 +105,14 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
 
   const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
   const rows = (hourly || []).slice(0, HOURS_TO_SHOW).map((r, i, list) => {
-    const d = new Date(r.recorded_at);
+    const d = new Date(r.mark);
     const time = d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
     const sameDay = d.toLocaleDateString('en-CA', { timeZone: TZ }) === todayKey;
     const label = sameDay ? time : `${d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${time}`;
-    // Variação em relação à leitura real da hora anterior
+    // Variação na última hora: contra a hora cheia imediatamente anterior (só existe se as duas têm leitura)
     const older = (hourly || [])[i + 1] ?? list[i + 1];
-    const delta = older ? r.level - older.level : null;
-    return { key: `${r.recorded_at}-${i}`, label, level: r.level, delta };
+    const delta = r.level !== null && older && older.level !== null ? r.level - older.level : null;
+    return { key: `${r.mark}`, label, level: r.level, delta };
   });
 
   // Barra = nível ÷ cota de inundação (cheia a partir da cota de inundação),
@@ -123,7 +142,7 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
       ) : (
         <div className="flex flex-col">
           {rows.map((r) => {
-            const pct = toPct(r.level);
+            const pct = r.level === null ? 0 : toPct(r.level);
             const up = r.delta !== null && r.delta > 0.005;
             const down = r.delta !== null && r.delta < -0.005;
             return (
@@ -133,13 +152,13 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
               >
                 <span className="text-sm sm:text-base font-extrabold tracking-[-0.02em] whitespace-nowrap">{r.label}</span>
                 <div className="h-1.5 bg-[#38414C] rounded-[3px] overflow-hidden">
-                  <div className="h-full rounded-[3px]" style={{ width: `${pct}%`, backgroundColor: bandColor(r.level) }} />
+                  {r.level !== null && <div className="h-full rounded-[3px]" style={{ width: `${pct}%`, backgroundColor: bandColor(r.level) }} />}
                 </div>
                 <span className="text-[13px] font-semibold whitespace-nowrap text-right" style={{ color: up ? '#F2A65A' : '#7DCB9A' }}>
                   {r.delta === null ? '' : `${up ? '▲ +' : down ? '▼ ' : '■ '}${formatLevel(r.delta)}`}
                 </span>
                 <span className="text-xl sm:text-2xl font-extrabold tracking-[-0.03em] text-right whitespace-nowrap">
-                  {formatLevel(r.level)} m
+                  {r.level === null ? '--' : `${formatLevel(r.level)} m`}
                 </span>
               </div>
             );

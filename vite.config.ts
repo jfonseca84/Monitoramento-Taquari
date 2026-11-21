@@ -49,6 +49,11 @@ export default defineConfig(() => {
     server: {
       host: '0.0.0.0',
       port: 3000,
+      // Só em desenvolvimento: DEV_API_TARGET=http://localhost:3100 (worker local) ou https://<site publicado> manda /api/* para lá
+      // (o /api/chat continua sendo atendido pelo plugin acima).
+      proxy: process.env.DEV_API_TARGET
+        ? { '^/api/(?!chat|gemini/chat).*': { target: process.env.DEV_API_TARGET, changeOrigin: true, secure: true } }
+        : undefined,
       allowedHosts: true as true,
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
