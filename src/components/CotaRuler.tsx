@@ -49,8 +49,8 @@ export function rulerGeometry(level: number, attention: number, alert: number, f
   };
 }
 
-// "Régua das cotas", compacta: o título do bloco e o resumo ("Faltam X m para a cota de inundação · P% da cota") dividem a mesma linha e a barra fina fica logo
-// abaixo, com o marcador no nível atual. Em tela baixa e larga (altura até 820 px e largura de 900 px ou mais) tudo vai numa linha só: título | barra | resumo. Sem números sob a barra: os cartões das cotas, logo abaixo, já trazem os valores na mesma cor de cada faixa.
+// "Régua das cotas", compacta: o título do bloco e o resumo ("X m para a cota de inundação · P% da cota") dividem a mesma linha e a barra fina fica logo
+// abaixo, com o marcador no nível atual. A partir de 640 px a barra começa ao lado do título e ocupa 88% da largura restante, com o resumo em cima dela, alinhado à ponta direita da barra; no celular fica empilhado (título, resumo, barra). Sem números sob a barra: os cartões das cotas, logo abaixo, já trazem os valores na mesma cor de cada faixa.
 export const CotaRuler: React.FC<CotaRulerProps> = ({ title, level, attention, alert, flood }) => {
   const g = rulerGeometry(level, attention, alert, flood);
   if (!g) return <div className="text-sm font-light">{title}</div>;
@@ -60,16 +60,16 @@ export const CotaRuler: React.FC<CotaRulerProps> = ({ title, level, attention, a
     ? `Nível ${formatLevel(level)} m, ${gap} m acima da cota de inundação (${formatLevel(flood)} m)`
     : `Nível ${formatLevel(level)} m, faltam ${gap} m para a cota de inundação (${formatLevel(flood)} m), ${g.pct}% da cota`;
   return (
-    <div data-testid="cota-ruler" className="flex flex-wrap items-center gap-x-4 gap-y-2 [@media(max-height:820px)_and_(min-width:900px)]:gap-y-0">
-      <div className="order-1 text-sm font-light">{title}</div>
-      <div className="order-2 ml-auto text-[13px] leading-snug [@media(max-height:820px)_and_(min-width:900px)]:order-3 [@media(max-height:820px)_and_(min-width:900px)]:ml-0">
+    <div data-testid="cota-ruler" className="grid grid-cols-1 items-baseline gap-y-1.5 sm:grid-cols-[auto_1fr] sm:gap-x-4 sm:gap-y-1">
+      <div className="col-start-1 row-start-1 text-sm font-light sm:row-start-2 sm:self-center sm:leading-none">{title}</div>
+      <div className="col-start-1 row-start-2 text-[13px] leading-snug sm:col-start-2 sm:row-start-1 sm:w-[88%] sm:text-right sm:leading-none">
         {over ? (
           <>
             <span className="font-extrabold">{gap} m acima</span> da cota de inundação
           </>
         ) : (
           <>
-            Faltam <span className="font-extrabold">{gap} m</span> para a cota de inundação
+            <span className="font-extrabold">{gap} m</span> para a cota de inundação
           </>
         )}
         <span className={`ml-1.5 text-[12px] ${MUTED}`}>· {g.pct}% da cota</span>
@@ -77,7 +77,7 @@ export const CotaRuler: React.FC<CotaRulerProps> = ({ title, level, attention, a
       <div
         role="img"
         aria-label={resumo}
-        className="order-3 relative h-[10px] basis-full mb-1 [@media(max-height:820px)_and_(min-width:900px)]:order-2 [@media(max-height:820px)_and_(min-width:900px)]:basis-0 [@media(max-height:820px)_and_(min-width:900px)]:grow [@media(max-height:820px)_and_(min-width:900px)]:min-w-[140px] [@media(max-height:820px)_and_(min-width:900px)]:mb-0"
+        className="relative col-span-1 row-start-3 h-[10px] mb-1 sm:col-start-2 sm:row-start-2 sm:mb-0 sm:self-center sm:w-[88%]"
       >
         <div className="flex h-[10px] rounded-[3px] overflow-hidden">
           {g.zones.map((z) => (
