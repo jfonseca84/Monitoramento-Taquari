@@ -33,7 +33,7 @@ export const CITY_THRESHOLDS: Record<string, { normal: number; attention: number
   'Barra do Fão': { normal: 3.5, attention: 5.0, alert: 7.0, flood: 10.0 },
   'Porto Mariante': { normal: 6.0, attention: 7.0, alert: 11.0, flood: 14.0 },
   'Cruzeiro do Sul': { normal: 13.0, attention: 15.0, alert: 17.0, flood: 19.0 },
-  'Bom Retiro do Sul': { normal: 13.0, attention: 15.0, alert: 17.0, flood: 19.0 },
+  'Bom Retiro do Sul': { normal: 8.0, attention: 12.0, alert: 12.0, flood: 16.5 }, // SGB: alerta 12,00 m e inundação 16,50 m; o SGB não define atenção separada (= alerta)
   'Porto Alegre': { normal: 1.5, attention: 2.0, alert: 2.5, flood: 3.0 },
   'São Leopoldo': { normal: 2.5, attention: 3.5, alert: 3.8, flood: 4.5 },
   'Gravataí': { normal: 2.5, attention: 3.25, alert: 4.0, flood: 4.75 },

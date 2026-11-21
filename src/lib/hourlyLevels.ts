@@ -185,6 +185,24 @@ export function lastMeasuredChange(readings: Reading[]): LastChange | null {
   return { delta: last.level - prev.level, gapMs: last.t - prev.t, fromMs: prev.t, toMs: last.t };
 }
 
+/** Intervalo típico entre leituras da régua (mediana dos últimos intervalos); null quando há menos de 2 leituras */
+export function typicalGapMs(readings: Reading[]): number | null {
+  const ts = readings.map((r) => new Date(r.recorded_at).getTime()).filter((t) => Number.isFinite(t)).sort((a, b) => a - b).slice(-9);
+  const gaps: number[] = [];
+  for (let i = 1; i < ts.length; i++) if (ts[i] > ts[i - 1]) gaps.push(ts[i] - ts[i - 1]);
+  if (gaps.length === 0) return null;
+  gaps.sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)];
+}
+
+/**
+ * "Sem leitura na última hora": a medição mais nova é mais antiga que 1 hora (ou que 1,5 vez o intervalo normal da régua + 30 min, para as que medem
+ * de hora em hora ou menos). Aí a variação NÃO deve ser mostrada: um "+0,12 m/h" ao lado de uma medição parada passa a ideia de que o rio subiu agora.
+ */
+export function noRecentThresholdMs(typicalGap: number | null): number {
+  return Math.max(60 * 60 * 1000, typicalGap !== null ? typicalGap * 1.5 + 30 * 60 * 1000 : 0);
+}
+
 export interface HourChange {
   /** Variação (m) a mostrar; null só quando a régua tem uma única leitura */
   delta: number | null;
@@ -193,6 +211,16 @@ export interface HourChange {
   gapMs: number | null;
   /** medição mais nova da régua (ms) */
   newest: number | null;
+  /** intervalo normal entre leituras da régua (ms): serve a quem decide, na hora de mostrar, se já está "sem leitura na última hora" */
+  typicalGap?: number | null;
+}
+
+// Variação da última hora de cada estação, guardada enquanto a leitura dela não muda (compartilhada pelo menu, pelo topo e pelo card dos rios acima)
+export const HOUR_CHANGE_CACHE = new Map<string, HourChange>();
+
+/** true = a régua está sem leitura na última hora (ver noRecentThresholdMs): nenhuma variação deve ser mostrada. Calculado NA HORA de mostrar, não ao guardar. */
+export function changeNoRecent(ch: HourChange | undefined | null, now: number = Date.now()): boolean {
+  return !!ch && ch.newest !== null && now - ch.newest >= noRecentThresholdMs(ch.typicalGap ?? null);
 }
 
 /** Resumo para listas (menu de estações): a mesma variação que o topo e a tabela mostram, sem texto de apoio */
@@ -200,7 +228,7 @@ export function hourChangeSummary(readings: Reading[]): HourChange {
   const newest = readings.reduce((m, r) => Math.max(m, new Date(r.recorded_at).getTime() || 0), 0);
   const table = hourlyTable(hourlyRows(readings));
   const withDelta = table.find((r) => r.delta !== null);
-  if (withDelta) return { delta: withDelta.delta, viaSpan: !!withDelta.spanMin, gapMs: withDelta.spanMin ? withDelta.spanMin * 60000 : null, newest: newest || null };
+  if (withDelta) return { delta: withDelta.delta, viaSpan: !!withDelta.spanMin, gapMs: withDelta.spanMin ? withDelta.spanMin * 60000 : null, newest: newest || null, typicalGap: typicalGapMs(readings) };
   const span = lastMeasuredChange(readings);
-  return { delta: span ? span.delta : null, viaSpan: !!span, gapMs: span ? span.gapMs : null, newest: newest || null };
+  return { delta: span ? span.delta : null, viaSpan: !!span, gapMs: span ? span.gapMs : null, newest: newest || null, typicalGap: typicalGapMs(readings) };
 }

@@ -8,7 +8,10 @@ import { hasFloodMaps } from '../data/floodMaps';
 import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlowData';
 import { checkInfo } from '../lib/checkTime';
 import { useRefreshTick } from '../lib/refreshBus';
-import { fetchHourlyReadings, hourlyRows, hourlyTable, lastMeasuredChange, LastChange } from '../lib/hourlyLevels';
+import { UpstreamRiseCard } from './UpstreamRiseCard';
+import { UPSTREAM_STATIONS } from '../data/upstreamStations';
+import { useHourChanges } from '../lib/useHourChanges';
+import { fetchHourlyReadings, hourlyRows, hourlyTable, lastMeasuredChange, LastChange, typicalGapMs, noRecentThresholdMs } from '../lib/hourlyLevels';
 import { CitySearchHeader } from './CitySearchHeader';
 import {
   STATUS_COLORS,
@@ -108,12 +111,14 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     isLatestRow: boolean;
     newest: number | null;
     last: LastChange | null; // variação entre as duas últimas medições, para régua sem duas leituras com 1 h entre elas
+    typicalGap: number | null; // intervalo normal entre leituras da régua (ms)
   }>({
     delta: null,
     deltaMark: null,
     isLatestRow: true,
     newest: null,
-    last: null
+    last: null,
+    typicalGap: null
   });
   // Vazão real do rio (ANA), quando a cidade tem código de estação cadastrado (hoje só Lajeado)
   const [riverFlow, setRiverFlow] = useState<RiverFlowReading[]>([]);
@@ -163,7 +168,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   // Variação da última hora: calculada com as mesmas leituras e a mesma regra da tabela "Nível ao longo do dia" (src/lib/hourlyLevels.ts)
   useEffect(() => {
     let isMounted = true;
-    setHourInfo({ delta: null, deltaMark: null, isLatestRow: true, newest: null, last: null });
+    setHourInfo({ delta: null, deltaMark: null, isLatestRow: true, newest: null, last: null, typicalGap: null });
     fetchHourlyReadings(selectedCity.id, `${selectedCity.updated_at ?? ''}|${selectedCity.current_level}`).then((readings) => {
       if (!isMounted) return;
       if (!readings || readings.length === 0) return;
@@ -177,7 +182,8 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         // "Em dia" = a variação é a da hora cheia atual. Com a leitura de fechamento ainda por chegar a tabela começa na hora anterior: aí mostra "medição das HHh"
         isLatestRow: !!withDelta && withDelta === table[0] && withDelta.mark >= Math.floor(Date.now() / 3600000) * 3600000,
         newest: newest > 0 ? newest : null,
-        last: lastMeasuredChange(readings)
+        last: lastMeasuredChange(readings),
+        typicalGap: typicalGapMs(readings)
       });
     });
     return () => {
@@ -196,6 +202,9 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     };
   }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
+  // Rios acima da cidade: o card troca de estação mostrando a variação da última hora de cada uma
+  const upstreamStations = (UPSTREAM_STATIONS[selectedCity.slug] || []).map((slug) => (cities || []).find((c) => c.slug === slug)).filter((c): c is City => !!c);
+  const upstreamChanges = useHourChanges(upstreamStations);
   const thresholds = getCityThresholds(selectedCity);
   const status = selectedCity.status_level;
   const semCotas = !hasCotas(selectedCity); // régua sem cotas conhecidas: só nível, sem situação de alerta
@@ -209,12 +218,15 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   const STALE_MEASURE_MS = 3 * 60 * 60 * 1000;
   // Sem variação de 1 hora (régua que mede de 3 em 3 h, 2 vezes ao dia ou parou): mostra a variação entre as duas últimas medições válidas,
   // dizendo o intervalo real que ela cobre. Só aparece "--" se a régua tem uma única leitura.
-  const hasHourly = hourInfo.delta !== null;
-  const spanChange = !hasHourly ? hourInfo.last : null;
-  const rate = hasHourly ? hourInfo.delta : spanChange ? spanChange.delta : null;
   const measureAgeMs = hourInfo.newest !== null ? Date.now() - hourInfo.newest : null;
+  // Sem leitura na última hora (medição parada): NÃO mostra variação alguma ("--") e avisa embaixo. Um "+0,12 m/h" ao lado de uma medição das 14h
+  // faria quem lê o site entender que o rio subiu 12 cm na última hora.
+  const noRecent = measureAgeMs !== null && measureAgeMs >= noRecentThresholdMs(hourInfo.typicalGap);
+  const hasHourly = !noRecent && hourInfo.delta !== null;
+  const spanChange = !noRecent && !hasHourly ? hourInfo.last : null;
+  const rate = hasHourly ? hourInfo.delta : spanChange ? spanChange.delta : null;
   const measureStale = measureAgeMs !== null && measureAgeMs >= STALE_MEASURE_MS;
-  const showUntil = hourInfo.deltaMark !== null && (measureStale || !hourInfo.isLatestRow);
+  const showUntil = !noRecent && hourInfo.deltaMark !== null && (measureStale || !hourInfo.isLatestRow);
   const fmtWhen = (ms: number) => {
     const d = new Date(ms);
     const time = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
@@ -229,7 +241,9 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   const isDown = rate !== null && rate < -0.005;
   const trendArrow = isUp ? '▲' : isDown ? '▼' : '■';
   const trendColor = isUp ? 'var(--hero-up)' : isDown ? 'var(--hero-down)' : 'var(--hm-text)';
-  const rateStr = rate !== null ? `${isUp ? '+' : ''}${formatLevel(rate)} ${hasHourly ? 'm/h' : 'm'}` : '-- m/h';
+  // Número em cima e a unidade (M/H) embaixo, centralizados
+  const rateNum = rate !== null ? `${isUp ? '+' : ''}${formatLevel(rate)}` : '--';
+  const rateUnit = rate !== null && !hasHourly ? 'm' : 'm/h';
   const gapLabel = (ms: number) => {
     const min = Math.round(ms / 60_000);
     if (min < 90) return `${min} min`;
@@ -298,9 +312,10 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           <span className="text-[clamp(24px,min(7.3cqw,6.6vh),68px)] font-extrabold ml-2.5 mt-1.5">m</span>
         </div>
 
-        <div className={`flex max-w-[440px] w-full rounded-[4px] shadow-[0_3px_10px_rgba(15,23,42,0.3)] ${status === 'inundacao' ? 'flood-badge-wave' : ''}`}>
+        {/* Faixa única: situação (esquerda) | variação da última hora (centro, menor) | rios das cabeceiras (direita, do tamanho da situação), tudo colado */}
+        <div className={`flex w-full rounded-[4px] shadow-[0_3px_10px_rgba(15,23,42,0.3)] ${upstreamStations.length > 0 ? 'max-w-[640px]' : 'max-w-[440px]'} ${status === 'inundacao' ? 'flood-badge-wave' : ''}`}>
           <div
-            className="flex-1 flex items-center gap-2.5 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
+            className="flex-1 basis-0 min-w-[110px] flex items-center gap-2.5 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
             style={
               status && !semCotas
                 ? { backgroundColor: STATUS_COLORS[status], color: STATUS_INK[status] }
@@ -310,21 +325,31 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
             {semCotas ? 'Sem cotas' : status ? STATUS_LABELS[status] : '--'}
           </div>
           <div
-            className="flex-1 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-r-[4px] bg-[var(--hm-chip)] whitespace-nowrap"
+            className={`shrink-0 max-w-[270px] min-w-[176px] px-5 py-3 [@media(max-height:820px)]:py-2.5 flex flex-col items-center justify-center gap-0.5 text-center font-extrabold uppercase bg-[var(--hm-chip)] whitespace-nowrap ${upstreamStations.length > 0 ? '' : 'flex-1 rounded-r-[4px]'}`}
             style={{ color: trendColor }}
           >
-            {trendArrow} {rateStr}
+            <span className="flex items-center justify-center gap-2 leading-none">
+              <span className="text-[18px]" aria-hidden="true">{trendArrow}</span>
+              <span className="text-[24px] tracking-[0.01em]">{rateNum}</span>
+              <span className="text-[13px] tracking-[0.06em] self-end pb-[3px]">{rateUnit}</span>
+            </span>
+            {noRecent && hourInfo.newest !== null && (
+              <span className="block whitespace-normal text-center text-[12px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="no-recent-reading">
+                sem leitura na última hora · última às {fmtWhen(hourInfo.newest).replace(/:00$/, 'h').replace(':', 'h')}
+              </span>
+            )}
             {showUntil && hasHourly && hourInfo.deltaMark !== null && (
-              <span className="block text-[11px] font-semibold normal-case tracking-normal opacity-80" data-testid="delta-until">
+              <span className="block whitespace-normal text-center text-[12px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="delta-until">
                 medição das {fmtWhen(hourInfo.deltaMark).replace(/:00$/, 'h').replace(':', 'h')}
               </span>
             )}
             {spanChange && (
-              <span className="block text-[11px] font-semibold normal-case tracking-normal opacity-80" data-testid="delta-span">
+              <span className="block whitespace-normal text-center text-[12px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="delta-span">
                 em {gapLabel(spanChange.gapMs)} · até {fmtWhen(spanChange.toMs)}
               </span>
             )}
           </div>
+          {upstreamStations.length > 0 && <UpstreamRiseCard stations={upstreamStations} changes={upstreamChanges} />}
         </div>
 
         <div className={`text-[15px] [@media(min-width:640px)_and_(min-height:821px)]:-mt-3 ${MUTED}`}>
