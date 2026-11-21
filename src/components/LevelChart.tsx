@@ -42,46 +42,56 @@ async function fetchReadings(cityId: string, timeframe: '7d' | 'all', version?: 
 }
 
 interface HourRow {
-  mark: number; // hora cheia (ms), ex.: 21:00
-  level: number | null; // null = sem leitura perto dessa hora (nunca se inventa valor)
+  mark: number; // hora (ms), ex.: 21:00
+  level: number | null; // null = sem nenhuma leitura recente para sustentar essa hora
+  carriedFrom?: number; // se definido: NÃO houve leitura nova nessa hora; o nível é o da última leitura anterior (ms da medição dela)
 }
 
 // Horas pesquisadas para trás: o histórico traz ~200 leituras, e as estações que só medem de 3 em 3 h precisam de janela maior
 const SEARCH_HOURS = 36;
+// Uma hora sem leitura nova repete a última leitura conhecida (com aviso) por até 6 h; depois disso a linha some (estação parada)
+const CARRY_MAX_MS = 6 * HOUR_MS;
 
 interface Point {
   t: number;
   level: number;
 }
 
-// Marcas de hora em hora a partir de "anchor" (anchor, anchor-1h, anchor-2h...), cada uma com a leitura mais próxima dentro da tolerância
+// Marcas de hora em hora a partir de "anchor" (anchor, anchor-1h, anchor-2h...). Cada marca usa a leitura mais próxima dentro da tolerância;
+// se não houver, repete a última leitura anterior à marca, marcada como "sem leitura nova" (nunca se mostra como se fosse medição da hora).
 function marksFrom(points: Point[], anchor: number): HourRow[] {
   const rows: HourRow[] = [];
   for (let i = 0; i <= SEARCH_HOURS; i++) {
     const mark = anchor - i * HOUR_MS;
     let best: Point | null = null;
+    let before: Point | null = null;
     for (const p of points) {
       const dist = Math.abs(p.t - mark);
       if (dist <= HOUR_TOLERANCE_MS && (!best || dist < Math.abs(best.t - mark))) best = p;
+      if (p.t < mark && (!before || p.t > before.t)) before = p;
     }
-    rows.push({ mark, level: best ? best.level : null });
+    if (best) rows.push({ mark, level: best.level });
+    else if (before && mark - before.t <= CARRY_MAX_MS) rows.push({ mark, level: before.level, carriedFrom: before.t });
+    else rows.push({ mark, level: null });
   }
   return rows;
 }
 
-// Marcas SEMPRE de hora em hora, da mais recente para a mais antiga, para que a variação entre duas linhas seguidas seja exatamente a da última hora
-// (nunca 15, 20 ou 45 min). Preferência pelas horas cheias (21:00, 20:00...). Estações que medem de hora em hora mas em outro minuto (ex.: :30)
-// seguem o minuto da própria leitura mais nova (21:30, 20:30...). Vence a fase que tiver mais horas com leitura nas últimas 12; empate fica com a hora cheia.
+// Marcas SEMPRE de hora em hora, da mais recente (a hora atual) para a mais antiga, para que a variação entre duas linhas seguidas seja exatamente a da
+// última hora (nunca 15, 20 ou 45 min). Preferência pelas horas cheias (21:00, 20:00...). Estações que medem de hora em hora mas em outro minuto (ex.: :30)
+// seguem o minuto da própria leitura mais nova (21:30, 20:30...). Vence a fase que tiver mais horas com leitura REAL nas últimas 12; empate fica com a hora cheia.
 function hourlyRows(readings: Reading[], now: number = Date.now()): HourRow[] {
   const points: Point[] = readings.map((r) => ({ t: new Date(r.recorded_at).getTime(), level: r.level }));
   if (points.length === 0) return [];
   const newest = points.reduce((m, p) => (p.t > m ? p.t : m), 0);
-  let top = Math.round(newest / HOUR_MS) * HOUR_MS;
-  if (top > now) top -= HOUR_MS;
+  // Estação parada (última leitura há mais de 6 h): a lista começa na própria última leitura, em vez de horas vazias até agora
+  const ref = now - newest > CARRY_MAX_MS ? newest : now;
+  const top = Math.floor(ref / HOUR_MS) * HOUR_MS;
+  const own = newest + Math.max(0, Math.floor((ref - newest) / HOUR_MS)) * HOUR_MS;
   const onTheHour = marksFrom(points, top);
-  const ownPhase = marksFrom(points, newest);
-  const covered = (rows: HourRow[]) => rows.slice(0, HOURS_TO_SHOW).filter((r) => r.level !== null).length;
-  return covered(onTheHour) >= covered(ownPhase) ? onTheHour : ownPhase;
+  const ownPhase = marksFrom(points, own);
+  const real = (rows: HourRow[]) => rows.slice(0, HOURS_TO_SHOW).filter((r) => r.level !== null && r.carriedFrom === undefined).length;
+  return real(onTheHour) >= real(ownPhase) ? onTheHour : ownPhase;
 }
 
 // "Nível ao longo do dia": últimas 12 horas cheias (21:00, 20:00...) com leituras reais, mais recentes primeiro
@@ -120,21 +130,32 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
   }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
   const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
-  // Só aparecem as horas que têm leitura real (nunca se inventa valor). A variação só existe quando a hora imediatamente anterior também tem leitura,
-  // então ela é sempre a da última hora; em estações que só medem de 3 em 3 h as linhas ficam sem variação.
+  // Uma linha por hora. Hora com leitura: mostra o nível medido. Hora SEM leitura nova: repete o último nível conhecido com a etiqueta "sem leitura nova"
+  // (a pessoa vê que o rio seguia naquele nível, e que a régua não atualizou). A variação só aparece entre duas horas com leitura REAL, então é sempre a
+  // da última hora; nas horas repetidas ela fica em branco para não afirmar uma variação que não foi medida.
+  const fmtClock = (ms: number, withDate: boolean) => {
+    const d = new Date(ms);
+    const time = d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+    const sameDay = d.toLocaleDateString('en-CA', { timeZone: TZ }) === todayKey;
+    return sameDay || !withDate ? time : `${d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${time}`;
+  };
   const all = hourly || [];
   const rows = all
     .map((r, i) => ({ r, i }))
     .filter(({ r }) => r.level !== null)
     .slice(0, HOURS_TO_SHOW)
     .map(({ r, i }) => {
-      const d = new Date(r.mark);
-      const time = d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-      const sameDay = d.toLocaleDateString('en-CA', { timeZone: TZ }) === todayKey;
-      const label = sameDay ? time : `${d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })} ${time}`;
+      const carried = r.carriedFrom !== undefined;
       const older = all[i + 1];
-      const delta = older && older.level !== null ? (r.level as number) - older.level : null;
-      return { key: `${r.mark}`, label, level: r.level as number, delta };
+      const delta = !carried && older && older.level !== null && older.carriedFrom === undefined ? (r.level as number) - older.level : null;
+      return {
+        key: `${r.mark}`,
+        label: fmtClock(r.mark, true),
+        level: r.level as number,
+        delta,
+        carried,
+        lastAt: carried ? fmtClock(r.carriedFrom as number, true) : ''
+      };
     });
 
   // Barra = nível ÷ cota de inundação (cheia a partir da cota de inundação),
@@ -172,14 +193,21 @@ export const LevelChart: React.FC<LevelChartProps> = ({ selectedCity, chartData 
                 key={r.key}
                 className="grid grid-cols-[76px_minmax(0,1fr)_64px_92px] sm:grid-cols-[104px_minmax(0,1fr)_76px_112px] gap-3 sm:gap-4 items-center py-3.5 border-b border-[#333C47]"
               >
-                <span className="text-sm sm:text-base font-extrabold tracking-[-0.02em] whitespace-nowrap">{r.label}</span>
-                <div className="h-1.5 bg-[#38414C] rounded-[3px] overflow-hidden">
+                <span className="flex flex-col">
+                  <span className="text-sm sm:text-base font-extrabold tracking-[-0.02em] whitespace-nowrap">{r.label}</span>
+                  {r.carried && (
+                    <span className="text-[10px] sm:text-[11px] font-medium leading-[1.15] text-[var(--hm-soft)]" title={`Última leitura: ${r.lastAt}`}>
+                      sem leitura nova · última {r.lastAt}
+                    </span>
+                  )}
+                </span>
+                <div className={`h-1.5 bg-[#38414C] rounded-[3px] overflow-hidden ${r.carried ? 'opacity-50' : ''}`}>
                   {r.level !== null && <div className="h-full rounded-[3px]" style={{ width: `${pct}%`, backgroundColor: bandColor(r.level) }} />}
                 </div>
                 <span className="text-[13px] font-semibold whitespace-nowrap text-right" style={{ color: up ? '#F2A65A' : '#7DCB9A' }}>
                   {r.delta === null ? '' : `${up ? '▲ +' : down ? '▼ ' : '■ '}${formatLevel(r.delta)}`}
                 </span>
-                <span className="text-xl sm:text-2xl font-extrabold tracking-[-0.03em] text-right whitespace-nowrap">
+                <span className={`text-xl sm:text-2xl font-extrabold tracking-[-0.03em] text-right whitespace-nowrap ${r.carried ? 'opacity-60' : ''}`}>
                   {r.level === null ? '--' : `${formatLevel(r.level)} m`}
                 </span>
               </div>
