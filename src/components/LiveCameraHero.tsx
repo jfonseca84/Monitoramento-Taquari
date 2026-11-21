@@ -184,7 +184,8 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     : checkState.label;
 
   const quotas = [
-    { label: 'Cota normal', value: thresholds.attention, prefix: 'até ', color: STATUS_COLORS.normal },
+    // Cota normal = nível de referência da cidade (ex.: Lajeado 13,00 m), sem "até": acima dela o rio já não está em situação normal.
+    { label: 'Cota normal', value: thresholds.normal, prefix: '', color: STATUS_COLORS.normal },
     { label: 'Cota de Atenção', value: thresholds.attention, prefix: '', color: STATUS_COLORS.atencao },
     { label: 'Cota de Alerta', value: thresholds.alert, prefix: '', color: STATUS_COLORS.alerta },
     { label: 'Cota de Inundação', value: thresholds.flood, prefix: '', color: STATUS_COLORS.inundacao },
