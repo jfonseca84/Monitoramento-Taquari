@@ -313,7 +313,9 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         </div>
 
         {/* Faixa única: situação (esquerda) | variação da última hora (centro, menor) | rios das cabeceiras (direita, do tamanho da situação), tudo colado */}
-        <div className={`flex w-full rounded-[4px] shadow-[0_3px_10px_rgba(15,23,42,0.3)] ${upstreamStations.length > 0 ? 'max-w-[640px]' : 'max-w-[440px]'} ${status === 'inundacao' ? 'flood-badge-wave' : ''}`}>
+        {/* Celular: situação + variação em cima e o card das cabeceiras embaixo (cada um com a sua sombra). Tela maior: tudo na mesma faixa (o bloco de cima vira "contents") */}
+        <div className={`flex w-full flex-col gap-2 sm:flex-row sm:gap-0 sm:rounded-[4px] sm:shadow-[0_3px_10px_rgba(15,23,42,0.3)] ${upstreamStations.length > 0 ? 'max-w-[640px]' : 'max-w-[440px]'} ${status === 'inundacao' ? 'flood-badge-wave-sm' : ''}`}>
+        <div className={`flex w-full rounded-[4px] shadow-[0_3px_10px_rgba(15,23,42,0.3)] sm:contents ${status === 'inundacao' ? 'flood-badge-wave-xs' : ''}`}>
           <div
             className="flex-1 basis-0 min-w-[110px] flex items-center gap-2.5 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
             style={
@@ -325,7 +327,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
             {semCotas ? 'Sem cotas' : status ? STATUS_LABELS[status] : '--'}
           </div>
           <div
-            className={`shrink-0 max-w-[270px] min-w-[176px] px-5 py-3 [@media(max-height:820px)]:py-2.5 flex flex-col items-center justify-center gap-0.5 text-center font-extrabold uppercase bg-[var(--hm-chip)] whitespace-nowrap ${upstreamStations.length > 0 ? '' : 'flex-1 rounded-r-[4px]'}`}
+            className={`shrink-0 sm:w-[176px] min-w-[150px] px-3 py-3 [@media(max-height:820px)]:py-2.5 flex flex-col items-center justify-center gap-0.5 text-center font-extrabold uppercase bg-[var(--hm-chip)] whitespace-nowrap ${upstreamStations.length > 0 ? 'max-sm:flex-1 max-sm:rounded-r-[4px]' : 'flex-1 rounded-r-[4px]'}`}
             style={{ color: trendColor }}
           >
             <span className="flex items-center justify-center gap-2 leading-none">
@@ -334,21 +336,24 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
               <span className="text-[13px] tracking-[0.06em] self-end pb-[3px]">{rateUnit}</span>
             </span>
             {noRecent && hourInfo.newest !== null && (
-              <span className="block whitespace-normal text-center text-[12px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="no-recent-reading">
-                sem leitura na última hora · última às {fmtWhen(hourInfo.newest).replace(/:00$/, 'h').replace(':', 'h')}
+              <span className="block whitespace-normal text-center text-[11px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="no-recent-reading">
+                sem leitura na última hora
+                <br />
+                última às {fmtWhen(hourInfo.newest).replace(/:00$/, 'h').replace(':', 'h')}
               </span>
             )}
             {showUntil && hasHourly && hourInfo.deltaMark !== null && (
-              <span className="block whitespace-normal text-center text-[12px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="delta-until">
+              <span className="block whitespace-normal text-center text-[11px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="delta-until">
                 medição das {fmtWhen(hourInfo.deltaMark).replace(/:00$/, 'h').replace(':', 'h')}
               </span>
             )}
             {spanChange && (
-              <span className="block whitespace-normal text-center text-[12px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="delta-span">
+              <span className="block whitespace-normal text-center text-[11px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="delta-span">
                 em {gapLabel(spanChange.gapMs)} · até {fmtWhen(spanChange.toMs)}
               </span>
             )}
           </div>
+        </div>
           {upstreamStations.length > 0 && <UpstreamRiseCard stations={upstreamStations} changes={upstreamChanges} />}
         </div>
 

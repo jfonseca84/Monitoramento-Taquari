@@ -475,3 +475,7 @@ html:not(.light) .hm-menu-inv {
 @keyframes hm-swap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .hm-swap { animation: hm-swap-in 380ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .hm-swap { animation: none; } }
+
+/* Onda da situação "inundação": no celular fica no bloco de cima (situação + variação); em tela maior, na faixa inteira */
+@media (max-width: 639px) { .flood-badge-wave-xs { animation: floodBadgeWave 1.8s ease-out infinite; } }
+@media (min-width: 640px) { .flood-badge-wave-sm { animation: floodBadgeWave 1.8s ease-out infinite; } }
