@@ -233,6 +233,12 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     const sameDay = d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) === new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     return sameDay ? time : `${d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })} ${time}`;
   };
+  // "às 14h" (hoje) ou "em 20/11 às 14h" (outro dia)
+  const lastReadingLabel = (ms: number) => {
+    const m = /^(\d{2}\/\d{2}) (.+)$/.exec(fmtWhen(ms));
+    const time = (m ? m[2] : fmtWhen(ms)).replace(/:00$/, 'h').replace(':', 'h');
+    return m ? `em ${m[1]} às ${time}` : `às ${time}`;
+  };
   const ageLabel = (ms: number) => {
     const h = Math.floor(ms / 3_600_000);
     return h >= 48 ? `há ${Math.floor(h / 24)} dias` : `há ${h} h`;
@@ -284,7 +290,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       <CitySearchHeader selectedCity={selectedCity} cities={cities} onSelectCity={onSelectCity} />
 
       {/* b) NÍVEL ATUAL (HERO) */}
-      <section className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-10 sm:pt-14 pb-12 [@media(min-width:640px)_and_(min-height:821px)]:pb-8 [@media(max-height:820px)]:pt-6 [@media(max-height:820px)]:pb-8 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
+      <section className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-10 sm:pt-14 pb-6 [@media(min-width:640px)_and_(min-height:821px)]:pb-6 [@media(max-height:820px)]:pt-6 [@media(max-height:820px)]:pb-5 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
         {selectedCity.slug === 'lajeado' && <HeroPhoto src={LAJEADO_HERO_PHOTOS[status ?? 'normal'] ?? LAJEADO_HERO_PHOTOS.normal} />}
         {stationPhoto && <HeroPhoto src={stationPhoto.src} />}
         {stationPhoto && <PhotoCredit photo={stationPhoto} />}
@@ -317,7 +323,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         <div className={`flex w-full flex-col gap-2 sm:flex-row sm:gap-0 sm:rounded-[4px] sm:shadow-[0_3px_10px_rgba(15,23,42,0.3)] ${upstreamStations.length > 0 ? 'max-w-[640px]' : 'max-w-[440px]'} ${status === 'inundacao' ? 'flood-badge-wave-sm' : ''}`}>
         <div className={`flex w-full rounded-[4px] shadow-[0_3px_10px_rgba(15,23,42,0.3)] sm:contents ${status === 'inundacao' ? 'flood-badge-wave-xs' : ''}`}>
           <div
-            className="flex-1 basis-0 min-w-[110px] flex items-center gap-2.5 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
+            className="flex-1 basis-0 min-w-[110px] flex items-center justify-center text-center gap-2.5 px-5 py-4 [@media(max-height:820px)]:py-3 text-sm font-extrabold uppercase tracking-[0.03em] rounded-l-[4px]"
             style={
               status && !semCotas
                 ? { backgroundColor: STATUS_COLORS[status], color: STATUS_INK[status] }
@@ -331,15 +337,13 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
             style={{ color: trendColor }}
           >
             <span className="flex items-center justify-center gap-2 leading-none">
-              <span className="text-[18px]" aria-hidden="true">{trendArrow}</span>
-              <span className="text-[24px] tracking-[0.01em]">{rateNum}</span>
-              <span className="text-[13px] tracking-[0.06em] self-end pb-[3px]">{rateUnit}</span>
+              <span className="text-[16px]" aria-hidden="true">{trendArrow}</span>
+              <span className="text-[21px] tracking-[0.01em]">{rateNum}</span>
+              <span className="text-[12px] tracking-[0.06em] self-end pb-[3px]">{rateUnit}</span>
             </span>
             {noRecent && hourInfo.newest !== null && (
               <span className="block whitespace-normal text-center text-[11px] leading-tight font-semibold normal-case tracking-normal opacity-80 mt-0.5" data-testid="no-recent-reading">
                 sem leitura na última hora
-                <br />
-                última às {fmtWhen(hourInfo.newest).replace(/:00$/, 'h').replace(':', 'h')}
               </span>
             )}
             {showUntil && hasHourly && hourInfo.deltaMark !== null && (
@@ -359,14 +363,14 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
 
         <div className={`text-[15px] [@media(min-width:640px)_and_(min-height:821px)]:-mt-3 ${MUTED}`}>
           {readingLabel}
+          {noRecent && hourInfo.newest !== null && (
+            <span className={`block ${measureStale ? 'font-semibold text-[#F2A65A]' : ''}`} data-testid="last-reading">
+              Última leitura {lastReadingLabel(hourInfo.newest)}
+              {measureStale && measureAgeMs !== null ? ` (${ageLabel(measureAgeMs)})` : ''}
+            </span>
+          )}
         </div>
 
-        {/* Só quando o aviso de consulta desatualizada (acima) não aparece: régua parada com a consulta do site em dia diria "Atualizado às..." sem este aviso */}
-        {measureStale && !checkState.stale && hourInfo.newest !== null && measureAgeMs !== null && (
-          <div className="text-[13px] font-semibold leading-snug text-[#F2A65A]" data-testid="stale-measure">
-            Desatualizado · última medição às {fmtWhen(hourInfo.newest)} ({ageLabel(measureAgeMs)})
-          </div>
-        )}
 
         {checkState.stale && checkState.measureLine && (
           <div className={`text-[13px] leading-snug ${MUTED}`} data-testid="measure-line">{checkState.measureLine}</div>
@@ -384,7 +388,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       </section>
 
       {/* c) COTAS DE REFERÊNCIA */}
-      <section className={`${SURFACE_B} [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} py-[22px] [@media(max-height:820px)]:py-4 flex flex-col gap-3.5`}>
+      <section className={`${SURFACE_B} [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-4 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
         <div className="text-sm font-light">
           Cotas de referência em <strong className="font-extrabold notranslate" translate="no">{selectedCity.name}</strong>
         </div>

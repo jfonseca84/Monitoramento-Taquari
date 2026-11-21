@@ -37,13 +37,13 @@ export const UpstreamRiseCard: React.FC<UpstreamRiseCardProps> = ({ stations, ch
     <div
       role="group"
       aria-label="Comportamento nas cabeceiras: variação por hora de cada estação"
-      className="flex-1 basis-0 max-sm:flex-none max-sm:basis-auto max-sm:w-full max-sm:rounded-[4px] max-sm:shadow-[0_3px_10px_rgba(15,23,42,0.3)] min-w-[150px] flex flex-col items-center justify-center text-center gap-1 px-3.5 py-2.5 [@media(max-height:820px)]:py-2 rounded-r-[4px] bg-[#12304F] text-white overflow-hidden"
+      className="flex-1 basis-0 max-sm:flex-none max-sm:basis-auto max-sm:w-full max-sm:rounded-[4px] max-sm:shadow-[0_3px_10px_rgba(15,23,42,0.3)] min-w-[170px] flex flex-col items-center justify-center text-center gap-1 px-3 py-2.5 [@media(max-height:820px)]:py-2 rounded-r-[4px] bg-[#12304F] text-white overflow-hidden"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      <div className="text-[10px] font-extrabold uppercase tracking-[0.06em] leading-tight text-white/60">Comportamento nas cabeceiras</div>
+      <div className="max-w-full whitespace-nowrap text-[9px] font-extrabold uppercase tracking-[0.03em] leading-tight text-white/60" data-testid="upstream-title">Comportamento nas cabeceiras</div>
       <div key={c.id} className="hm-swap flex flex-col items-center gap-0.5 w-full min-h-[44px]" data-testid="upstream-rise">
         <span className="text-[18px] font-extrabold leading-tight max-w-full truncate notranslate" translate="no">{c.name}</span>
         <span className="text-[14px] font-extrabold whitespace-nowrap" style={{ color }}>
