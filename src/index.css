@@ -368,7 +368,7 @@ html.light {
   --map-bg: #1B222B; --map-text: #FFFFFF; --map-soft: #D5D9DD; --map-muted: #B4B9BF; --map-faint: #8A929B;
   --map-tab-bg: #2B333D; --map-tab-line: #3A434E; --map-tab-hover: #343D48; --map-tab-on-bg: #FFFFFF; --map-tab-on-text: #2B333D;
   --map-basin: #34556F; --map-edge: #4F8DB8; --map-river: #6EA6FF; --map-halo: #1B222B; --map-pin-on: #FFFFFF;
-  --map-card-bg: rgb(43 51 61 / 0.6); --map-card-line: rgb(255 255 255 / 0.12); --map-card-sep: rgb(255 255 255 / 0.12);
+  --map-card-bg: rgb(30 37 46 / 0.78); --map-card-line: rgb(255 255 255 / 0.12); --map-card-sep: rgb(255 255 255 / 0.12);
   --map-card-teal: #4FC3D6; --map-card-tag-bg: #23414A; --map-card-tag-text: #7FD6E6; --map-card-tag-line: #2F5A66;
 }
 /* Trava o tema claro dentro de um trecho (aba Sobre): variáveis do mapa e do painel invertido também no claro */

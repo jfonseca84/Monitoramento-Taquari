@@ -166,8 +166,7 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
   const rodapeExtra = basin === 'cabeceiras' ? PLAYER_RESERVE : 0;
   const showCard = basin !== 'cabeceiras' || size.h >= CARD_MIN_H_CHUVA;
   const cardTop = Math.min(size.h * CARD_TOP_RATIO, size.h - CARD_BOTTOM_MIN - rodapeExtra - cardH);
-  const legendTop = cardTop - CARD_GAP - LEGEND_H;
-  // Mapa largo (computador grande): zoom e troca de fundo ficam no canto do topo, ao lado das abas. Mapa estreito (notebook): as abas
+    // Mapa largo (computador grande): zoom e troca de fundo ficam no canto do topo, ao lado das abas. Mapa estreito (notebook): as abas
   // chegariam até eles, então descem para logo abaixo das abas.
   const wideMap = size.w >= 380;
   const ctrlTop = wideMap ? 0 : 84;
@@ -513,12 +512,22 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
   // Card de dados: da estação (Taquari/Guaíba), da barragem selecionada ou da cabeceira selecionada
   const damSel = DAM_LOCATIONS.find((d) => d.name === (selectedDamName ?? DAM_LOCATIONS[0].name)) || DAM_LOCATIONS[0];
   const cabSel = basin === 'cabeceiras' && selectedCity.basin_section === 'cabeceira' ? selectedCity : null;
+  const legenda = (
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[10px] text-[var(--map-muted)]">
+      {LEGEND_ITEMS.map(({ k, label }) => (
+        <span key={k} className="inline-flex items-center gap-1">
+          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[k] }} />
+          {label}
+        </span>
+      ))}
+    </div>
+  );
   const cardContent: React.ReactNode =
     basin === 'barragens'
       ? <DamInfoCard dam={damSel} flow={damFlow.find((f) => f.stationCode === damSel.stationCode) || null} />
       : basin === 'cabeceiras'
       ? cabSel ? <HeadwaterInfoCard city={cabSel} rain={headwaterRain.find((h) => h.cityId === cabSel.id) || null} /> : null
-      : infoCard;
+      : React.isValidElement(infoCard) ? React.cloneElement(infoCard as React.ReactElement<any>, { footer: legenda }) : infoCard;
   const grupo = 'flex items-center gap-1 p-0.5 rounded-[7px] bg-[#1B222B]/85 border border-white/10 backdrop-blur-sm shadow-sm';
   const SatIcon = base === 'satelite' ? MapIcon : Satellite; // mostra o ícone do modo para onde vai trocar
 
@@ -558,19 +567,9 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
         <SatIcon className="w-[17px] h-[17px]" strokeWidth={2} />
       </button>
 
-      {/* Legenda de cores (a mesma do mapa antigo) */}
+      {/* Legenda de cores: no computador fica dentro do card de dados; no celular (sem card) fica no rodapé do mapa */}
       {(basin === 'taquari' || basin === 'guaiba') && (
-      <div
-        className="absolute left-3 right-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[10px] text-white/80 pointer-events-none z-10 bottom-7 lg:bottom-auto"
-        style={size.w >= 1024 || (typeof window !== 'undefined' && window.innerWidth >= 1024) ? { top: legendTop } : undefined}
-      >
-        {LEGEND_ITEMS.map(({ k, label }) => (
-          <span key={k} className="inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[k] }} />
-            {label}
-          </span>
-        ))}
-      </div>
+      <div className="absolute left-3 right-3 bottom-7 lg:hidden z-10 pointer-events-none">{legenda}</div>
       )}
 
       {/* Aba "Chuva na bacia": radar (agora) e previsão sobre a bacia */}

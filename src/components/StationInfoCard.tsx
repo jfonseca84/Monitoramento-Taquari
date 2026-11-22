@@ -5,6 +5,7 @@ import { HOME_FONT } from './homeTheme';
 
 interface StationInfoCardProps {
   city: City;
+  footer?: React.ReactNode; // ex.: legenda de cores, dentro do card, abaixo das linhas
 }
 
 const SECTION_LABELS: Record<string, string> = {
@@ -23,7 +24,7 @@ const CLASSIFICATION_LABELS: Record<string, string> = {
 import { readingSourceNote, SHOW_SOURCE_NOTES } from '../lib/readingSource';
 import { rulerReadingText } from '../lib/checkTime';
 
-export const StationInfoCard: React.FC<StationInfoCardProps> = ({ city }) => {
+export const StationInfoCard: React.FC<StationInfoCardProps> = ({ city, footer }) => {
   const source = city.reading_source || city.source_origin || 'SGB/SACE';
   const municipality = city.municipality || city.name;
   const classification = city.classification ? (CLASSIFICATION_LABELS[city.classification] || 'Rio Principal') : 'Rio Principal';
@@ -57,6 +58,7 @@ export const StationInfoCard: React.FC<StationInfoCardProps> = ({ city }) => {
           </div>
         ))}
       </div>
+      {footer && <div className="mt-[0.3em] pt-[0.5em] border-t border-[var(--map-card-sep)]">{footer}</div>}
     </div>
   );
 };
