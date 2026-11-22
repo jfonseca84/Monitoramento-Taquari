@@ -46,7 +46,7 @@ export const UpstreamRiseCard: React.FC<UpstreamRiseCardProps> = ({ stations, ch
       <div className="max-w-full whitespace-nowrap text-[9px] font-extrabold uppercase tracking-[0.03em] leading-tight text-[#9FB3CC]" data-testid="upstream-title">Cabeceiras</div>
       <div key={c.id} className="hm-swap flex flex-col items-center gap-0.5 w-full min-h-[44px]" data-testid="upstream-rise">
         <span className="text-[18px] [@media(max-height:820px)_and_(min-width:640px)]:text-[16px] font-extrabold leading-tight max-w-full truncate notranslate" translate="no">{c.name}</span>
-        <span className="text-[11px] font-extrabold whitespace-nowrap" style={{ color }} data-testid="upstream-note">
+        <span className="text-[13px] [@media(max-height:820px)_and_(min-width:640px)]:text-[12px] font-extrabold whitespace-nowrap" style={{ color }} data-testid="upstream-note">
           {hasChange ? `${up ? 'Subindo +' : down ? 'Descendo ' : 'Estável '}${formatLevel(delta)} M/H` : 'sem leitura'}
         </span>
       </div>
