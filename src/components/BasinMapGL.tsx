@@ -420,6 +420,13 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
       type Box = { l: number; t: number; r: number; b: number };
       const mostrados: Box[] = []; // só os nomes já mostrados contam como obstáculo (um nome pode passar por cima da bolinha vizinha)
       const bate = (a: Box, b: Box) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+      // O botão "Selecione a bacia" (só no computador) também é obstáculo: nome que ficaria por baixo dele some
+      const btn = menuRef.current?.querySelector('button') as HTMLElement | null;
+      const cx = boxRef.current?.getBoundingClientRect();
+      if (btn && cx) {
+        const r = btn.getBoundingClientRect();
+        if (r.width > 0) mostrados.push({ l: r.left - cx.left - 6, t: r.top - cx.top - 4, r: r.right - cx.left + 6, b: r.bottom - cx.top + 8 });
+      }
       for (const it of itens) {
         const w = (it.lbl.textContent || '').length * 6.2 + 2;
         const box: Box = { l: it.x + 8, t: it.y - 7, r: it.x + 8 + w, b: it.y + 7 };
@@ -561,10 +568,10 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
       {/* Seletor de bacia. Computador: um botão no topo que abre um menu com as opções. Celular: abas como no mapa antigo */}
       <div ref={menuRef} className="hidden lg:block absolute top-0 left-1/2 -translate-x-1/2 z-20 w-[250px]">
         <button type="button" onClick={() => setMenuBacia((o) => !o)} aria-haspopup="listbox" aria-expanded={menuBacia}
-          className="w-fit mx-auto flex items-center justify-center gap-1.5 px-3 h-7 rounded-b-lg bg-[#1B222B]/90 backdrop-blur-md border border-t-0 border-white/10 shadow-sm cursor-pointer hover:bg-[#222B36]/90 transition-colors">
-          <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-white">Selecione a bacia</span>
-          <span className="w-[18px] h-[18px] rounded-[5px] bg-[#4FC3D6] text-[#1B222B] flex items-center justify-center shrink-0">
-            <ChevronDown className={`w-[12px] h-[12px] transition-transform duration-200 ${menuBacia ? 'rotate-180' : ''}`} strokeWidth={3} />
+          className="w-fit mx-auto flex items-center justify-center gap-2 px-3.5 h-8 rounded-b-lg bg-[#1B222B]/90 backdrop-blur-md border border-t-0 border-white/10 shadow-sm cursor-pointer hover:bg-[#222B36]/90 transition-colors">
+          <span className="text-[12.5px] font-bold uppercase tracking-[0.08em] text-white">Selecione a bacia</span>
+          <span className="w-[21px] h-[21px] rounded-[6px] bg-[#4FC3D6] text-[#1B222B] flex items-center justify-center shrink-0">
+            <ChevronDown className={`w-[14px] h-[14px] transition-transform duration-200 ${menuBacia ? 'rotate-180' : ''}`} strokeWidth={3} />
           </span>
         </button>
         <div role="listbox" aria-label="Bacia exibida" className={`grid transition-all duration-200 ease-out ${menuBacia ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'}`}>
