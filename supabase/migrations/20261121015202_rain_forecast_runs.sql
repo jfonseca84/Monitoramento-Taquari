@@ -1,4 +1,4 @@
--- Migration 033: histórico das PREVISÕES de chuva por modelo, uma linha por cidade, modelo e rodada (a cada 3 h).
+-- Migration 20261121015202 (antes 033; renomeada para casar com a versão registrada no banco): histórico das PREVISÕES de chuva por modelo, uma linha por cidade, modelo e rodada (a cada 3 h).
 --
 -- Por que existe: weather_model_forecasts (030) é sobrescrita a cada hora e apagada após 2 dias, e
 -- weather_forecasts (021) também é sobrescrita. Quando a hora prevista chega, só sobra a previsão feita
