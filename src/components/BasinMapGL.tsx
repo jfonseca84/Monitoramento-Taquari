@@ -95,6 +95,19 @@ const loadJson = (url: string) => {
   return p;
 };
 
+// Modelo de zoom do mapa (para testar): 1 = abre enquadrando as estações; 2 = abre e troca de cidade com zoom de perto nela.
+// 0 = comportamento antigo (bacia inteira). Para testar sem editar o código: abrir o site com ?mapa=1 ou ?mapa=2
+const MODO_ZOOM: number = (() => {
+  try { const v = new URLSearchParams(window.location.search).get('mapa'); if (v === '0' || v === '1' || v === '2') return Number(v); } catch { /* sem URL */ }
+  return 1;
+})();
+const ZOOM_CIDADE = 12;
+const ZOOM_ABERTURA = 9;
+function zoomCidade(map: maplibregl.Map, c: City, padding: maplibregl.PaddingOptions, duration: number, zoom = ZOOM_CIDADE) {
+  if (!hasCoords(c)) return;
+  map.easeTo({ center: [c.longitude, c.latitude], zoom, padding, duration, essential: true });
+}
+
 export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity, basin, onChangeBasin, infoCard, selectedDamName, onSelectDamName }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -159,6 +172,9 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
   const wideMap = size.w >= 380;
   const ctrlTop = wideMap ? 0 : 84;
   const [base, setBase] = useState<BaseKey>('satelite');
+  const selectedRef = useRef(selectedCity);
+  selectedRef.current = selectedCity;
+  const paddingRef = useRef<maplibregl.PaddingOptions>({ top: 100, bottom: 120, left: 24, right: 56 });
   const onSelectRef = useRef(onSelectCity);
   onSelectRef.current = onSelectCity;
   const gl: 'taquari' | 'guaiba' = basin === 'guaiba' ? 'guaiba' : 'taquari';
@@ -260,10 +276,38 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
         ? Math.max(120, sz.h - (Math.min(sz.h * CARD_TOP_RATIO, sz.h - CARD_BOTTOM_MIN - (chuva ? PLAYER_RESERVE : 0) - sz.cardH) - CARD_GAP - LEGEND_H) + 12)
         : 120;
       const topo = chuva ? 145 : 100; // na aba de chuva as pastilhas passam acima do desenho
-      map.fitBounds([[minX, minY], [maxX, maxY]], { padding: { top: topo, bottom: reservaBase, left: 24, right: 56 }, duration: 0 });
+      const padding = { top: topo, bottom: reservaBase, left: 24, right: 56 };
+      paddingRef.current = padding;
+      const estacoes = basin === 'taquari' || basin === 'guaiba';
+      if (estacoes && MODO_ZOOM === 2) {
+        // Modelo 2: já abre com zoom de perto na cidade selecionada
+        zoomCidade(map, selectedRef.current, padding, 0);
+      } else if (estacoes && MODO_ZOOM === 1) {
+        // Modelo 1: abre com zoom de perto (médio Taquari, de Linha José Júlio a Bom Retiro do Sul), centrado na cidade selecionada
+        const c0 = selectedRef.current;
+        if (hasCoords(c0)) {
+          // a cidade fica à esquerda e um pouco abaixo do meio (como no print aprovado): sobra espaço para o rio subindo à direita
+          const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
+          map.jumpTo({ center: [c0.longitude, c0.latitude], zoom: ZOOM_ABERTURA });
+          map.panBy([(0.5 - 0.358) * w, -(0.544 - 0.5) * h], { duration: 0 });
+        }
+      } else {
+        map.fitBounds([[minX, minY], [maxX, maxY]], { padding, duration: 0 });
+      }
     }).catch(() => { /* sem os arquivos o mapa segue só com o satélite */ });
     return () => { alive = false; };
-  }, [gl, basin, ready]);
+  }, [gl, basin, ready, cities.length > 0]);
+
+  // Modelo 2: ao trocar de cidade, o mapa aproxima automaticamente nela
+  const primeiraCidade = useRef(true);
+  useEffect(() => {
+    selectedRef.current = selectedCity;
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    if (primeiraCidade.current) { primeiraCidade.current = false; return; }
+    if (MODO_ZOOM !== 2 || (basin !== 'taquari' && basin !== 'guaiba')) return;
+    zoomCidade(map, selectedCity, paddingRef.current, 450);
+  }, [selectedCity.id, ready]);
 
   // Troca o fundo (satélite / mapa)
   useEffect(() => {
