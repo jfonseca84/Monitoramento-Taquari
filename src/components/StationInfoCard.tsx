@@ -25,7 +25,7 @@ import { readingSourceNote, SHOW_SOURCE_NOTES } from '../lib/readingSource';
 import { rulerReadingText } from '../lib/checkTime';
 
 export const StationInfoCard: React.FC<StationInfoCardProps> = ({ city, footer }) => {
-  const source = city.reading_source || city.source_origin || 'SGB/SACE';
+  const source = 'SGB/ANA'; // fonte fixa: nunca citar "Nível Guaíba"/"Nível Rio"
   const municipality = city.municipality || city.name;
   const classification = city.classification ? (CLASSIFICATION_LABELS[city.classification] || 'Rio Principal') : 'Rio Principal';
   const section = city.basin_section ? (SECTION_LABELS[city.basin_section] || city.basin_section) : 'Bacia do Taquari';
@@ -43,9 +43,8 @@ export const StationInfoCard: React.FC<StationInfoCardProps> = ({ city, footer }
 
   return (
     <div className={`${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
-      <div className="flex items-center justify-between gap-[0.6em] mb-[0.2em]">
-        <span className="text-[0.86em] font-extrabold uppercase tracking-[0.05em]">Dados técnicos da estação</span>
-        <span className="text-[0.82em] font-mono px-[0.4em] rounded bg-[var(--map-card-tag-bg)] text-[var(--map-card-tag-text)] border border-[var(--map-card-tag-line)] lowercase">{source}</span>
+      <div className="mb-[0.2em] text-center">
+        <span className="text-[0.86em] font-extrabold uppercase tracking-[0.05em] whitespace-nowrap">Dados técnicos da estação</span>
       </div>
       <div className="flex flex-col">
         {rows.map((r, i) => (
