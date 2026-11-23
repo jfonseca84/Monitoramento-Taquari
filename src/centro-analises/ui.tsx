@@ -1,5 +1,43 @@
-import React from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { Info } from 'lucide-react';
+
+/**
+ * Altura livre da tela abaixo de um elemento, dentro da área rolável do Centro (computador).
+ * Serve para cada seção do submenu ocupar a tela toda sem precisar rolar. No celular devolve `min`.
+ */
+/** Altura atual (px) de um bloco que se estica no espaço livre; usada para o gráfico preencher o bloco */
+export function useBoxHeight<T extends HTMLElement>(min = 200): [(el: T | null) => void, number] {
+  const [el, setEl] = useState<T | null>(null);
+  const [h, setH] = useState(min);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const calc = () => setH(Math.max(min, Math.floor(el.getBoundingClientRect().height)));
+    calc(); const ro = new ResizeObserver(calc); ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, min]);
+  return [setEl, h];
+}
+
+export function useFillHeight<T extends HTMLElement>(min = 360, bottom = 12): [(el: T | null) => void, number] {
+  // Ref por função: o elemento pode aparecer só depois de carregar os dados
+  const [el, setEl] = useState<T | null>(null);
+  const [h, setH] = useState(min);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const box = el.closest('[data-main-scroll]') as HTMLElement | null;
+    const calc = () => {
+      if (!box || !window.matchMedia('(min-width:1024px)').matches) { setH(min); return; }
+      const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      setH(Math.max(min, Math.floor(box.clientHeight - top - bottom)));
+    };
+    calc();
+    const ro = new ResizeObserver(calc);
+    if (box) { ro.observe(box); Array.from(box.children).forEach((c) => { if (c !== el) ro.observe(c); }); }
+    window.addEventListener('resize', calc);
+    return () => { ro.disconnect(); window.removeEventListener('resize', calc); };
+  }, [el, min, bottom]);
+  return [setEl, h];
+}
 
 // Peças visuais do Centro de Análises. Usam as variáveis de tema do site (--hm-*), então seguem claro/escuro.
 // Cores dos gráficos: paleta categórica validada (ordem fixa, passo para fundo escuro e para fundo claro).
@@ -15,18 +53,27 @@ html.light .ca-root{
   --c-level:#2a78d6; --c-proj:#eb6834; --c-rain:#1baf7a; --c-flow:#6250d6; --c-soil:#c98500; --c-pink:#e87ba4; --c-red:#e34948;
 }
 .ca-root .recharts-surface{overflow:visible}
-.ca-stack>section:nth-of-type(odd){background:var(--hm-b)}
-.ca-stack>section:nth-of-type(even){background:var(--hm-a)}
-.ca-card{background:color-mix(in srgb,var(--hm-text) 5%,transparent);border:1px solid var(--hm-line);border-radius:10px}
-.ca-root .recharts-cartesian-axis-tick-value{font-family:inherit}
-.ca-glow{filter:drop-shadow(0 0 5px color-mix(in srgb, currentColor 55%, transparent))}
+/* Painel tipo dashboard: fundo B (tela) com cartões A; 12 colunas, cartões lado a lado a partir de 1280 px */
+.ca-stack{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;padding:12px 12px 4px;background:var(--hm-b)}
+@media (min-width:640px){.ca-stack{gap:14px;padding:16px 20px 6px}}
+@media (min-width:1024px){.ca-stack{padding:18px 24px 8px}}
+.ca-stack>*{grid-column:1/-1;min-width:0}
+@media (min-width:1280px){.ca-stack>.ca-half{grid-column:span 6}.ca-stack>.ca-s5{grid-column:span 5}.ca-stack>.ca-s7{grid-column:span 7}.ca-stack>.ca-s4{grid-column:span 4}.ca-stack>.ca-s8{grid-column:span 8}}
+.ca-panel{background:linear-gradient(180deg,color-mix(in srgb,var(--hm-a) 96%,#fff) 0,var(--hm-a) 60%);border:1px solid var(--hm-line);border-radius:14px;box-shadow:0 1px 2px rgba(15,23,32,.06),0 6px 18px -10px rgba(15,23,32,.22)}
+.ca-card{background:var(--hm-b);border:1px solid var(--hm-line);border-radius:10px}
+.ca-glow .recharts-area-curve{filter:drop-shadow(0 0 5px color-mix(in srgb,var(--c-level) 60%,transparent))}
+.ca-tile{background:linear-gradient(135deg,color-mix(in srgb,var(--hm-b) 94%,#fff),var(--hm-b));border-radius:10px;border-top:1px solid var(--hm-line-soft);border-right:1px solid var(--hm-line-soft);border-bottom:1px solid var(--hm-line-soft);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.ca-card .ca-tile{background:var(--hm-a)}
+.ca-root .recharts-cartesian-axis-tick-value{font-family:inherit;font-variant-numeric:tabular-nums}
 @keyframes ca-pulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(2.6);opacity:0}}
 .ca-pulse{transform-box:fill-box;transform-origin:center;animation:ca-pulse 1.8s ease-out infinite}
 @media (prefers-reduced-motion: reduce){.ca-pulse{animation:none}}
 `;
 
-export const AXIS = { fontSize: 11, fill: 'var(--hm-muted)' } as const;
-export const GRID = 'var(--hm-line-soft)';
+export const AXIS = { fontSize: 10.5, fill: 'var(--hm-muted)' } as const;
+/** Grade horizontal tracejada e discreta (a linha "soft" some sobre o cartão escuro) */
+export const GRID = 'var(--hm-line)';
+export const GRID_DASH = '3 4';
 
 export const COLOR = {
   level: 'var(--c-level)',
@@ -46,20 +93,22 @@ export const MODEL_COLORS: Record<string, string> = { ecmwf_ifs025: 'var(--c-lev
 export const MODEL_LABELS: Record<string, string> = { ecmwf_ifs025: 'ECMWF (europeu)', icon_global: 'ICON (alemão)', gfs_global: 'GFS (americano)' };
 export const DAM_COLORS: Record<string, string> = { UHCA: 'var(--c-level)', UHMC: 'var(--c-proj)', UHQJ: 'var(--c-rain)' };
 
-export const SECTION_PAD = 'px-5 sm:pr-9 sm:pl-[clamp(24px,5vw,86px)] lg:pl-[86px]';
+type PanelSize = 'full' | 'half' | '4' | '5' | '7' | '8';
+const SPAN: Record<PanelSize, string> = { full: '', half: 'ca-half', '4': 'ca-s4', '5': 'ca-s5', '7': 'ca-s7', '8': 'ca-s8' };
 
-/** Faixa de largura total, no mesmo padrão das seções da página inicial (fundo alterna entre A e B). */
-export function Panel({ title, kicker, subtitle, right, children, className = '' }: { key?: React.Key; title?: React.ReactNode; kicker?: React.ReactNode; subtitle?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; accent?: string; className?: string }) {
+/** Cartão do painel. `size` define a largura no computador (12 colunas); no celular ocupa a linha toda. */
+export function Panel({ title, kicker, subtitle, right, children, className = '', size = 'full', accent }: { key?: React.Key; title?: React.ReactNode; kicker?: React.ReactNode; subtitle?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; accent?: string; className?: string; size?: PanelSize }) {
   return (
-    <section className={`${SECTION_PAD} ${title ? 'py-9' : 'py-6'} text-[var(--hm-text)] ${className}`}>
-      {(title || right) && (
-        <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0 leading-[1.2]">
-            {kicker && <div className="text-lg font-light">{kicker}</div>}
-            {title && <h2 className="text-[26px] font-extrabold">{title}</h2>}
-            {subtitle && <p className="mt-1.5 max-w-[70ch] text-[13px] font-normal leading-snug text-[var(--hm-muted)]">{subtitle}</p>}
+    <section style={accent ? { boxShadow: `inset 0 3px 0 ${accent}, 0 0 0 1px color-mix(in srgb, ${accent} 35%, transparent), 0 10px 28px -12px color-mix(in srgb, ${accent} 55%, transparent)`, borderColor: `color-mix(in srgb, ${accent} 45%, var(--hm-line))` } : undefined} className={`ca-panel ${SPAN[size]} px-4 py-4 text-[var(--hm-text)] sm:px-5 sm:py-[18px] ${className}`}>
+      {(title || kicker || right) && (
+        <header className="mb-3.5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-extrabold leading-tight tracking-[-0.01em]">
+              {kicker && <span className="font-semibold text-[var(--hm-soft)]">{kicker} </span>}{title}
+            </h2>
+            {subtitle && <p className="mt-1 max-w-[85ch] text-[12px] leading-snug text-[var(--hm-muted)]">{subtitle}</p>}
           </div>
-          {right}
+          {right && <div className="min-w-0 max-w-full">{right}</div>}
         </header>
       )}
       {children}
@@ -67,20 +116,36 @@ export function Panel({ title, kicker, subtitle, right, children, className = ''
   );
 }
 
-/** Faixa fina para avisos, entre as seções (não entra na alternância de fundo). */
+/** Aviso de largura total entre os cartões. */
 export function Strip({ children }: { children: React.ReactNode }) {
-  return <div className={`${SECTION_PAD} bg-[var(--hm-a)] py-3`}>{children}</div>;
+  return <div>{children}</div>;
 }
 
-export function Stat({ label, value, unit, hint, color, big }: { key?: React.Key; label: string; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean }) {
+/** Indicador. `tile` = bloco com fundo (para grades de KPIs); sem `tile` = barra colorida à esquerda. */
+/** `narrow`: bloco em grade apertada (3 por linha num card pequeno); abaixo de 1280 px volta ao número menor para caber */
+export function Stat({ label, value, unit, hint, color, big, tile, narrow, aside, compactAside, icon }: { key?: React.Key; icon?: React.ReactNode; label: string; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean; tile?: boolean; narrow?: boolean; aside?: React.ReactNode; compactAside?: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 border-l-[3px] pl-3" style={{ borderLeftColor: color || 'var(--hm-line)' }}>
-      <span className="text-[12px] font-semibold text-[var(--hm-soft)]">{label}</span>
-      <span className="flex items-baseline gap-1">
-        <span className={`font-extrabold leading-none tracking-[-0.02em] tabular-nums text-[var(--hm-text)] ${big ? 'text-[30px] 2xl:text-[38px]' : 'text-[22px] 2xl:text-[26px]'}`}>{value}</span>
-        {unit && value !== 'N/D' && <span className="text-[13px] font-bold text-[var(--hm-muted)]">{unit}</span>}
-      </span>
-      {hint && <span className="mt-0.5 text-[11.5px] leading-snug text-[var(--hm-muted)]">{hint}</span>}
+    <div className={`${compactAside ? 'relative' : ''} flex min-w-0 flex-col border-l-[3px] ${aside ? '' : 'justify-center'} ${tile ? `ca-tile rounded-l-[4px] pl-3 pr-3 ${compactAside ? 'py-2.5 lg:py-1.5' : 'py-2.5'}` : 'pl-2.5'}`} style={{ borderLeftColor: color || 'var(--hm-line)', ...(tile && color ? { background: `linear-gradient(135deg, color-mix(in srgb, ${color} 6%, var(--hm-b)), color-mix(in srgb, ${color} 1.5%, var(--hm-b)))` } : {}) }}>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className={`flex items-center gap-1.5 truncate font-bold uppercase text-[var(--hm-muted)] ${compactAside ? 'text-[10.5px] tracking-[0.06em] lg:text-[9.5px] lg:tracking-[0.02em] 2xl:text-[10.5px] 2xl:tracking-[0.05em]' : 'text-[10.5px] tracking-[0.06em]'}`}>{icon && <span className="shrink-0" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}<span className="truncate">{label}</span></span>
+        <span className="flex items-baseline gap-1">
+          <span className={`font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[var(--hm-text)] ${big ? 'text-[26px] 2xl:text-[30px]' : tile ? (narrow ? 'text-[18px] xl:text-[24px] 2xl:text-[30px]' : compactAside ? 'text-[30px] lg:text-[24px] 2xl:text-[28px]' : 'text-[30px] 2xl:text-[34px]') : 'text-[20px] 2xl:text-[22px]'}`}>{value}</span>
+          {unit && value !== 'N/D' && <span className={`font-bold text-[var(--hm-muted)] ${tile ? 'text-[14px]' : 'text-[12px]'}`}>{unit}</span>}
+        </span>
+        {hint && <span className="text-[11px] leading-snug text-[var(--hm-muted)]">{hint}</span>}
+      </div>
+      {/* Minigráfico embaixo do número, ocupando o resto do bloco */}
+      {aside && <div className={`mt-2 flex min-h-[34px] flex-1 flex-col justify-end ${compactAside ? 'lg:absolute lg:bottom-2 lg:right-2 lg:top-7 lg:mt-0 lg:w-[38%] lg:min-h-0' : ''}`}><div className="relative min-h-[34px] w-full flex-1 lg:max-h-[130px] lg:min-h-0">{aside}</div></div>}
+    </div>
+  );
+}
+
+/** Barras mínimas (ex.: leituras por hora), sem eixos */
+export function MiniBars({ values, color }: { values: number[]; color: string }) {
+  const max = Math.max(1, ...values);
+  return (
+    <div className="absolute inset-0 flex items-end gap-[2px]">
+      {values.map((v, i) => <div key={i} className="flex-1 rounded-t-[2px]" style={{ height: `${Math.max(4, (v / max) * 100)}%`, background: color, opacity: v ? 0.85 : 0.25 }} />)}
     </div>
   );
 }
@@ -113,9 +178,9 @@ export function Pill({ children, color }: { children: React.ReactNode; color?: s
 
 export function Legend({ items }: { items: { label: string; color: string; dashed?: boolean; box?: boolean }[] }) {
   return (
-    <div className="mb-1 flex flex-wrap gap-x-4 gap-y-1">
+    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1">
       {items.map((it) => (
-        <span key={it.label} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--hm-soft)]">
+        <span key={it.label} className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--hm-soft)]">
           {it.box
             ? <span className="h-3 w-3 rounded-[3px]" style={{ background: it.color, opacity: 0.45 }} />
             : <span className="h-[3px] w-5 rounded-full" style={{ background: it.dashed ? `repeating-linear-gradient(90deg, ${it.color} 0 5px, transparent 5px 8px)` : it.color }} />}
@@ -161,6 +226,39 @@ export function Segmented<T extends string | number>({ value, options, onChange 
 }
 
 /** Termômetro do nível: faixas normal / atenção / alerta / inundação e o marcador do nível atual. */
+/** Medidor em anel: o nível fica no centro e o anel mostra as faixas (normal, atenção, alerta, inundação) com um marcador na posição atual */
+export function RingGauge({ level, attention, alert, flood, valueColor, children }: { level: number | null; attention?: number | null; alert?: number | null; flood?: number | null; valueColor?: string; children: React.ReactNode }) {
+  const S = 200, C = S / 2, R = 82, W = 22, START = 135, SWEEP = 270;
+  const ok = level !== null && attention != null && alert != null && flood != null;
+  const min = ok ? Math.min(attention * 0.7, level) - (flood - attention) * 0.15 : 0;
+  const max = ok ? Math.max(flood + (flood - alert), level + 0.3) : 1;
+  const frac = (v: number) => Math.min(1, Math.max(0, (v - min) / (max - min)));
+  const pt = (f: number, r = R) => { const a = ((START + SWEEP * f) * Math.PI) / 180; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
+  const arc = (f0: number, f1: number) => { const [x0, y0] = pt(f0), [x1, y1] = pt(f1); return `M ${x0} ${y0} A ${R} ${R} 0 ${(f1 - f0) * SWEEP > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
+  const zones = ok ? [
+    { f0: 0, f1: frac(attention), color: COLOR.ok }, { f0: frac(attention), f1: frac(alert), color: COLOR.attention },
+    { f0: frac(alert), f1: frac(flood), color: COLOR.alert }, { f0: frac(flood), f1: 1, color: COLOR.flood },
+  ] : [];
+  const [mx, my] = ok ? pt(frac(level)) : [0, 0];
+  const [ix, iy] = ok ? pt(frac(level), R - W) : [0, 0];
+  return (
+    <div className="relative aspect-square w-[150px] shrink-0 2xl:w-[180px]">
+      <svg viewBox={`0 0 ${S} ${S}`} className="absolute inset-0 h-full w-full" aria-hidden>
+        <path d={arc(0, 1)} fill="none" stroke="var(--hm-chip)" strokeWidth={W} strokeLinecap="round" />
+        {zones.map((z, n) => <path key={n} d={arc(z.f0, z.f1)} fill="none" stroke={z.color} strokeWidth={W} strokeLinecap="butt" opacity={0.9} />)}
+        {ok && <><line x1={ix} y1={iy} x2={mx + (mx - ix) * 0.55} y2={my + (my - iy) * 0.55} stroke="var(--hm-text)" strokeWidth={4} strokeLinecap="round" />
+          <circle cx={mx} cy={my} r={6} fill="var(--hm-a)" stroke="var(--hm-text)" strokeWidth={2.5} /></>}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center pb-1 text-center" style={{ color: valueColor }}>{children}</div>
+      {/* Na abertura de baixo do anel, entre as pontas */}
+      <div className="absolute inset-x-0 bottom-[3%] flex items-center justify-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-[var(--hm-soft)]">
+        <span className="relative flex h-1.5 w-1.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2f9e5b] opacity-60 motion-reduce:animate-none" /><span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#2f9e5b]" /></span>
+        Em tempo real
+      </div>
+    </div>
+  );
+}
+
 export function LevelGauge({ level, normal, attention, alert, flood }: { level: number | null; normal?: number | null; attention?: number | null; alert?: number | null; flood?: number | null }) {
   if (level === null || attention == null || alert == null || flood == null) return null;
   const min = Math.min(normal ?? attention * 0.7, level) - (flood - attention) * 0.15;
@@ -177,16 +275,23 @@ export function LevelGauge({ level, normal, attention, alert, flood }: { level: 
     { v: alert, label: 'Alerta', color: COLOR.alert },
     { v: flood, label: 'Inundação', color: COLOR.flood },
   ];
+  // Mesmo resumo da régua da página inicial (CotaRuler): metros até a cota de inundação e % da cota
+  const missing = flood - level;
+  const pctFlood = Math.round((level / flood) * 100);
+  const m2 = (v: number) => v.toFixed(2).replace('.', ',');
   return (
-    <div className="pt-7">
+    <div>
+      <div className="mb-2 text-right text-[13px] leading-snug text-[var(--hm-text)]">
+        {missing < 0
+          ? <><span className="font-extrabold">{m2(-missing)} m acima</span> da cota de inundação</>
+          : <><span className="font-extrabold">{m2(missing)} m</span> para a cota de inundação</>}
+        <span className="ml-1.5 text-[12px] text-[var(--hm-muted)]">· {pctFlood}% da cota</span>
+      </div>
+      <div>
       <div className="relative h-3 rounded-full" style={{ background: 'var(--hm-chip)' }}>
         {zones.map((z) => (
           <div key={z.from} className="absolute inset-y-0 first:rounded-l-full last:rounded-r-full" style={{ left: pct(z.from), width: `calc(${pct(z.to)} - ${pct(z.from)})`, background: z.color, opacity: 0.85 }} />
         ))}
-        <div className="absolute -top-[26px] -translate-x-1/2 text-center" style={{ left: pct(level) }}>
-          <div className="rounded-md bg-[var(--hm-sel-bg)] px-1.5 py-[1px] text-[11px] font-extrabold tabular-nums text-[var(--hm-sel-text)]">{level.toFixed(2).replace('.', ',')} m</div>
-          <div className="mx-auto h-0 w-0 border-x-4 border-t-[5px] border-x-transparent border-t-[var(--hm-sel-bg)]" />
-        </div>
         <div className="absolute top-1/2 h-5 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--hm-sel-bg)] shadow" style={{ left: pct(level) }} />
       </div>
       <div className="relative mt-1.5 h-4">
@@ -196,13 +301,14 @@ export function LevelGauge({ level, normal, attention, alert, flood }: { level: 
           </div>
         ))}
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+      <div className="mt-9 flex flex-wrap justify-center gap-x-4 gap-y-1">
         {marks.map((m) => (
           <span key={m.label} className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--hm-soft)]">
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: m.color }} />
             {m.label} {m.v.toFixed(1).replace('.', ',')} m
           </span>
         ))}
+      </div>
       </div>
     </div>
   );

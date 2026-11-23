@@ -29,13 +29,45 @@ export const PROPAGATION_REACHES: PropagationReach[] = [
   { from: 'lajeado', to: 'bomretirodosul', lagHours: 2, distanceKm: 22 },
   { from: 'bomretirodosul', to: 'portomariante', lagHours: 3, distanceKm: 12 },
   { from: 'portomariante', to: 'taquari', lagHours: 12, distanceKm: 21, note: 'Trecho com remanso' },
+  // Rio Guaporé: estação Santa Lúcia (86580000), não tem página no site; serve de referência para Linha Colombo
+  { from: 'santalucia', to: 'encantado', lagHours: 3, distanceKm: 19, note: 'Rio Guaporé (Santa Lúcia, ANA 86580000)' },
 ];
 
-/** Estações exibidas no painel "Onda a caminho", de montante para jusante */
+/**
+ * Estações do site que o SGB não tem na Tabela 5.9 (Santa Tereza só foi instalada em out/2022).
+ * O tempo delas não é publicado; mostramos o INTERVALO que os tempos publicados permitem afirmar:
+ *  - `between`: fica no mesmo rio entre duas estações com tempo publicado (a de cima e a de baixo);
+ *  - `above`: fica rio acima de uma estação com tempo publicado (então leva pelo menos aquele tempo).
+ */
+export const UNPUBLISHED_POSITION: Record<string, { between?: [string, string]; above?: string; basis: string }> = {
+  santatereza: { between: ['linhajosejulio', 'mucum'], basis: 'fica entre Linha José Júlio e Muçum, no mesmo rio' },
+  rocasales: { between: ['encantado', 'lajeado'], basis: 'fica entre Encantado e Lajeado, no mesmo rio' },
+  linhacolombo: { above: 'santalucia', basis: 'fica no rio Guaporé, acima de Santa Lúcia (que leva {lag} h)' },
+};
+
+/** Rio de cada ponto, para o subtítulo dos cartões */
+export const STATION_RIVER: Record<string, string> = {
+  'dam:UHQJ': 'Rio das Antas',
+  linhajosejulio: 'Rio das Antas',
+  santatereza: 'Rio Taquari',
+  passocarreiro: 'Rio Carreiro',
+  mucum: 'Rio Taquari',
+  encantado: 'Rio Taquari',
+  linhacolombo: 'Rio Guaporé',
+  rocasales: 'Rio Taquari',
+  lajeado: 'Rio Taquari',
+  bomretirodosul: 'Rio Taquari',
+  portomariante: 'Rio Taquari',
+  taquari: 'Rio Taquari',
+};
+
+/** Estações exibidas no painel "Projeção da onda", de montante para jusante */
 export const PROPAGATION_STATIONS: { slug: string; label: string }[] = [
   { slug: 'linhajosejulio', label: 'Linha José Júlio' },
+  { slug: 'santatereza', label: 'Santa Tereza' },
   { slug: 'passocarreiro', label: 'Passo do Carreiro' },
   { slug: 'mucum', label: 'Muçum' },
+  { slug: 'linhacolombo', label: 'Linha Colombo' },
   { slug: 'encantado', label: 'Encantado' },
   { slug: 'rocasales', label: 'Roca Sales' },
   { slug: 'lajeado', label: 'Lajeado' },
@@ -44,16 +76,49 @@ export const PROPAGATION_STATIONS: { slug: string; label: string }[] = [
   { slug: 'taquari', label: 'Taquari' },
 ];
 
-/** Atraso total (horas) de cada estação de montante até um destino, somando os trechos publicados pelo SGB. */
-export function lagsToDestination(destSlug: string): { slug: string; lagHours: number }[] {
-  const out: { slug: string; lagHours: number }[] = [];
-  const walk = (to: string, acc: number) => {
+/** Atraso total (horas) e distância de cada estação de montante até um destino, somando os trechos publicados pelo SGB. */
+export function lagsToDestination(destSlug: string): { slug: string; lagHours: number; distanceKm: number | null }[] {
+  const out: { slug: string; lagHours: number; distanceKm: number | null }[] = [];
+  const walk = (to: string, acc: number, km: number | null) => {
     for (const r of PROPAGATION_REACHES.filter((x) => x.to === to)) {
       const total = acc + r.lagHours;
-      out.push({ slug: r.from, lagHours: total });
-      walk(r.from, total);
+      const dist = km !== null && r.distanceKm !== null ? km + r.distanceKm : null;
+      out.push({ slug: r.from, lagHours: total, distanceKm: dist });
+      walk(r.from, total, dist);
     }
   };
-  walk(destSlug, 0);
+  walk(destSlug, 0, 0);
+  return out;
+}
+
+export interface UpstreamPoint {
+  slug: string;
+  /** Menor e maior tempo até o destino, em horas. Iguais quando o SGB publica o tempo; `max` null = "pelo menos `min`" */
+  min: number;
+  max: number | null;
+  /** true = tempo publicado pelo SGB; false = intervalo deduzido da posição entre estações publicadas */
+  published: boolean;
+  distanceKm: number | null;
+  basis?: string;
+}
+
+/** Todos os pontos rio acima de um destino: os da Tabela 5.9 do SGB e os que ficam entre eles (ver UNPUBLISHED_POSITION). */
+export function upstreamOf(destSlug: string): UpstreamPoint[] {
+  const pub = lagsToDestination(destSlug);
+  const lagOf = (s: string) => (s === destSlug ? 0 : pub.find((p) => p.slug === s)?.lagHours);
+  const out: UpstreamPoint[] = pub.map((p) => ({ slug: p.slug, min: p.lagHours, max: p.lagHours, published: true, distanceKm: p.distanceKm }));
+  for (const [slug, pos] of Object.entries(UNPUBLISHED_POSITION)) {
+    if (slug === destSlug) continue;
+    if (pos.between) {
+      const up = lagOf(pos.between[0]);
+      const down = lagOf(pos.between[1]);
+      if (up === undefined || down === undefined) continue;
+      out.push({ slug, min: down, max: up, published: false, distanceKm: null, basis: pos.basis });
+    } else if (pos.above) {
+      const ref = lagOf(pos.above);
+      if (ref === undefined) continue;
+      out.push({ slug, min: ref, max: null, published: false, distanceKm: null, basis: pos.basis.replace('{lag}', String(ref)) });
+    }
+  }
   return out;
 }

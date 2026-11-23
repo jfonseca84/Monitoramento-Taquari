@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { DamFlow, DAM_STATUS_LABELS, fetchDamFlow } from '../data/damsData';
 import { STATUS_COLORS } from '../components/homeTheme';
-import { DAM_CODES } from './api';
-import { DamMixChart, DamsChart, FlowChart, SOIL_LABELS, SOIL_RAMP, SoilChart } from './charts';
+import { DAM_FLOOD_HISTORY, DamFloodRecord } from '../data/damFloodHistory';
+import { DAM_CODES, DamsData, FloodEvent, fetchDams, fetchFloodEvents } from './api';
+import { DamMixChart, DamsChart, FlowChart, SOIL_LABELS, SOIL_RAMP, SoilChart, TileChart } from './charts';
 import { ViewCtx, useLoad } from './ctx';
-import { fmt, fmtDateTime, fmtInt } from './stats';
+import { HOUR, fmt, fmtDate, fmtDateTime, fmtInt } from './stats';
 import { COLOR, DAM_COLORS, Empty, Legend, Notice, Panel, Pill, Segmented, Stat, Strip } from './ui';
 
 const DAM_STATUS_COLOR: Record<string, string> = {
@@ -40,7 +41,7 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
   return (
     <>
       <Panel kicker="Vazão das" title="barragens do rio das Antas" subtitle="Quanto cada usina libera agora, em relação à média histórica e ao máximo do período.">
-      <div className="grid gap-x-5 gap-y-6 md:grid-cols-3">
+      <div className="grid auto-rows-fr gap-2.5 md:grid-cols-3">
         {DAM_CODES.map((d) => {
           const flow = now?.find((f) => f.stationCode === d.code);
           const pts = (dams?.byCode[d.code] ?? []).filter((p) => p.outflow !== null);
@@ -49,7 +50,8 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
           const value = flow?.vazaoM3s ?? (last?.outflow ?? null);
           const pctAvg = flow?.avgM3s && value !== null ? (value / flow.avgM3s) * 100 : null;
           return (
-            <Stat key={d.code} label={`Usina ${d.name}`} value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" big color={DAM_COLORS[d.code]}
+            <Stat key={d.code} label={`Usina ${d.name}`} value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" big tile color={DAM_COLORS[d.code]}
+              aside={pts.length >= 3 ? <TileChart data={pts.map((p) => ({ t: p.t, v: p.outflow }))} color={DAM_COLORS[d.code]} title={`Vazão liberada · ${days === 1 ? '24 h' : days + ' dias'}`} /> : undefined}
               hint={<div className="space-y-1">
                 {flow && <Pill color={DAM_STATUS_COLOR[flow.status]}>{DAM_STATUS_LABELS[flow.status]}</Pill>}
                 <div>{pctAvg !== null ? `${fmt(pctAvg, 0)}% da média histórica` : 'média histórica indisponível'}</div>
@@ -61,7 +63,9 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
       </Panel>
       {dams && !dams.full && <Strip><Notice tone="warn">Rotas novas ainda não publicadas: mostrando as últimas 30 h.</Notice></Strip>}
 
-      <Panel kicker="Água que sai" title="das barragens" subtitle="Vazão defluente de cada usina do rio das Antas. É o que alimenta o Taquari acima de Muçum.">
+      <DamFloodsPanel ctx={ctx} nowFlows={now} />
+
+      <Panel size="half" kicker="Água que sai" title="das barragens" subtitle="Vazão defluente de cada usina (m³/s). É o que alimenta o Taquari acima de Muçum.">
         {dams === undefined && <Empty>Carregando…</Empty>}
         {dams === null && <Empty>Sem leituras de barragens guardadas (ou o servidor não respondeu).</Empty>}
         {dams && chart.length < 2 && <Empty>Sem leituras no período.</Empty>}
@@ -73,7 +77,7 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
         )}
       </Panel>
 
-      <Panel kicker="Por onde" title="a água sai" subtitle="Turbinada passa pelas máquinas; vertida passa pelo vertedouro e é a que mais pesa em cheias."
+      <Panel size="half" kicker="Por onde" title="a água sai" subtitle="Turbinada passa pelas máquinas; vertida passa pelo vertedouro e é a que mais pesa em cheias."
         right={<Segmented value={mixCode} options={DAM_CODES.map((d) => ({ value: d.code, label: d.name }))} onChange={setMixCode} />}>
         {mix.length < 2 ? <Empty>Sem leituras de turbinada e vertida no período.</Empty> : (
           <>
@@ -87,20 +91,274 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Barragens nas últimas cheias: maior vazão liberada por usina em cada  */
+/* cheia registrada, comparada com agora. Série guardada (até 60 dias)   */
+/* ou histórico manual (src/data/damFloodHistory.ts). Nada é estimado.   */
+/* ------------------------------------------------------------------ */
+type DamCell = { v: number | null; at: number | null; src: 'serie' | 'manual' | null; partial?: boolean; atLeast?: boolean; note?: string };
+interface DamFloodRow { key: string; label: string; sub?: string; peak?: number; peakT?: number; ongoing?: boolean; now?: boolean; reference?: boolean; cells: Record<string, DamCell> }
+
+const DAY = 24 * HOUR;
+const MATCH_DAYS = 4; // registro manual liga à cheia quando as datas de pico ficam a até 4 dias
+
+function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] | null | undefined }) {
+  const { city, bySlug } = ctx;
+  // Cheias da estação escolhida; se ela não tiver nenhuma, usa Lajeado (régua de referência do vale)
+  const events = useLoad<{ list: FloodEvent[]; place: string }>(
+    city ? async () => {
+      const own = await fetchFloodEvents(city.id);
+      if (own && own.length) return { list: own, place: city.name };
+      const laj = bySlug.get('lajeado');
+      const ref = laj && laj.id !== city.id ? await fetchFloodEvents(laj.id) : null;
+      return { list: ref ?? own ?? [], place: ref ? laj!.name : city.name };
+    } : null,
+    [city?.id, bySlug.size]
+  );
+  const series = useLoad<DamsData>(() => fetchDams(60), []); // o servidor guarda e devolve no máximo 60 dias
+
+  const rows = useMemo((): DamFloodRow[] => {
+    if (!events) return [];
+    const out: DamFloodRow[] = [];
+    const ms = (iso: string) => new Date(iso).getTime();
+
+    // Linha "Agora", para comparar com as cheias
+    const nowCells: Record<string, DamCell> = {};
+    for (const d of DAM_CODES) {
+      const live = nowFlows?.find((f) => f.stationCode === d.code);
+      const pts = (series?.byCode[d.code] ?? []).filter((p) => p.outflow !== null);
+      const last = pts[pts.length - 1];
+      const v = live?.vazaoM3s ?? last?.outflow ?? null;
+      nowCells[d.code] = { v, at: v !== null ? (last?.t ?? Date.now()) : null, src: v !== null ? 'serie' : null };
+    }
+    out.push({ key: 'now', label: 'Agora', sub: 'vazão liberada na última leitura', now: true, cells: nowCells });
+
+    // Cheias registradas, da mais recente para a mais antiga
+    const used = new Set<DamFloodRecord>();
+    const evs = events.list.slice().sort((a, b) => ms(b.peakAt) - ms(a.peakAt)).slice(0, 8);
+    for (const e of evs) {
+      const peak = ms(e.peakAt);
+      const full = (e.count ?? 0) > 1;
+      // Janela da cheia: as usinas ficam 1 a 2 dias rio acima, então começa antes do início do evento
+      const from = full ? ms(e.startAt) - 2 * DAY : peak - 3 * DAY;
+      const to = full ? (e.ongoing ? Date.now() : ms(e.endAt)) : peak + 12 * HOUR;
+      const cells: Record<string, DamCell> = {};
+      for (const d of DAM_CODES) {
+        const all = (series?.byCode[d.code] ?? []).filter((p) => p.outflow !== null);
+        const inWin = all.filter((p) => p.t >= from && p.t <= to);
+        const manual = DAM_FLOOD_HISTORY.find((r) => !r.reference && r.code === d.code && Math.abs(ms(`${r.peakDate}T12:00:00-03:00`) - peak) <= MATCH_DAYS * DAY);
+        if (manual) used.add(manual);
+        if (inWin.length) {
+          const max = inWin.reduce((m, p) => ((p.outflow as number) > (m.outflow as number) ? p : m));
+          cells[d.code] = { v: max.outflow, at: max.t, src: 'serie', partial: all[0].t > from };
+        } else if (manual) {
+          cells[d.code] = { v: manual.maxOutflowM3s, at: manual.maxAt ? ms(manual.maxAt) : null, src: 'manual', note: manual.source };
+        } else cells[d.code] = { v: null, at: null, src: null };
+      }
+      out.push({ key: e.peakAt + e.peakLevel, label: fmtDate(e.peakAt), sub: `pico de ${fmt(e.peakLevel)} m em ${events.place}`, peak: e.peakLevel, peakT: peak, ongoing: e.ongoing, cells });
+    }
+
+    // Registros manuais de cheias que não estão na lista (ex.: 2024): uma linha por cheia
+    const extra = new Map<string, DamFloodRow>();
+    // Referências fixas (ex.: enchente histórica de 2024) entram sempre, marcadas, independentemente da estação
+    const refs = new Map<string, DamFloodRow>();
+    for (const r of DAM_FLOOD_HISTORY) {
+      if (used.has(r)) continue;
+      const k = `${r.peakDate}|${r.eventLabel}`;
+      const bucket = r.reference ? refs : extra;
+      const row = bucket.get(k) ?? { key: k, label: r.eventLabel, sub: `pico do rio em ${fmtDate(`${r.peakDate}T12:00:00-03:00`)}`, reference: r.reference, cells: Object.fromEntries(DAM_CODES.map((d) => [d.code, { v: null, at: null, src: null } as DamCell])) };
+      row.cells[r.code] = { v: r.maxOutflowM3s, at: r.maxAt ? ms(r.maxAt) : null, src: 'manual', atLeast: r.atLeast, note: r.source };
+      bucket.set(k, row);
+    }
+    out.push(...[...extra.values()].sort((a, b) => b.key.localeCompare(a.key)));
+    out.push(...[...refs.values()].sort((a, b) => b.key.localeCompare(a.key)));
+    return out;
+  }, [events, series, nowFlows]);
+
+  // A vazão de agora já aparece no primeiro card; aqui ela é base para "× agora" e para o indicador do topo
+  const nowRow = rows.find((r) => r.now);
+  const floodRows = rows.filter((r) => !r.now && !r.reference);
+  const refRows = rows.filter((r) => r.reference); // ex.: enchente histórica de 2024, sempre no topo para comparar
+  const withData = floodRows.filter((r) => DAM_CODES.some((d) => r.cells[d.code].v !== null));
+
+  // Horas entre o máximo da usina e o pico do rio (positivo = antes do pico)
+  const leadH = (c: DamCell, r: DamFloodRow) => (c.src === 'serie' && c.at !== null && r.peakT !== undefined ? Math.round((r.peakT - c.at) / HOUR) : null);
+  const leadText = (h: number) => (h === 0 ? 'no pico' : h > 0 ? `${h} h` : `${-h} h após`);
+
+  // Indicadores do topo
+  const kpi = useMemo(() => {
+    let top: { v: number; dam: string; flood: DamFloodRow; manual: boolean } | null = null;
+    const leads: number[] = [];
+    for (const r of floodRows) for (const d of DAM_CODES) {
+      const c = r.cells[d.code];
+      if (c.v !== null && (!top || c.v > top.v)) top = { v: c.v, dam: d.name, flood: r, manual: c.src === 'manual' };
+      const h = leadH(c, r);
+      if (h !== null) leads.push(h);
+    }
+    const nowVals = DAM_CODES.map((d) => nowRow?.cells[d.code].v ?? null);
+    const nowSum = nowVals.every((v) => v === null) ? null : nowVals.reduce<number>((a, v) => a + (v ?? 0), 0);
+    const lead = leads.length ? Math.round(leads.reduce((a, b) => a + b, 0) / leads.length) : null;
+    return { top, lead, nowVals, nowSum };
+  }, [rows]);
+
+  // Cor da célula: escala logarítmica de 50 a 10.000 m³/s, mistura da cor do tema com o fundo do cartão
+  const heat = (v: number, base = 'var(--c-level)') => {
+    const t = Math.min(1, Math.max(0, Math.log(v / 50) / Math.log(10000 / 50)));
+    const pct = Math.round(16 + t * 84);
+    return { background: `color-mix(in srgb, ${base} ${pct}%, var(--hm-a))`, color: pct > 52 ? '#fff' : 'var(--hm-text)' };
+  };
+  const maxRiver = Math.max(1, ...floodRows.map((r) => r.peak ?? 0));
+  const times = (v: number, now: number | null) => (now ? v / now : null);
+  const fmtTimes = (x: number) => `${x >= 10 ? fmtInt(Math.round(x)) : fmt(x, 1)}×`;
+  const sumOf = (r: DamFloodRow) => { const vs = DAM_CODES.map((d) => r.cells[d.code].v); return vs.every((v) => v === null) ? null : vs.reduce<number>((a, v) => a + (v ?? 0), 0); };
+
+  const Kpi = ({ label, value, unit, hint }: { label: string; value: React.ReactNode; unit?: string; hint?: React.ReactNode }) => (
+    <div className="ca-tile px-4 py-3.5">
+      <div className="text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-[var(--hm-muted)]">{label}</div>
+      <div className="mt-1 flex items-baseline gap-1.5"><span className="text-[30px] font-extrabold leading-none tracking-[-0.02em] tabular-nums text-[var(--hm-text)]">{value}</span>{unit && <span className="text-[14px] font-bold text-[var(--hm-muted)]">{unit}</span>}</div>
+      {hint && <div className="mt-1.5 text-[12.5px] leading-snug text-[var(--hm-muted)]">{hint}</div>}
+    </div>
+  );
+
+  return (
+    <Panel title="Comportamento das barragens nas últimas cheias"
+      subtitle={<>Maior vazão de cada usina em cada cheia registrada{events ? <> em <strong>{events.place}</strong></> : ''}. Quanto mais escura a célula, mais água a usina soltou; o número é o valor exato. A janela de cada cheia começa 2 dias antes do início, porque a água das usinas leva de 1 a 2 dias para descer.</>}
+      right={<div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--hm-muted)]">menos<span className="h-2.5 w-36 rounded-full" style={{ background: 'linear-gradient(90deg, color-mix(in srgb, var(--c-level) 16%, var(--hm-a)), var(--c-level))' }} />mais água</div>}>
+      {(events === undefined || series === undefined) && <Empty>Carregando cheias e leituras das barragens…</Empty>}
+      {events === null && <Empty>Sem lista de cheias (ou o servidor não respondeu).</Empty>}
+      {events && series !== undefined && (
+        <>
+          <div className="mb-4 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+            <Kpi label="Maior vazão nas últimas cheias" value={kpi.top ? fmtInt(Math.round(kpi.top.v)) : '—'} unit={kpi.top ? 'm³/s' : undefined}
+              hint={kpi.top ? <>{kpi.top.dam} · cheia de {kpi.top.flood.label}{kpi.top.manual ? ' · registro manual' : ''}</> : 'nenhuma cheia com leitura das usinas'} />
+            <Kpi label="Antecedência média do máximo" value={kpi.lead !== null ? Math.abs(kpi.lead) : '—'} unit={kpi.lead !== null ? (kpi.lead >= 0 ? 'h antes do pico' : 'h depois do pico') : undefined}
+              hint="quanto tempo antes do pico do rio as usinas chegaram ao máximo" />
+            <Kpi label="Cheias com leitura das usinas" value={withData.length} unit={`de ${floodRows.length}`}
+              hint={floodRows.length - withData.length > 0 ? `${floodRows.length - withData.length} aguardando histórico` : 'todas com leitura'} />
+            <Kpi label="Soma das usinas agora" value={kpi.nowSum !== null ? fmtInt(Math.round(kpi.nowSum)) : '—'} unit={kpi.nowSum !== null ? 'm³/s' : undefined}
+              hint={DAM_CODES.map((d, i) => `${d.name.split(' ')[0]} ${kpi.nowVals[i] !== null ? fmtInt(Math.round(kpi.nowVals[i] as number)) : 'N/D'}`).join(' · ')} />
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] border-separate border-spacing-y-1.5 text-left">
+              <thead>
+                <tr className="text-[11.5px] uppercase tracking-[0.08em] text-[var(--hm-muted)]">
+                  <th className="px-3 pb-1 font-extrabold">Cheia</th>
+                  <th className="px-3 pb-1 font-extrabold whitespace-nowrap">Rio no pico{events ? ` (${events.place})` : ''}</th>
+                  {DAM_CODES.map((d) => <th key={d.code} className="px-1.5 pb-1 text-center font-extrabold whitespace-nowrap">{d.name}</th>)}
+                  <th className="px-3 pb-1 font-extrabold">Soma das usinas</th>
+                  <th className="px-3 pb-1 font-extrabold" title="Quantas horas antes do pico do rio cada usina chegou ao máximo">Antecedência</th>
+                </tr>
+              </thead>
+              <tbody>
+                {floodRows.length === 0 && <tr><td colSpan={DAM_CODES.length + 4} className="px-3 py-4 text-[13px] text-[var(--hm-muted)]">Nenhuma cheia registrada ainda.</td></tr>}
+                {[...floodRows, ...refRows].map((r, idx, arr) => {
+                  const empty = DAM_CODES.every((d) => r.cells[d.code].v === null);
+                  const sum = sumOf(r);
+                  const refAt = r.reference ? DAM_CODES.map((d) => r.cells[d.code].at).find((t) => t !== null) ?? null : null;
+                  const firstRef = r.reference && !arr[idx - 1]?.reference;
+                  return (
+                    <React.Fragment key={r.key}>
+                    {firstRef && (
+                      <tr><td colSpan={DAM_CODES.length + 4} className="px-3 pb-1 pt-3">
+                        <div className="flex items-center gap-3 text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-[var(--c-red)]">
+                          Referência histórica<span className="h-px flex-1" style={{ background: 'color-mix(in srgb, var(--c-red) 35%, transparent)' }} />
+                        </div>
+                      </td></tr>
+                    )}
+                    <tr style={r.reference ? { background: 'color-mix(in srgb, var(--c-red) 9%, transparent)' } : undefined}>
+                      <td className={`h-[66px] px-3 align-middle ${r.reference ? 'rounded-l-[10px] py-2' : ''}`} style={r.ongoing || r.reference ? { boxShadow: 'inset 4px 0 0 var(--c-red)' } : undefined}>
+                        {r.reference && <div className="mb-1"><span className="rounded-md px-1.5 py-0.5 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-white" style={{ background: 'var(--c-red)' }}>Referência</span></div>}
+                        <div className={`${r.reference ? 'max-w-[190px] text-[15px] leading-tight' : 'whitespace-nowrap text-[17px]'} font-extrabold text-[var(--hm-text)]`}>{r.label}</div>
+                        <div className="mt-0.5 text-[12.5px] font-semibold text-[var(--hm-muted)]">
+                          {r.ongoing ? <span className="font-extrabold text-[var(--c-red)]">● em curso</span> : r.reference ? 'boletim da CERAN' : r.peak === undefined ? 'registro manual' : 'encerrada'}
+                        </div>
+                      </td>
+                      <td className="px-3 align-middle">
+                        {r.peak !== undefined ? (
+                          <div className="flex items-center gap-3">
+                            <span className="min-w-[70px] text-[17px] font-extrabold tabular-nums text-[var(--hm-text)]">{fmt(r.peak)} m</span>
+                            <span className="h-2 min-w-[48px] flex-1 overflow-hidden rounded-full bg-[var(--hm-chip)]"><span className="block h-full rounded-full bg-[var(--hm-soft)]" style={{ width: `${(r.peak / maxRiver) * 100}%` }} /></span>
+                          </div>
+                        ) : <span className="text-[13px] text-[var(--hm-muted)]">{r.reference ? '—' : 'registro manual'}</span>}
+                      </td>
+                      {empty ? (
+                        <td colSpan={DAM_CODES.length} className="px-1.5 align-middle">
+                          <div className="flex h-[54px] items-center justify-center rounded-[9px] border border-dashed border-[var(--hm-line)] text-[13.5px] font-semibold text-[var(--hm-muted)]"
+                            style={{ background: 'repeating-linear-gradient(135deg, transparent 0 8px, var(--hm-b) 8px 16px)' }}>Sem leituras das barragens nesta cheia</div>
+                        </td>
+                      ) : DAM_CODES.map((d) => {
+                        const c = r.cells[d.code];
+                        const now = nowRow?.cells[d.code].v ?? null;
+                        if (c.v === null) return <td key={d.code} className="px-1.5 align-middle"><div className="flex h-[54px] items-center justify-center rounded-[9px] border border-dashed border-[var(--hm-line)] text-[12.5px] text-[var(--hm-muted)]">sem registro</div></td>;
+                        const x = times(c.v, now);
+                        return (
+                          <td key={d.code} className="px-1.5 align-middle" title={c.note ? `Fonte: ${c.note}` : c.partial ? 'A série guardada começa depois do início da janela: o máximo pode ter sido maior' : c.at !== null ? `Máximo em ${fmtDateTime(c.at)}` : undefined}>
+                            <div className="flex h-[54px] min-w-[118px] flex-col items-center justify-center rounded-[9px] tabular-nums" style={heat(c.v, r.reference ? 'var(--c-red)' : undefined)}>
+                              <span className="text-[22px] font-extrabold leading-none">{c.atLeast && <span className="mr-0.5 text-[17px]">≥</span>}{fmtInt(Math.round(c.v))}{c.partial && '*'}</span>
+                              <span className="mt-1 text-[12px] font-bold opacity-85">m³/s{x !== null ? ` · ${fmtTimes(x)} agora` : ''}</span>
+                            </div>
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 align-middle">
+                        {sum !== null && (
+                          <>
+                            <div className="whitespace-nowrap text-[19px] font-extrabold tabular-nums text-[var(--hm-text)]">{r.reference && DAM_CODES.some((d) => r.cells[d.code].atLeast) ? '≥ ' : ''}{fmtInt(Math.round(sum))} <span className="text-[13px] font-bold text-[var(--hm-muted)]">m³/s</span></div>
+                            {kpi.nowSum ? <div className="text-[12.5px] text-[var(--hm-muted)]">{fmtTimes(sum / kpi.nowSum)} a soma de agora</div> : null}
+                          </>
+                        )}
+                      </td>
+                      <td className="px-3 align-middle">
+                        {r.reference ? (
+                          <div className="text-[12.5px] leading-snug text-[var(--hm-muted)]">{refAt !== null ? <>último boletim:<br /><strong className="text-[var(--hm-soft)]">{fmtDateTime(refAt)}</strong></> : 'registro manual'}</div>
+                        ) : !empty && (
+                          <div className="flex flex-col gap-0.5">
+                            {DAM_CODES.map((d) => {
+                              const h = leadH(r.cells[d.code], r);
+                              return h === null ? null : (
+                                <span key={d.code} className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] font-bold tabular-nums text-[var(--hm-text)]">
+                                  <span className="h-2 w-2 rounded-full" style={{ background: DAM_COLORS[d.code] }} />{leadText(h)} <span className="font-semibold text-[var(--hm-muted)]">{d.name.split(' ')[0]}</span>
+                                </span>
+                              );
+                            })}
+                            {DAM_CODES.every((d) => leadH(r.cells[d.code], r) === null) && <span className="text-[13px] text-[var(--hm-muted)]">—</span>}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-[12.5px] leading-snug text-[var(--hm-muted)]">
+            A cor usa escala logarítmica, então 100 m³/s e 9.000 m³/s ficam distinguíveis na mesma tabela. "× agora" compara o máximo da cheia com a vazão da última leitura. As leituras das barragens guardadas pelo servidor cobrem só os últimos 60 dias; cheias anteriores aparecem hachuradas até serem lançadas no histórico manual (<code>src/data/damFloodHistory.ts</code>), sempre com a fonte. <span className="text-[var(--hm-warn)]">*</span> = a série guardada começa no meio da cheia, então o máximo pode ter sido maior.
+            {refRows.length > 0 && <> <strong className="text-[var(--hm-soft)]">≥</strong> = maio/2024 mostra o último boletim publicado pela CERAN (01/05/2024, 7h); as vazões continuaram subindo até o rompimento parcial da 14 de Julho em 02/05, e o máximo de cada usina não foi divulgado.</>}
+          </p>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 function FlowPanel({ ctx }: { ctx: ViewCtx }) {
   const { station, city } = ctx;
   const data = useMemo(() => (station?.flow ?? []).filter((f) => f.flowM3s !== null).map((f) => ({ t: f.t, flow: f.flowM3s as number })), [station]);
   const last = data[data.length - 1];
   const peak = data.reduce<{ t: number; flow: number } | null>((m, p) => (!m || p.flow > m.flow ? p : m), null);
   return (
-    <Panel kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão.">
+    <Panel size="half" kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão.">
       {station === undefined && <Empty>Carregando…</Empty>}
       {station && data.length < 2 && <Empty>Esta estação não tem vazão guardada no período.</Empty>}
       {data.length >= 2 && (
         <>
-          <div className="mb-5 grid grid-cols-2 gap-x-5 gap-y-5">
-            <Stat label="Vazão agora" value={last ? fmtInt(Math.round(last.flow)) : 'N/D'} unit="m³/s" color={COLOR.flow} hint={last ? fmtDateTime(last.t) : undefined} />
-            <Stat label="Máxima no período" value={peak ? fmtInt(Math.round(peak.flow)) : 'N/D'} unit="m³/s" color={COLOR.flow} hint={peak ? fmtDateTime(peak.t) : undefined} />
+          <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5">
+            <Stat tile label="Vazão agora" value={last ? fmtInt(Math.round(last.flow)) : 'N/D'} unit="m³/s" color={COLOR.flow} hint={last ? fmtDateTime(last.t) : undefined}
+              aside={<TileChart data={data.filter((p) => !last || p.t >= last.t - 6 * HOUR).map((p) => ({ t: p.t, v: p.flow }))} color={COLOR.flow} title="Vazão nas últimas 6 h" />} />
+            <Stat tile label="Máxima no período" value={peak ? fmtInt(Math.round(peak.flow)) : 'N/D'} unit="m³/s" color={COLOR.flow} hint={peak ? fmtDateTime(peak.t) : undefined}
+              aside={<TileChart data={data.map((p) => ({ t: p.t, v: p.flow }))} color={COLOR.flow} title="Vazão no período" />} />
           </div>
           <FlowChart data={data} />
         </>
@@ -117,14 +375,15 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
     .map((w) => ({ t: w.t, s: [w.soil0_1, w.soil1_3, w.soil3_9, w.soil9_27].map((v) => (v !== null ? v * 100 : null)) })), [station]);
   const last = rows[rows.length - 1];
   return (
-    <Panel kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura).">
+    <Panel size="half" kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura).">
       {station === undefined && <Empty>Carregando…</Empty>}
       {station && rows.length < 2 && <Empty>Sem leituras de solo guardadas no período{!station.full ? ' (a janela reduzida das rotas antigas não traz o solo)' : ''}.</Empty>}
       {rows.length >= 2 && (
         <>
-          <div className="mb-5 grid grid-cols-2 gap-x-5 gap-y-5 md:grid-cols-4">
+          <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
             {SOIL_LABELS.map((label, i) => (
-              <Stat key={label} label={label} value={last?.s[i] != null ? fmt(last.s[i] as number, 0) : 'N/D'} unit="%" color={SOIL_RAMP[i]} />
+              <Stat tile key={label} label={label} value={last?.s[i] != null ? fmt(last.s[i] as number, 0) : 'N/D'} unit="%" color={SOIL_RAMP[i]}
+                aside={<TileChart data={rows.map((r) => ({ t: r.t, v: r.s[i] }))} color={SOIL_RAMP[i]} title={`Umidade a ${label} no período`} />} />
             ))}
           </div>
           <Legend items={SOIL_LABELS.map((l, i) => ({ label: l, color: SOIL_RAMP[i] }))} />

@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 import { HeadwaterRainSummary, fetchHeadwaterRain } from '../data/headwaterRainData';
 import { RainRun, fetchRainRuns } from './api';
-import { ModelRunsChart, RainAccumChart, RainBarsChart, RankedRain } from './charts';
+import { ModelRunsChart, RainAccumChart, RainBarsChart, RankedRain, TileChart } from './charts';
 import { ViewCtx, useLoad } from './ctx';
 import { HOUR, fmt, fmtDateTime, lastWith, rainBetween } from './stats';
-import { COLOR, Empty, Legend, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, Stat, Strip } from './ui';
+import { COLOR, Empty, Legend, MiniBars, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, Stat, Strip } from './ui';
 
 export function MeteoView({ ctx }: { ctx: ViewCtx }) {
   return (
@@ -26,6 +26,13 @@ function RainPanel({ ctx }: { ctx: ViewCtx }) {
   }), [weather]);
   const measured = k.src ? /\+(ana|dcrs)$/.test(k.src) : null;
   const bars = useMemo(() => weather.filter((w) => w.rain1h !== null).map((w) => ({ t: Math.round(w.t / HOUR) * HOUR, mm: w.rain1h })), [weather]);
+  // Minigráficos dos blocos: chuva de cada hora (24 h) e a evolução de cada acumulado no período
+  const tiles = useMemo(() => ({
+    bars: weather.filter((w) => w.rain1h !== null).slice(-24).map((w) => w.rain1h as number),
+    a24: weather.map((w) => ({ t: w.t, v: w.rain24h })),
+    a72: weather.map((w) => ({ t: w.t, v: w.rain72h })),
+    a7: weather.map((w) => ({ t: w.t, v: w.rain7d })),
+  }), [weather]);
   const accum = useMemo(() => weather.filter((w) => w.rain24h !== null).map((w) => ({ t: w.t, v: w.rain24h as number })), [weather]);
 
   if (station === undefined) return <Empty height={240}>Carregando dados guardados…</Empty>;
@@ -35,18 +42,22 @@ function RainPanel({ ctx }: { ctx: ViewCtx }) {
     <>
       {!station.full && <Strip><Notice tone="warn">Rotas novas ainda não publicadas: chuva só das últimas 30 h, sem acumulados de 72 h e 7 dias.</Notice></Strip>}
       <Panel kicker="Chuva agora" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto choveu na última hora e quanto já acumulou.">
-      <div className="grid grid-cols-2 gap-x-5 gap-y-6 md:grid-cols-4">
-        <Stat label="Última hora" value={fmt(k.r1?.value, 1)} unit="mm" big color={COLOR.rain} />
-        <Stat label="Últimas 24 h" value={fmt(k.r24?.value, 1)} unit="mm" big color={COLOR.rain} />
-        <Stat label="Últimas 72 h" value={fmt(k.r72?.value, 1)} unit="mm" big color={COLOR.rain} />
-        <Stat label="Últimos 7 dias" value={fmt(k.r7?.value, 1)} unit="mm" big color={COLOR.rain} />
+      <div className="grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
+        <Stat tile label="Última hora" value={fmt(k.r1?.value, 1)} unit="mm" big color={COLOR.rain}
+          aside={tiles.bars.length ? <div className="absolute inset-0" title={`Chuva de cada hora · últimas ${tiles.bars.length} h`}><MiniBars values={tiles.bars} color={COLOR.rain} /></div> : undefined} />
+        <Stat tile label="Últimas 24 h" value={fmt(k.r24?.value, 1)} unit="mm" big color={COLOR.rain}
+          aside={<TileChart data={tiles.a24} color={COLOR.rain} title="Acumulado de 24 h ao longo do período" />} />
+        <Stat tile label="Últimas 72 h" value={fmt(k.r72?.value, 1)} unit="mm" big color={COLOR.rain}
+          aside={<TileChart data={tiles.a72} color={COLOR.rain} title="Acumulado de 72 h ao longo do período" />} />
+        <Stat tile label="Últimos 7 dias" value={fmt(k.r7?.value, 1)} unit="mm" big color={COLOR.rain}
+          aside={<TileChart data={tiles.a7} color={COLOR.rain} title="Acumulado de 7 dias ao longo do período" />} />
       </div>
       </Panel>
-      <Panel kicker="Chuva" title="hora a hora" subtitle="Cada barra é a chuva de uma hora. Abaixo, o quanto já acumulou nas últimas 24 h."
+      <Panel size="7" kicker="Chuva" title="hora a hora" subtitle="Cada barra é a chuva de uma hora. Abaixo, o quanto já acumulou nas últimas 24 h."
         right={measured === null ? undefined : <Pill color={measured ? COLOR.level : COLOR.attention}>{measured ? 'Medida em pluviômetro' : 'Estimada por modelo'}</Pill>}>
-        <RainBarsChart rows={bars} />
-        <div className="mt-2 text-[12px] font-bold text-[var(--hm-soft)]">Acumulado em 24 h</div>
-        {accum.length >= 2 ? <RainAccumChart data={accum} /> : <Empty height={80}>Sem acumulado de 24 h neste período.</Empty>}
+        <RainBarsChart rows={bars} height={200} />
+        <div className="mb-1 mt-3 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--hm-muted)]">Acumulado em 24 h</div>
+        {accum.length >= 2 ? <RainAccumChart data={accum} height={150} /> : <Empty height={80}>Sem acumulado de 24 h neste período.</Empty>}
       </Panel>
     </>
   );
@@ -59,7 +70,7 @@ function HeadwaterPanel() {
     .map((r) => ({ name: r.name, measured: r.rain72h, forecast: r.forecast72h, estimated: !r.measured }))
     .sort((a, b) => (b.measured ?? -1) - (a.measured ?? -1)), [rows]);
   return (
-    <Panel kicker="Chuva" title="nas cabeceiras" subtitle="Quanto choveu nas últimas 72 h (azul) e quanto os modelos preveem para as próximas 72 h (laranja), em cada estação das nascentes do Taquari-Antas.">
+    <Panel size="5" kicker="Chuva" title="nas cabeceiras" subtitle="Últimas 72 h medidas (azul) e próximas 72 h previstas pelos modelos (laranja), nas estações das nascentes do Taquari-Antas.">
       {rows === undefined && <Empty>Carregando…</Empty>}
       {rows === null && <Empty>Sem dados das cabeceiras agora.</Empty>}
       {rows && (

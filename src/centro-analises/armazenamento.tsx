@@ -2,8 +2,8 @@ import React from 'react';
 import { CloudRain, Database, Droplets, Gauge, Waves } from 'lucide-react';
 import { STATUS_COLORS } from '../components/homeTheme';
 import { ViewCtx } from './ctx';
-import { daysBetween, fmt, fmtDateTime, fmtInt } from './stats';
-import { COLOR, Empty, Notice, Panel, Pill, Strip } from './ui';
+import { daysBetween, fmt, fmtDate, fmtDateTime, fmtInt } from './stats';
+import { COLOR, Empty, Notice, Panel, Pill, Stat, Strip } from './ui';
 
 const ICON: Record<string, React.ReactNode> = {
   river_levels: <Waves size={18} />, river_flow_readings: <Gauge size={18} />, dam_levels: <Droplets size={18} />,
@@ -13,6 +13,14 @@ const ICON: Record<string, React.ReactNode> = {
 
 export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
   const { coverage } = ctx;
+  // Escalas comuns a todos os cartões: maior tabela, maior histórico e a janela de tempo que cobre todas
+  const ok = (coverage ?? []).filter((r) => r.available);
+  const maxRows = Math.max(1, ...ok.map((r) => r.rows ?? 0));
+  const maxSpan = Math.max(1, ...ok.map((r) => daysBetween(r.firstAt, r.lastAt) ?? 0));
+  const ts = ok.flatMap((r) => [r.firstAt, r.lastAt]).filter((v): v is string => !!v).map((v) => new Date(v).getTime());
+  const gMin = ts.length ? Math.min(...ts) : 0;
+  const gMax = ts.length ? Math.max(...ts) : 1;
+  const pos = (iso: string | null) => (iso ? ((new Date(iso).getTime() - gMin) / Math.max(1, gMax - gMin)) * 100 : 0);
   return (
     <div className="ca-stack">
       <Strip><Notice>
@@ -26,13 +34,14 @@ export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
       )}
       {coverage && (
         <Panel kicker="Inventário" title="do banco de dados" subtitle="Cada cartão é um conjunto de dados: quantas linhas existem, desde quando e se fica guardado para sempre.">
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {coverage.map((r) => {
             const span = daysBetween(r.firstAt, r.lastAt);
             const keep = r.retention === 'permanente';
             const color = keep ? STATUS_COLORS.normal : STATUS_COLORS.alerta;
+            const accent = r.kind === 'medido' ? COLOR.level : COLOR.proj;
             return (
-              <div key={r.table} className="ca-card p-4">
+              <div key={r.table} className="ca-card flex flex-col p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
                     <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg" style={{ background: `color-mix(in srgb, ${r.kind === 'medido' ? COLOR.level : COLOR.proj} 18%, transparent)`, color: r.kind === 'medido' ? COLOR.level : COLOR.proj }}>
@@ -49,11 +58,21 @@ export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
                   </div>
                 </div>
                 {r.available ? (
-                  <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--hm-line-soft)] pt-3">
-                    <div><div className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--hm-muted)]">Linhas</div><div className="text-[20px] font-black tabular-nums text-[var(--hm-text)]">{fmtInt(r.rows)}</div></div>
-                    <div><div className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--hm-muted)]">Dias</div><div className="text-[20px] font-black tabular-nums text-[var(--hm-text)]">{span === null ? 'N/D' : fmt(span, 1)}</div></div>
-                    <div><div className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--hm-muted)]">Último</div><div className="text-[14px] font-extrabold tabular-nums text-[var(--hm-text)]">{fmtDateTime(r.lastAt)}</div></div>
-                    <div className="col-span-3 -mt-1 text-[11.5px] text-[var(--hm-muted)]">desde {fmtDateTime(r.firstAt)}</div>
+                  <div className="mt-3.5 flex flex-1 flex-col gap-2.5">
+                    <div className="grid flex-1 auto-rows-fr grid-cols-3 gap-2">
+                      <Stat tile narrow label="Linhas" value={fmtInt(r.rows)} color={accent}
+                        aside={<ShareBar pct={((r.rows ?? 0) / maxRows) * 100} color={accent} title={`${fmt(((r.rows ?? 0) / maxRows) * 100, 0)}% da maior tabela`} />} />
+                      <Stat tile narrow label="Dias" value={span === null ? 'N/D' : fmt(span, 1)} color={accent}
+                        aside={<ShareBar pct={((span ?? 0) / maxSpan) * 100} color={accent} title={`${fmt(((span ?? 0) / maxSpan) * 100, 0)}% do maior histórico`} />} />
+                      <Stat tile narrow label="Último" value={fmtDateTime(r.lastAt)} color={accent} hint={`desde ${fmtDateTime(r.firstAt)}`} />
+                    </div>
+                    {/* Linha do tempo: de quando a quando esta tabela tem dados, na mesma escala de todos os cartões */}
+                    <div title={`de ${fmtDateTime(r.firstAt)} até ${fmtDateTime(r.lastAt)}`}>
+                      <div className="relative h-2 rounded-full bg-[var(--hm-chip)]">
+                        <div className="absolute inset-y-0 rounded-full" style={{ left: `${pos(r.firstAt)}%`, width: `${Math.max(1.5, pos(r.lastAt) - pos(r.firstAt))}%`, background: accent }} />
+                      </div>
+                      <div className="mt-1 flex justify-between text-[10px] font-semibold tabular-nums text-[var(--hm-muted)]"><span>{fmtDate(new Date(gMin).toISOString())}</span><span>período coberto</span><span>{fmtDate(new Date(gMax).toISOString())}</span></div>
+                    </div>
                   </div>
                 ) : (
                   <div className="mt-4 border-t border-[var(--hm-line-soft)] pt-3 text-[12.5px] text-[var(--hm-muted)]" title={r.error}>Tabela ainda não criada no banco{r.table === 'rain_forecast_runs' ? ' (aplicar a migração 033)' : ''}.</div>
@@ -64,6 +83,18 @@ export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
         </div>
         </Panel>
       )}
+    </div>
+  );
+}
+
+/** Barra de proporção que preenche o espaço livre do bloco (0 a 100%) */
+function ShareBar({ pct, color, title }: { pct: number; color: string; title: string }) {
+  return (
+    <div className="absolute inset-x-0 bottom-0" title={title}>
+      <div className="h-2 overflow-hidden rounded-full bg-[var(--hm-chip)]">
+        <div className="h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, pct))}%`, background: color }} />
+      </div>
+      <div className="mt-1 text-right text-[10px] font-semibold tabular-nums text-[var(--hm-muted)]">{Math.round(pct)}%</div>
     </div>
   );
 }

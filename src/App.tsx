@@ -73,7 +73,7 @@ import { AlertTriangle, X, Radio, Video, ChevronRight } from 'lucide-react';
 export default function App() {
   // Por enquanto só a página Início está ativa (as demais aguardam o novo design)
   const [activeTab, setActiveTab] = useState<string>('inicio');
-  const ENABLED_TABS = ['inicio', 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];
+  const ENABLED_TABS = ['inicio', ...(CENTRO_ANALISES_ENABLED ? ['centro-analises'] : []), 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];
 
   // Sobe ao topo da página; usada ao trocar de aba e também ao clicar em "Início" já estando nela
   // (nesse caso o React não dispara o efeito de troca de aba, porque o valor não muda).
@@ -661,6 +661,7 @@ export default function App() {
             selectedDamName={selectedDamName}
             onSelectDam={setSelectedDamName}
             headwaterRain={headwaterRain}
+            lastUpdatedText={lastUpdatedText}
           />
         ) : activeTab === 'nivel' || activeTab === 'centro-analises' ? (
           <CentroAnalisesView

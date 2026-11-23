@@ -73,8 +73,8 @@ function groupByDay(rows: WeatherForecastRow[]): DayForecast[] {
 
 // Condição do tempo estimada a partir da chuva prevista (mm) e da probabilidade de chuva:
 // sem chuva não há ícone de chuva; quanto maior a probabilidade, mais nuvens
-interface Condition { label: string; Icon: LucideIcon }
-function conditionFor(rainMm: number, probability: number, night = false): Condition {
+export interface Condition { label: string; Icon: LucideIcon }
+export function conditionFor(rainMm: number, probability: number, night = false): Condition {
   if (rainMm >= 20) return { label: 'Chuva forte', Icon: CloudRain };
   if (rainMm >= 5) return { label: 'Chuva', Icon: CloudRain };
   if (rainMm >= 0.3) return { label: 'Chuva fraca', Icon: CloudDrizzle };
@@ -83,7 +83,7 @@ function conditionFor(rainMm: number, probability: number, night = false): Condi
   return night ? { label: 'Céu limpo', Icon: Moon } : { label: 'Ensolarado', Icon: Sun };
 }
 const dayCondition = (d: DayForecast) => conditionFor(d.rainSumMm, d.probCount ? d.probSum / d.probCount : 0);
-const fmtTemp = (v: number | null | undefined) => (typeof v === 'number' && !isNaN(v) ? `${Math.round(v)}°` : '--');
+export const fmtTemp = (v: number | null | undefined) => (typeof v === 'number' && !isNaN(v) ? `${Math.round(v)}°` : '--');
 
 // Soma a chuva prevista (mm) nas próximas `hours` horas a partir de agora
 function sumWindow(rows: WeatherForecastRow[], hours: number): number | null {

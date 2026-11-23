@@ -23,12 +23,26 @@ export const fmtDate = (t: number | string | null | undefined): string => {
   return isNaN(d.getTime()) ? 'N/D' : d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' });
 };
 
+/** Rótulo do eixo de tempo. Até 30 h: hora. Até 4 dias: data na meia-noite e hora nas demais marcas. Acima: data. */
 export const fmtTick = (t: number, spanMs: number): string => {
   const d = new Date(t);
-  return spanMs > 2 * 24 * HOUR
-    ? d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' })
-    : d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+  const date = d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' });
+  if (spanMs > 4 * 24 * HOUR) return date;
+  const hm = d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+  return spanMs > 30 * HOUR && hm === '00:00' ? date : hm;
 };
+
+/** Marcas do eixo de tempo em horários redondos de Brasília (UTC-3, sem horário de verão desde 2019), sem repetir rótulos. */
+export function timeTicks(start: number, end: number): number[] {
+  const span = end - start;
+  if (!(span > 0)) return [];
+  const DAY = 24 * HOUR;
+  const step = span <= 30 * HOUR ? 3 * HOUR : span <= 4 * DAY ? 12 * HOUR : span <= 10 * DAY ? DAY : span <= 40 * DAY ? 5 * DAY : 10 * DAY;
+  const off = 3 * HOUR; // meia-noite em Brasília = 03:00 UTC
+  const out: number[] = [];
+  for (let t = Math.ceil((start - off) / step) * step + off; t <= end; t += step) out.push(t);
+  return out;
+}
 
 export const fmtInt = (v: number | null | undefined): string =>
   typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString('pt-BR') : 'N/D';
