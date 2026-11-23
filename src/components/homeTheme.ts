@@ -55,8 +55,7 @@ export const CABECEIRAS_ENABLED: boolean = import.meta.env.DEV || import.meta.en
 
 // A aba "Centro de Análises" (campo de pesquisa) está ESCONDIDA no site publicado: só aparece em desenvolvimento
 // local ou onde VITE_CENTRO_ANALISES_ENABLED=true estiver configurada. Mesmo padrão do CABECEIRAS_ENABLED.
-// TEMPORÁRIO (23/11/2026): liberada no site publicado para o João conferir com os dados reais. Depois voltar para a regra acima (só DEV ou VITE_CENTRO_ANALISES_ENABLED=true) e publicar de novo.
-export const CENTRO_ANALISES_ENABLED: boolean = true;
+export const CENTRO_ANALISES_ENABLED: boolean = import.meta.env.DEV || import.meta.env.VITE_CENTRO_ANALISES_ENABLED === 'true';
 
 // "barragens" e "cabeceiras" não são bacias com cidades próprias: são modos do mapa — o primeiro
 // mostra as barragens do rio das Antas (acima de Lajeado/Estrela) e a vazão liberada por elas, o

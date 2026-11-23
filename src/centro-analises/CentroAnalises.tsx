@@ -179,14 +179,14 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
               {/* Card de monitoramento: ao vivo + horário da leitura mais recente */}
               <div className="flex items-center gap-3 rounded-xl border px-3.5 py-2.5"
                 style={{ borderColor: 'color-mix(in srgb, #2f9e5b 30%, var(--hm-line))', background: 'linear-gradient(135deg, color-mix(in srgb, #2f9e5b 12%, var(--hm-a)), var(--hm-a) 70%)' }}>
-                {/* HD gravando, com um anel girando em volta (para quem prefere menos movimento, o anel fica parado) */}
+                {/* HD gravando, com um anel girando em volta. Gira sempre, mesmo com "reduzir movimento" ligado no sistema */}
                 <span className="relative flex h-11 w-11 shrink-0 items-center justify-center" aria-hidden>
-                  <span className="absolute inset-0 animate-spin rounded-full motion-reduce:animate-none"
+                  <span className="absolute inset-0 rounded-full"
                     style={{
-                      animationDuration: '2.4s',
-                      background: 'conic-gradient(from 0deg, transparent 0 35%, color-mix(in srgb, #2f9e5b 35%, transparent) 60%, #2f9e5b 100%)',
-                      WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px))',
-                      mask: 'radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px))',
+                      animation: 'ca-ring-spin 1.6s linear infinite',
+                      background: 'conic-gradient(from 0deg, transparent 0 25%, color-mix(in srgb, #2f9e5b 45%, transparent) 60%, #2f9e5b 100%)',
+                      WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px))',
+                      mask: 'radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px))',
                     }} />
                   <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full text-[#2f9e5b]" style={{ background: 'color-mix(in srgb, #2f9e5b 16%, transparent)' }}>
                     <HardDriveDownload size={18} strokeWidth={2.3} />

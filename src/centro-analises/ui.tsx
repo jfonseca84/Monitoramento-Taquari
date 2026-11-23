@@ -65,6 +65,7 @@ html.light .ca-root{
 .ca-tile{background:linear-gradient(135deg,color-mix(in srgb,var(--hm-b) 94%,#fff),var(--hm-b));border-radius:10px;border-top:1px solid var(--hm-line-soft);border-right:1px solid var(--hm-line-soft);border-bottom:1px solid var(--hm-line-soft);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 .ca-card .ca-tile{background:var(--hm-a)}
 .ca-root .recharts-cartesian-axis-tick-value{font-family:inherit;font-variant-numeric:tabular-nums}
+@keyframes ca-ring-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes ca-pulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(2.6);opacity:0}}
 .ca-pulse{transform-box:fill-box;transform-origin:center;animation:ca-pulse 1.8s ease-out infinite}
 @media (prefers-reduced-motion: reduce){.ca-pulse{animation:none}}
