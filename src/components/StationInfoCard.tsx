@@ -42,7 +42,7 @@ export const StationInfoCard: React.FC<StationInfoCardProps> = ({ city, footer }
   if (SHOW_SOURCE_NOTES && note.fallbackLine) rows.splice(4, 0, { icon: <RefreshCw className="w-[1.15em] h-[1.15em]" />, label: 'Contingência', value: <span data-testid="fallback-note">Fonte alternativa em uso</span> });
 
   return (
-    <div className={`${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
+    <div className={`map-card-dark ${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
       <div className="mb-[0.2em] text-center">
         <span className="text-[0.86em] font-extrabold uppercase tracking-[0.05em] whitespace-nowrap">Dados técnicos da estação</span>
       </div>

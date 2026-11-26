@@ -148,7 +148,7 @@ function Fan({ d, th, past, height }: { d: AnalogProjection; th: { attention?: n
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[var(--hm-soft)]">
         {[
-          [<span key="a" className="h-[3px] w-5 rounded" style={{ background: MEAS, boxShadow: `0 0 8px ${MEAS}` }} />, 'Nível medido'],
+          [<span key="a" className="h-[3px] w-5 rounded" style={{ background: MEAS }} />, 'Nível medido'],
           [<span key="b" className="h-0 w-5 border-t-[3px] border-dashed" style={{ borderColor: PROJ }} />, 'Mais provável (mediana dos casos)'],
           [<span key="c" className="h-3 w-5 rounded-sm" style={{ background: PROJ, opacity: 0.35 }} />, 'Faixa: erro em 9 de cada 10 casos'],
           

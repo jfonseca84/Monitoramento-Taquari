@@ -41,7 +41,7 @@ const MenuRowLines: React.FC<{
   deltaW: number;
 }> = ({ name, trend, dotColor, dotTitle, value, delta, levelW, deltaW }) => (
   <>
-    <span className="flex items-center max-w-full min-w-0">
+    <span className="flex items-center gap-1.5 max-w-full min-w-0">
       <span className="text-xs font-extrabold leading-[1.1] truncate min-w-0 notranslate" translate="no">{name}</span>
     </span>
     <span className="grid items-center w-full min-w-0" style={{ gridTemplateColumns: `8px ${levelW}px 1px ${deltaW}px`, columnGap: 4 }}>
@@ -106,8 +106,9 @@ type CardKey = 'normal' | 'atencao' | 'alerta' | 'inundacao' | 'none';
 const SELECTED_TONES: Record<CardKey, { up: string; down: string; flat: string }> = {
   normal: { up: '#7A2E00', down: '#0B3D22', flat: 'inherit' },
   atencao: { up: '#8A3A00', down: '#0F5A2E', flat: 'inherit' },
-  alerta: { up: '#5A1F00', down: '#0B3D22', flat: 'inherit' },
-  inundacao: { up: '#FFD7B0', down: '#D2F6DF', flat: 'inherit' },
+  // Laranja e vermelho: todo o texto da barra (nome, nível, seta e variação) fica branco
+  alerta: { up: 'inherit', down: 'inherit', flat: 'inherit' },
+  inundacao: { up: 'inherit', down: 'inherit', flat: 'inherit' },
   none: { up: '#C4600B', down: '#217A4A', flat: 'inherit' }
 };
 const selectedTone = (key: CardKey, dir: 'up' | 'down' | 'flat') => SELECTED_TONES[key][dir];
@@ -116,7 +117,7 @@ const selectedTone = (key: CardKey, dir: 'up' | 'down' | 'flat') => SELECTED_TON
 const DAM_STATUS_INK: Record<string, string> = {
   normal: STATUS_INK.normal,
   elevada: STATUS_INK.atencao,
-  muito_elevada: STATUS_INK.alerta
+  muito_elevada: '#FFFFFF'
 };
 
 const DAM_STATUS_DOT: Record<string, string> = {
@@ -415,7 +416,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
         aria-label="Estações da Bacia"
         onKeyDown={onNavKeyDown}
         style={{ top: panelTop, transitionDelay: mobileMenuOpen ? '120ms' : '0ms' }}
-        className={`hm-menu-inv ${
+        className={`hm-menu-home ${
           // Celular/tablet: painel fixo que desliza da direita ao abrir e volta ao fechar (no computador é a coluna da direita)
           mobileMenuOpen
             ? 'max-lg:translate-x-0 max-lg:shadow-[-10px_0_28px_rgba(0,0,0,0.55)]'
@@ -582,7 +583,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           // branca quando a régua não tem cotas
           const hasStatus = !!city.status_level;
           const selectedBg = hasStatus ? STATUS_COLORS[city.status_level!] : 'var(--hm-sel-bg)';
-          const selectedInk = hasStatus ? STATUS_INK[city.status_level!] : 'var(--hm-sel-text)';
+          const selectedInk = hasStatus ? (city.status_level === 'alerta' ? '#FFFFFF' : STATUS_INK[city.status_level!]) : 'var(--hm-sel-text)';
 
           // Variação real da última hora (mesma regra do topo e da tabela). Sem variação de 1 h, a das duas últimas medições (com o intervalo na dica).
           // Triângulo ao lado do nome (sobe/desce) e o número, com sinal, depois de uma barrinha ao lado do nível.
@@ -593,8 +594,13 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           const chUp = hasChange && chDelta > 0.005;
           const chDown = hasChange && chDelta < -0.005;
           const chStale = !!ch && ch.newest !== null && Date.now() - ch.newest >= 3 * 3_600_000;
-          // Cor pela direção: laranja subindo, verde descendo. No item selecionado usa a cor do texto, que já contrasta com a barra colorida
-          const chColor = on ? selectedTone((city.status_level as CardKey) ?? 'none', chUp ? 'up' : chDown ? 'down' : 'flat') : chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
+          // Cor pela SITUAÇÃO do rio (verde, amarelo, laranja, vermelho), mesmo quando está descendo: a seta e o número não contradizem a situação.
+          // Sem situação conhecida (régua sem cotas), cai na cor pela direção. No item selecionado usa a cor do texto, que já contrasta com a barra colorida
+          const chColor = on
+            ? selectedTone((city.status_level as CardKey) ?? 'none', chUp ? 'up' : chDown ? 'down' : 'flat')
+            : city.status_level
+              ? STATUS_COLORS[city.status_level]
+              : chUp ? '#F2A65A' : chDown ? '#7DCB9A' : 'var(--hm-soft)';
           const chHours = ch && ch.gapMs !== null ? Math.max(1, Math.round(ch.gapMs / 3_600_000)) : null;
           const chTitle = ch
             ? `${ch.viaSpan ? `Variação entre as duas últimas medições (em ${chHours} h)` : 'Variação na última hora'}${chStale ? ' · régua desatualizada' : ''}`
@@ -633,7 +639,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
   );
 
   return (
-    <aside className={`hm-menu-inv relative w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
+    <aside className={`hm-menu-home relative w-full flex flex-col shrink-0 h-full min-h-0 bg-[var(--hm-side)] text-[var(--hm-text)] ${HOME_FONT}`}>
       {/* Barra fina e arrastável (computador) FORA do menu, encostada na borda esquerda dele: move o conteúdo central. O card da cidade selecionada (e a seta dele)
           ficam acima dela. A barra branca da ponta direita da tela (SiteScrollbar) move o menu de cidades. */}
       <ThinScrollbar targetSelector="[data-main-scroll]" side="left" outside label="Rolar o conteúdo da página" color="rgba(138,145,153,0.9)" />

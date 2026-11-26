@@ -55,6 +55,9 @@ import { RiskAlertSignup } from './components/RiskAlertSignup';
 
 import { SituationDetailModal } from './components/SituationDetailModal';
 import { AssistantChatWidget } from './components/AssistantChatWidget';
+
+// Botão de conversa com a IA: desligado (escondido) até ser pedido de novo
+const SHOW_AI_CHAT = false;
 import { CityWeatherForecast } from './components/CityWeatherForecast';
 
 import { EditableComponent } from './components/visualEditor/EditableComponent';
@@ -867,8 +870,8 @@ export default function App() {
         }}
       />
 
-      {/* FLOATING ASSISTANT CHAT WIDGET - APENAS NA ABA CENTRO DE ANÁLISES */}
-      {(activeTab === 'centro-analises' || activeTab === 'nivel') && (
+      {/* FLOATING ASSISTANT CHAT WIDGET - APENAS NA ABA CENTRO DE ANÁLISES. Escondido por enquanto: para voltar, troque SHOW_AI_CHAT para true. */}
+      {SHOW_AI_CHAT && (activeTab === 'centro-analises' || activeTab === 'nivel') && (
         <AssistantChatWidget currentCityName={selectedCity?.name} />
       )}
 

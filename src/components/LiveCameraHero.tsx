@@ -3,7 +3,7 @@ import { City } from '../types';
 import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { fetchCityHistory } from '../lib/supabase';
 import { getCityThresholds, hasCotas, getCotaNormal } from '../data/cityThresholds';
-import { Layers } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Layers, Minus } from 'lucide-react';
 import { hasFloodMaps } from '../data/floodMaps';
 import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlowData';
 import { checkInfo } from '../lib/checkTime';
@@ -19,7 +19,6 @@ import {
   STATUS_INK,
   STATUS_LABELS,
   SURFACE_A,
-  SURFACE_B,
   LINE,
   MUTED,
   SECTION_PAD,
@@ -27,6 +26,9 @@ import {
   isRealHistory,
   isValidNumber
 } from './homeTheme';
+
+// Cidades que têm as barragens do rio das Antas (CERAN) acima delas: Lajeado e as de baixo
+const DAMS_ABOVE = ['lajeado', 'estrela', 'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari'];
 
 // Foto de fundo do nível (somente Lajeado; uma foto para cada situação do rio): aproxima devagar (zoom) e vai e volta; parada com "reduzir movimento".
 // Foto de fundo do hero de Lajeado por situação do rio
@@ -246,19 +248,19 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   };
   const isUp = rate !== null && rate > 0.005;
   const isDown = rate !== null && rate < -0.005;
-  const trendArrow = isUp ? '▲' : isDown ? '▼' : '■';
+  const trendArrow = isUp ? <ArrowUpRight className="h-[1em] w-[1em]" strokeWidth={3} /> : isDown ? <ArrowDownRight className="h-[1em] w-[1em]" strokeWidth={3} /> : <Minus className="h-[1em] w-[1em]" strokeWidth={3} />;
   const trendColor = isUp ? 'var(--hero-up)' : isDown ? 'var(--hero-down)' : 'var(--hm-text)';
   // Frase de apoio dentro do card da situação
   const statusNote = semCotas
     ? 'Régua sem cotas de referência'
     : status === 'normal'
-      ? 'Nível abaixo da cota de atenção'
+      ? 'Abaixo da cota de atenção'
       : status === 'atencao'
-        ? 'Nível acima da cota de atenção'
+        ? 'Acima da cota de atenção'
         : status === 'alerta'
-          ? 'Nível acima da cota de alerta'
+          ? 'Acima da cota de alerta'
           : status === 'inundacao'
-            ? 'Nível acima da cota de inundação'
+            ? 'Acima da cota de inundação'
             : '';
   // Número em cima e a unidade (M/H) embaixo, centralizados
   const rateNum = rate !== null ? `${isUp ? '+' : ''}${formatLevel(rate)}` : '--';
@@ -303,7 +305,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       <CitySearchHeader selectedCity={selectedCity} cities={cities} onSelectCity={onSelectCity} />
 
       {/* b) NÍVEL ATUAL (HERO) */}
-      <section className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-10 sm:pt-14 pb-6 [@media(min-width:640px)_and_(min-height:821px)]:pb-6 [@media(max-height:820px)]:pt-6 [@media(max-height:820px)]:pb-5 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
+      <section className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-3 sm:pt-3.5 pb-6 [@media(min-width:640px)_and_(min-height:821px)]:pb-6 [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-5 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
         {selectedCity.slug === 'lajeado' && <HeroPhoto src={LAJEADO_HERO_PHOTOS[status ?? 'normal'] ?? LAJEADO_HERO_PHOTOS.normal} />}
         {stationPhoto && <HeroPhoto src={stationPhoto.src} />}
         {stationPhoto && <PhotoCredit photo={stationPhoto} />}
@@ -333,10 +335,10 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
 
         {/* Faixa única: situação (esquerda) | variação da última hora (centro, menor) | rios das cabeceiras (direita, do tamanho da situação), tudo colado */}
         {/* Celular: situação + variação em cima e o card das cabeceiras embaixo (cada um com a sua sombra). Tela maior: tudo na mesma faixa (o bloco de cima vira "contents") */}
-        <div className={`flex w-full flex-col gap-2 sm:flex-row sm:gap-0 sm:rounded-[4px] sm:shadow-[0_3px_10px_rgba(15,23,42,0.3)] ${upstreamStations.length > 0 ? 'max-w-[640px] [@media(max-height:820px)_and_(min-width:640px)]:max-w-[540px]' : 'max-w-[440px]'} ${status === 'inundacao' ? 'flood-badge-wave-sm' : ''}`}>
-        <div className={`flex w-full rounded-[4px] shadow-[0_3px_10px_rgba(15,23,42,0.3)] sm:contents ${status === 'inundacao' ? 'flood-badge-wave-xs' : ''}`}>
+        <div className={`flex w-full flex-col gap-2 sm:flex-row sm:gap-0 sm:rounded-[4px] sm:shadow-[0_3px_10px_rgba(15,23,42,0.3)] ${upstreamStations.length > 0 ? 'max-w-[640px] [@media(max-height:820px)_and_(min-width:640px)]:max-w-[540px]' : 'max-w-[440px]'}`}>
+        <div className={`flex w-full rounded-[4px] shadow-[0_3px_10px_rgba(15,23,42,0.3)] sm:contents`}>
           <div
-            className="flex-1 basis-0 min-w-[110px] flex flex-col items-center justify-center text-center gap-0.5 px-3.5 py-3 [@media(max-height:820px)]:py-2.5 rounded-l-[4px]"
+            className={`flex-1 basis-0 min-w-[110px] flex flex-col items-center justify-center text-center gap-0.5 px-3.5 py-3 [@media(max-height:820px)]:py-2.5 rounded-l-[4px] ${status === 'inundacao' && !semCotas ? 'flood-badge-blink' : ''}`}
             style={
               status && !semCotas
                 ? { backgroundColor: STATUS_COLORS[status], color: STATUS_INK[status] }
@@ -345,14 +347,14 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           >
             <span className="text-[9px] font-extrabold uppercase tracking-[0.06em] leading-tight opacity-70">Situação</span>
             <span className="text-sm font-extrabold uppercase tracking-[0.03em]">{semCotas ? 'Sem cotas' : status ? STATUS_LABELS[status] : '--'}</span>
-            <span className="text-[10px] font-semibold leading-tight opacity-80" data-testid="status-note">{statusNote}</span>
+            <span className="text-[12.5px] font-semibold leading-tight opacity-80" data-testid="status-note">{statusNote}</span>
           </div>
           <div
             className={`shrink-0 sm:w-[176px] min-w-[150px] px-3 py-3 [@media(max-height:820px)]:py-2.5 [@media(max-height:820px)_and_(min-width:640px)]:w-[148px] [@media(max-height:820px)_and_(min-width:640px)]:min-w-[140px] [@media(max-height:820px)_and_(min-width:640px)]:px-2 [@media(max-height:820px)_and_(min-width:640px)]:py-2 flex flex-col items-center justify-center gap-0.5 text-center font-extrabold uppercase bg-[#1F2A3D] text-white whitespace-nowrap ${upstreamStations.length > 0 ? 'max-sm:flex-1 max-sm:rounded-r-[4px]' : 'flex-1 rounded-r-[4px]'}`}
           >
             <span className="text-[9px] font-extrabold tracking-[0.06em] leading-tight text-[#9FB3CC]">Variação</span>
             <span className="flex items-center justify-center gap-2 leading-none">
-              <span className="text-[16px] [@media(max-height:820px)_and_(min-width:640px)]:text-[14px]" style={{ color: isUp ? '#F2A65A' : isDown ? '#7DCB9A' : '#A9BBD3' }} aria-hidden="true">{trendArrow}</span>
+              <span className="inline-flex items-center text-[16px] [@media(max-height:820px)_and_(min-width:640px)]:text-[14px]" style={{ color: isUp ? '#F2A65A' : isDown ? '#7DCB9A' : '#A9BBD3' }} aria-hidden="true">{trendArrow}</span>
               <span className="text-[21px] [@media(max-height:820px)_and_(min-width:640px)]:text-[18px] tracking-[0.01em]">{rateNum}</span>
               <span className="text-[12px] [@media(max-height:820px)_and_(min-width:640px)]:text-[11px] tracking-[0.06em] self-end pb-[3px]">{rateUnit}</span>
             </span>
@@ -375,7 +377,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
             ) : null}
           </div>
         </div>
-          {upstreamStations.length > 0 && <UpstreamRiseCard stations={upstreamStations} changes={upstreamChanges} />}
+          {upstreamStations.length > 0 && <UpstreamRiseCard stations={upstreamStations} changes={upstreamChanges} showDams={DAMS_ABOVE.includes(selectedCity.slug)} />}
         </div>
 
         <div className={`text-[15px] [@media(min-width:640px)_and_(min-height:821px)]:-mt-3 ${MUTED}`}>
@@ -405,7 +407,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       </section>
 
       {/* c) COTAS DE REFERÊNCIA */}
-      <section className={`${SURFACE_B} [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
+      <section className={`bg-[rgb(var(--hero-bot))] text-[var(--hm-text)] [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
         {/* Título + régua das cotas (compacta, na mesma linha do resumo); sem régua (estação sem cotas), só o título */}
         {(() => {
           const titulo = (

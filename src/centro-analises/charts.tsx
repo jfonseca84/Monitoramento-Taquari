@@ -1,4 +1,4 @@
-import React, { useId, useMemo } from 'react';
+import React, { useEffect, useId, useMemo } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { COLOR, AXIS, GRID, GRID_DASH, TipBox, MODEL_COLORS, MODEL_LABELS, DAM_COLORS } from './ui';
 import { HOUR, HourRow, Projection, fmt, fmtDateTime, fmtInt, fmtSigned, fmtTick, timeTicks } from './stats';
@@ -48,7 +48,7 @@ function levelDomain(values: number[], th: Thresholds): [number, number] {
   return [lo, hi];
 }
 
-function ThresholdMarks({ domain, th, axisId }: { domain: [number, number]; th: Thresholds; axisId?: string }) {
+function ThresholdMarks({ domain, th, axisId, labels = true }: { domain: [number, number]; th: Thresholds; axisId?: string; labels?: boolean }) {
   const [lo, hi] = domain;
   const items: { y1: number; y2: number; color: string; label: string; v: number }[] = [];
   const { attention: a, alert: l, flood: f } = th;
@@ -63,7 +63,7 @@ function ThresholdMarks({ domain, th, axisId }: { domain: [number, number]; th: 
           <ReferenceArea yAxisId={axisId} y1={Math.max(i.y1, lo)} y2={Math.min(i.y2, hi)} ifOverflow="hidden" {...({ fill: i.color, fillOpacity: 0.09, stroke: 'none' } as any)} />
           {i.v >= lo && i.v <= hi && (
             <ReferenceLine yAxisId={axisId} y={i.v} stroke={i.color} strokeDasharray="6 5" strokeOpacity={0.9} ifOverflow="hidden"
-              label={{ value: `${i.label} ${fmt(i.v, 1)} m`, position: 'insideTopRight', fill: i.color, fontSize: 10.5, fontWeight: 700 }} />
+              label={labels ? { value: `${i.label} ${fmt(i.v, 1)} m`, position: 'insideTopRight', fill: i.color, fontSize: 10.5, fontWeight: 700 } : undefined} />
           )}
         </React.Fragment>
       ))}
@@ -122,8 +122,13 @@ export function LevelRainChart({ rows, th, height = 320, showRain = true }: { ro
   const levels = rows.map((r) => r.level).filter((v): v is number => v !== null);
   const rains = rows.map((r) => r.rain).filter((v): v is number => v !== null);
   if (levels.length < 2) return null;
-  const lvTicks = levelRuler(levels, th);
-  const domain: [number, number] = [lvTicks[0], lvTicks[RULER_DIV]];
+  // Rios grandes (cota de inundação de 8 m para cima, como Lajeado): régua de 10 a 34 m, com marcas de 2 em 2 m.
+  // Se algum nível passar de 34 m, o topo sobe (de 2 em 2) para a cheia caber. Rios pequenos continuam com a régua ajustada aos dados.
+  const bigRiver = typeof th.flood === 'number' && th.flood >= 8;
+  const bigTop = Math.max(34, Math.ceil(Math.max(...levels) / 2) * 2);
+  const bigTicks = Array.from({ length: (bigTop - 10) / 2 + 1 }, (_, i) => 10 + i * 2);
+  const lvTicks = bigRiver ? bigTicks : levelRuler(levels, th);
+  const domain: [number, number] = bigRiver ? [10, bigTop] : [lvTicks[0], lvTicks[RULER_DIV]];
   const lvStep = lvTicks[1] - lvTicks[0];
   const lvDigits = lvStep >= 1 && Number.isInteger(lvStep) && Number.isInteger(lvTicks[0]) ? 0 : lvStep * 10 === Math.round(lvStep * 10) ? 1 : 2;
   const rnTicks = rainRuler(rains);
@@ -142,35 +147,33 @@ export function LevelRainChart({ rows, th, height = 320, showRain = true }: { ro
   const head = 'text-[10.5px] font-extrabold uppercase tracking-[0.08em]';
   return (
     <div>
-      {/* Nome de cada régua em cima dela */}
-      <div className="mb-1.5 flex items-center justify-between gap-3">
-        <span className={head} style={{ color: COLOR.level }}>Nível do rio (m)</span>
-        <div className="flex min-w-0 items-center gap-3">
-          {showRain && <span className={`${head} shrink-0`} style={{ color: COLOR.rain }}>Chuva na hora (mm)</span>}
-        </div>
-      </div>
-      <div style={{ height }}>
+      {/* Nome de cada régua na vertical, ao lado dela */}
+      <div className="flex items-stretch gap-1" style={{ height }}>
+        <span className={`${head} shrink-0 self-center whitespace-nowrap [writing-mode:vertical-rl] rotate-180`} style={{ color: COLOR.level }}>Nível do rio (m)</span>
+        <div className="min-w-0 flex-1">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={rows} margin={{ top: 8, right: showRain ? 0 : 12, bottom: 0, left: 0 }} barCategoryGap="25%">
             <defs><Gradient id={`lv${gid}`} color={COLOR.level} /></defs>
             {/* Linhas de grade nas divisões da régua do rio; a da chuva tem as mesmas divisões, então cai nas mesmas linhas */}
             <CartesianGrid yAxisId="lvl" stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
             <XAxis dataKey="t" tick={AXIS} axisLine={{ stroke: GRID }} tickLine={false} tickFormatter={tick(span)} ticks={catTicks(rows)} interval="preserveStartEnd" minTickGap={14} />
-            <YAxis yAxisId="lvl" width={54} domain={domain} ticks={lvTicks} interval={0} allowDataOverflow
+            <YAxis yAxisId="lvl" width={40} domain={domain} ticks={lvTicks} interval={0} allowDataOverflow
               axisLine={lvAxis} tickLine={lvAxis} tickSize={5}
               tick={{ fontSize: 11, fontWeight: 700, fill: COLOR.level }} tickFormatter={(v) => `${fmt(v, lvDigits)} m`} />
             {showRain && (
-              <YAxis yAxisId="rain" orientation="right" width={52} domain={[0, rnTicks[RULER_DIV]]} ticks={rnTicks} interval={0}
+              <YAxis yAxisId="rain" orientation="right" width={26} domain={[0, rnTicks[RULER_DIV]]} ticks={rnTicks} interval={0}
                 axisLine={rnAxis} tickLine={rnAxis} tickSize={5}
-                tick={{ fontSize: 11, fontWeight: 700, fill: COLOR.rain }} tickFormatter={(v) => `${fmt(v, rnDigits)} mm`} />
+                tick={{ fontSize: 11, fontWeight: 700, fill: COLOR.rain }} tickFormatter={(v) => fmt(v, rnDigits)} />
             )}
-            <ThresholdMarks domain={domain} th={th} axisId="lvl" />
+            <ThresholdMarks domain={domain} th={th} axisId="lvl" labels={false} />
             <Tooltip content={tip} cursor={CURSOR} />
             {showRain && <Bar yAxisId="rain" dataKey="rain" fill={COLOR.rain} fillOpacity={0.75} radius={[3, 3, 0, 0]} maxBarSize={12} isAnimationActive={false} />}
             <Area yAxisId="lvl" dataKey="level" type="monotone" baseValue={domain[0]} stroke={COLOR.level} strokeWidth={2.6} fill={`url(#lv${gid})`} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} isAnimationActive={false} />
             <ReferenceDot yAxisId="lvl" x={last.t} y={last.level as number} shape={NowDot('var(--c-level)')} ifOverflow="visible" />
           </ComposedChart>
         </ResponsiveContainer>
+        </div>
+        {showRain && <span className={`${head} shrink-0 self-center whitespace-nowrap [writing-mode:vertical-rl]`} style={{ color: COLOR.rain }}>Chuva na hora (mm)</span>}
       </div>
     </div>
   );
@@ -389,7 +392,7 @@ export function RankedRain({ rows }: { rows: { name: string; measured: number | 
             ].map((b) => (
               <div key={b.label} className="flex items-center gap-2">
                 <div className="h-[9px] flex-1 overflow-hidden rounded-full bg-[var(--hm-chip)]">
-                  {b.v !== null && <div className="h-full rounded-full" style={{ width: `${Math.max(2, (b.v / max) * 100)}%`, background: b.c, opacity: r.estimated && b.label === 'medida' ? 0.55 : 1 }} />}
+                  {b.v !== null && <div className="ca-grow h-full rounded-full" style={{ width: `${Math.max(2, (b.v / max) * 100)}%`, background: b.c, opacity: r.estimated && b.label === 'medida' ? 0.55 : 1 }} />}
                 </div>
                 <span className="w-[74px] text-right text-[11.5px] font-bold tabular-nums text-[var(--hm-soft)]">{b.v !== null ? `${fmt(b.v, 0)} mm` : 'N/D'}</span>
               </div>
@@ -418,7 +421,14 @@ export const STATION_COLORS: Record<string, string> = {
   taquari: '#9aa3ad',
 };
 
-export function CompareChart({ rows, series, height = 280 }: { rows: Record<string, number | null>[]; series: { slug: string; label: string }[]; height?: number }) {
+/** Avisa quem está de fora qual linha do gráfico está sob o mouse (no lugar do balãozinho); não desenha nada */
+function HoverReporter({ active, payload, onHover }: { active?: boolean; payload?: any[]; onHover: (row: Record<string, number | null> | null) => void }) {
+  const row = active && payload?.length ? (payload[0].payload as Record<string, number | null>) : null;
+  useEffect(() => { onHover(row); }, [row, onHover]);
+  return null;
+}
+
+export function CompareChart({ rows, series, height = 280, onHover }: { rows: Record<string, number | null>[]; series: { slug: string; label: string }[]; height?: number; onHover?: (row: Record<string, number | null> | null) => void }) {
   const span = spanOf(rows as any);
   return (
     <div style={{ height }}>
@@ -428,9 +438,13 @@ export function CompareChart({ rows, series, height = 280 }: { rows: Record<stri
           <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={24} />
           <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} tickFormatter={(v) => `${fmtSigned(v, 1)} m`} />
           <ReferenceLine y={0} stroke="var(--hm-muted)" strokeOpacity={0.5} />
-          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
-            <TipBox title={fmtDateTime(payload[0].payload.t)} rows={series.filter((s) => payload[0].payload[s.slug] != null).map((s) => ({ label: s.label, value: `${fmtSigned(payload[0].payload[s.slug], 2)} m`, color: STATION_COLORS[s.slug] }))} />
-          ) : null} />
+          {onHover ? (
+            <Tooltip cursor={CURSOR} content={(p: any) => <HoverReporter active={p.active} payload={p.payload} onHover={onHover} />} />
+          ) : (
+            <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
+              <TipBox title={fmtDateTime(payload[0].payload.t)} rows={series.filter((s) => payload[0].payload[s.slug] != null).map((s) => ({ label: s.label, value: `${fmtSigned(payload[0].payload[s.slug], 2)} m`, color: STATION_COLORS[s.slug] }))} />
+            ) : null} />
+          )}
           {series.map((s) => <Line key={s.slug} dataKey={s.slug} type="monotone" stroke={STATION_COLORS[s.slug]} strokeWidth={2.4} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} connectNulls isAnimationActive={false} />)}
         </LineChart>
       </ResponsiveContainer>

@@ -266,6 +266,15 @@ body {
 .flood-badge-wave {
   animation: floodBadgeWave 1.8s ease-out infinite;
 }
+/* Cartão "Situação" em inundação: o vermelho do próprio cartão pisca (clareia e escurece), sem onda para fora */
+@keyframes floodBadgeBlink {
+  0%, 100% { background-color: #D9483B; }
+  50% { background-color: #8E1F16; }
+}
+.flood-badge-blink {
+  animation: floodBadgeBlink 2.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .flood-badge-blink { animation: none; } }
 
 
 /* Zoom lento na foto do hero do nível (Lajeado) */
@@ -312,6 +321,8 @@ body {
   --hm-inv-track: #DDE3E8;
   --hm-inv-red: #C63B2F;
 }
+/* Tema escuro: a cor principal é o azul-escuro do menu e da logo (#1B222B) */
+html.dark { --hm-a: #1B222B; --hm-b: #222931; --hm-line: #333C47; --hm-hover: #232B35; }
 html.light:not(.hm-dark) {
   --hm-a: #FFFFFF;
   --hm-b: #F4F5F7;
@@ -368,6 +379,12 @@ html.light {
   --map-bg: #1B222B; --map-text: #FFFFFF; --map-soft: #D5D9DD; --map-muted: #B4B9BF; --map-faint: #8A929B;
   --map-tab-bg: #2B333D; --map-tab-line: #3A434E; --map-tab-hover: #343D48; --map-tab-on-bg: #FFFFFF; --map-tab-on-text: #2B333D;
   --map-basin: #34556F; --map-edge: #4F8DB8; --map-river: #6EA6FF; --map-halo: #1B222B; --map-pin-on: #FFFFFF;
+  --map-card-bg: rgb(30 37 46 / 0.78); --map-card-line: rgb(255 255 255 / 0.12); --map-card-sep: rgb(255 255 255 / 0.12);
+  --map-card-teal: #4FC3D6; --map-card-tag-bg: #23414A; --map-card-tag-text: #7FD6E6; --map-card-tag-line: #2F5A66;
+}
+/* Cartões de dados sobre o mapa da tela inicial: escuros nos dois temas (mesmas cores do tema claro) */
+.map-card-dark {
+  --map-text: #FFFFFF; --map-soft: #D5D9DD; --map-muted: #B4B9BF; --map-faint: #8A929B;
   --map-card-bg: rgb(30 37 46 / 0.78); --map-card-line: rgb(255 255 255 / 0.12); --map-card-sep: rgb(255 255 255 / 0.12);
   --map-card-teal: #4FC3D6; --map-card-tag-bg: #23414A; --map-card-tag-text: #7FD6E6; --map-card-tag-line: #2F5A66;
 }
@@ -428,7 +445,8 @@ html.light .hm-dark * {
 :root { --hero-flat: 0.66; --hero-g0: 0.98; --hero-g1: 0.93; --hero-g2: 0.71; --hero-g3: 0.4; }
 html.light { --hero-flat: 0.38; --hero-g0: 0.97; --hero-g1: 0.88; --hero-g2: 0.56; --hero-g3: 0.24; }
 
-/* Menu de cidades: sempre o inverso do tema (tema claro = menu escuro; tema escuro = menu claro, como o mapa) */
+/* Menu de cidades da tela inicial: escuro nos dois temas (no escuro já usa as variáveis padrão) */
+html.light .hm-menu-home,
 html.light .hm-menu-inv {
   --hm-a: #2B333D; --hm-b: #222931; --hm-side: #1B222B; --hm-line: #3A434E; --hm-line-soft: #2E3742;
   --hm-chip: #343D48; --hm-hover: #232B35; --hm-text: #FFFFFF; --hm-muted: #B4B9BF; --hm-soft: #D5D9DD;

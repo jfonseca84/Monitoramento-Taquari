@@ -1,4 +1,4 @@
-import { useEffect, useState, type DependencyList } from 'react';
+import { useEffect, useState, type DependencyList, type ReactNode } from 'react';
 import type { CityLite, CoverageRow, DamsData, StationData } from './api';
 
 export interface ViewCtx {
@@ -9,6 +9,10 @@ export interface ViewCtx {
   coverage: CoverageRow[] | null | undefined;
   bySlug: Map<string, CityLite>;
   onPickSlug: (slug: string) => void;
+  /** Seletor de período (24 h, 3 dias…), para as seções que o mostram dentro do próprio cartão em telas largas */
+  periodControl?: ReactNode;
+  /** Rótulo da área + "Cidade selecionada" com a caixa para trocar de cidade (telas largas, no alto da coluna da esquerda) */
+  cityHeader?: ReactNode;
 }
 
 // Busca assíncrona com cancelamento: `undefined` enquanto carrega, `null` se não há dado.

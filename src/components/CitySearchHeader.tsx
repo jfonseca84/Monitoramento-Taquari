@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { City } from '../types';
-import { BASIN_LABELS, BASIN_STATIONS, STATUS_COLORS, SURFACE_A, LINE, basinOfCity, formatLevel } from './homeTheme';
+import { BASIN_LABELS, BASIN_STATIONS, STATUS_COLORS, LINE, basinOfCity, formatLevel } from './homeTheme';
 
 interface CitySearchHeaderProps {
   selectedCity: City;
@@ -89,7 +89,7 @@ export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity
   const canSearch = !!onSelectCity && searchable.length > 0;
 
   return (
-    <div ref={boxRef} className={`${SURFACE_A} relative flex items-center gap-5 sm:gap-7 py-5 sm:py-[26px] px-5 sm:px-9`}>
+    <div ref={boxRef} className={`bg-[rgb(var(--hero-top))] text-[var(--hm-text)] relative flex items-center gap-5 sm:gap-7 py-5 sm:py-[26px] px-5 sm:px-9`}>
       <button
         type="button"
         onClick={() => (open ? close() : setOpen(true))}

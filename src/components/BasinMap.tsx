@@ -195,7 +195,7 @@ export const DamInfoCard: React.FC<{ dam: DamLocation; flow: DamFlow | null }> =
     { icon: <Database className="w-[1.15em] h-[1.15em]" />, label: 'Fonte de Dados', value: 'CERAN' }
   ];
   return (
-    <div className={`${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
+    <div className={`map-card-dark ${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
       <div className="flex items-center justify-between gap-[0.6em] mb-[0.2em]">
         <span className="text-[0.86em] font-extrabold uppercase tracking-[0.05em]">Dados da barragem</span>
         <span className="text-[0.82em] font-mono px-[0.4em] rounded bg-[var(--map-card-tag-bg)] text-[var(--map-card-tag-text)] border border-[var(--map-card-tag-line)] lowercase">ceran</span>
@@ -229,7 +229,7 @@ export const HeadwaterInfoCard: React.FC<{ city: City; rain: HeadwaterRainSummar
     { icon: <RefreshCw className="w-[1.15em] h-[1.15em]" />, label: 'Dado de', value: rainDate(rain?.recordedAt ?? null) }
   ];
   return (
-    <div className={`${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
+    <div className={`map-card-dark ${HOME_FONT} pointer-events-auto bg-[var(--map-card-bg)] backdrop-blur-md backdrop-saturate-150 text-[var(--map-text)] rounded-[0.9em] border border-[var(--map-card-line)] shadow-[0_6px_20px_rgba(43,51,61,0.12)] px-[0.9em] py-[0.7em]`}>
       <div className="flex items-center justify-between gap-[0.6em] mb-[0.2em]">
         <span className="text-[0.86em] font-extrabold uppercase tracking-[0.05em]">Dados da cabeceira</span>
         <span className="text-[0.82em] font-mono px-[0.4em] rounded bg-[var(--map-card-tag-bg)] text-[var(--map-card-tag-text)] border border-[var(--map-card-tag-line)] lowercase">

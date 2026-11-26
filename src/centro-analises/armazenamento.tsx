@@ -92,7 +92,7 @@ function ShareBar({ pct, color, title }: { pct: number; color: string; title: st
   return (
     <div className="absolute inset-x-0 bottom-0" title={title}>
       <div className="h-2 overflow-hidden rounded-full bg-[var(--hm-chip)]">
-        <div className="h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, pct))}%`, background: color }} />
+        <div className="ca-grow h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, pct))}%`, background: color }} />
       </div>
       <div className="mt-1 text-right text-[10px] font-semibold tabular-nums text-[var(--hm-muted)]">{Math.round(pct)}%</div>
     </div>

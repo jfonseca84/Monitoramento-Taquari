@@ -1,10 +1,36 @@
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 
 /**
  * Altura livre da tela abaixo de um elemento, dentro da área rolável do Centro (computador).
  * Serve para cada seção do submenu ocupar a tela toda sem precisar rolar. No celular devolve `min`.
  */
+/** Número que sobe (ou desce) animado até o valor novo. Texto que não for número aparece como veio. Respeita "reduzir movimento". */
+export function AnimatedText({ text }: { text: React.ReactNode }) {
+  const str = typeof text === 'string' || typeof text === 'number' ? String(text) : null;
+  const m = str ? /^([+−-]?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?$/.exec(str) : null;
+  const target = m ? Number(`${m[2].replace(/\./g, '')}.${m[3] ?? '0'}`) : null;
+  const dec = m ? (m[3]?.length ?? 0) : 0;
+  const [shown, setShown] = useState<number | null>(target === null ? null : 0);
+  const from = useRef<number>(0);
+  useEffect(() => {
+    if (target === null) { setShown(null); return; }
+    const calm = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const start = from.current;
+    if (calm || start === target) { from.current = target; setShown(target); return; }
+    let raf = 0; const t0 = performance.now(); const dur = 900;
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      const cur = start + (target - start) * e; from.current = cur; setShown(cur);
+      if (k < 1) raf = requestAnimationFrame(tick); else from.current = target;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+  if (!m || target === null || shown === null) return <>{text}</>;
+  return <>{m[1]}{shown.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec })}</>;
+}
+
 /** Altura atual (px) de um bloco que se estica no espaço livre; usada para o gráfico preencher o bloco */
 export function useBoxHeight<T extends HTMLElement>(min = 200): [(el: T | null) => void, number] {
   const [el, setEl] = useState<T | null>(null);
@@ -28,7 +54,8 @@ export function useFillHeight<T extends HTMLElement>(min = 360, bottom = 12): [(
     const calc = () => {
       if (!box || !window.matchMedia('(min-width:1024px)').matches) { setH(min); return; }
       const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-      setH(Math.max(min, Math.floor(box.clientHeight - top - bottom)));
+      const pb = parseFloat(getComputedStyle(box).paddingBottom) || 0;
+      setH(Math.max(min, Math.floor(box.clientHeight - pb - top - bottom)));
     };
     calc();
     const ro = new ResizeObserver(calc);
@@ -49,7 +76,7 @@ export const THEME_CSS = `
   --c-level:#3987e5; --c-proj:#d95926; --c-rain:#199e70; --c-flow:#9085e9; --c-soil:#c98500; --c-pink:#d55181; --c-red:#e66767;
   --c-ok:#3FA46A; --c-att:#E9C145; --c-alert:#E0873A; --c-flood:#D9483B;
 }
-html.light .ca-root{
+html.light .ca-root:not(.hm-dark){
   --c-level:#2a78d6; --c-proj:#eb6834; --c-rain:#1baf7a; --c-flow:#6250d6; --c-soil:#c98500; --c-pink:#e87ba4; --c-red:#e34948;
 }
 .ca-root .recharts-surface{overflow:visible}
@@ -58,11 +85,18 @@ html.light .ca-root{
 @media (min-width:640px){.ca-stack{gap:14px;padding:16px 20px 6px}}
 @media (min-width:1024px){.ca-stack{padding:18px 24px 8px}}
 .ca-stack>*{grid-column:1/-1;min-width:0}
-@media (min-width:1280px){.ca-stack>.ca-half{grid-column:span 6}.ca-stack>.ca-s5{grid-column:span 5}.ca-stack>.ca-s7{grid-column:span 7}.ca-stack>.ca-s4{grid-column:span 4}.ca-stack>.ca-s8{grid-column:span 8}}
-.ca-panel{background:linear-gradient(180deg,color-mix(in srgb,var(--hm-a) 96%,#fff) 0,var(--hm-a) 60%);border:1px solid var(--hm-line);border-radius:14px;box-shadow:0 1px 2px rgba(15,23,32,.06),0 6px 18px -10px rgba(15,23,32,.22)}
+@media (min-width:1280px){.ca-stack>.ca-half{grid-column:span 6}.ca-stack>.ca-s5{grid-column:span 5}.ca-stack>.ca-s7{grid-column:span 7}.ca-stack>.ca-s4{grid-column:span 4}.ca-stack>.ca-s8{grid-column:span 8}.ca-stack>.ca-c9{grid-column:span 9}.ca-stack>.ca-c3{grid-column:span 3}.ca-stack>.ca-left{grid-column:1/span 5}.ca-stack>.ca-right{grid-column:6/span 7;grid-row:1/span 2}.ca-stack>.ca-right3{grid-column:6/span 7;grid-row:1/span 2}}
+.ca-panel,.ca-tile{animation:ca-rise .55s cubic-bezier(.2,.7,.2,1) both}
+@keyframes ca-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.ca-stack>*:nth-child(2){animation-delay:.07s}.ca-stack>*:nth-child(3){animation-delay:.14s}.ca-stack>*:nth-child(4){animation-delay:.21s}.ca-stack>*:nth-child(n+5){animation-delay:.28s}
+.ca-tile:nth-child(2){animation-delay:.12s}.ca-tile:nth-child(3){animation-delay:.18s}.ca-tile:nth-child(4){animation-delay:.24s}.ca-tile:nth-child(5){animation-delay:.3s}.ca-tile:nth-child(n+6){animation-delay:.36s}
+.ca-grow{transform-origin:left center;animation:ca-grow .95s .35s cubic-bezier(.2,.7,.2,1) both}
+@keyframes ca-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){.ca-panel,.ca-tile,.ca-grow{animation:none!important}}
+.ca-panel{background:var(--hm-a);border:1px solid var(--hm-line);border-radius:14px;box-shadow:0 1px 2px rgba(15,23,32,.06),0 6px 18px -10px rgba(15,23,32,.22)}
 .ca-card{background:var(--hm-b);border:1px solid var(--hm-line);border-radius:10px}
-.ca-glow .recharts-area-curve{filter:drop-shadow(0 0 5px color-mix(in srgb,var(--c-level) 60%,transparent))}
-.ca-tile{background:linear-gradient(135deg,color-mix(in srgb,var(--hm-b) 94%,#fff),var(--hm-b));border-radius:10px;border-top:1px solid var(--hm-line-soft);border-right:1px solid var(--hm-line-soft);border-bottom:1px solid var(--hm-line-soft);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.ca-glow .recharts-area-curve{filter:none}
+.ca-tile{background:var(--hm-b);border-radius:10px;border-top:1px solid var(--hm-line-soft);border-right:1px solid var(--hm-line-soft);border-bottom:1px solid var(--hm-line-soft)}
 .ca-card .ca-tile{background:var(--hm-a)}
 .ca-root .recharts-cartesian-axis-tick-value{font-family:inherit;font-variant-numeric:tabular-nums}
 @keyframes ca-ring-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
@@ -100,7 +134,7 @@ const SPAN: Record<PanelSize, string> = { full: '', half: 'ca-half', '4': 'ca-s4
 /** Cartão do painel. `size` define a largura no computador (12 colunas); no celular ocupa a linha toda. */
 export function Panel({ title, kicker, subtitle, right, children, className = '', size = 'full', accent }: { key?: React.Key; title?: React.ReactNode; kicker?: React.ReactNode; subtitle?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; accent?: string; className?: string; size?: PanelSize }) {
   return (
-    <section style={accent ? { boxShadow: `inset 0 3px 0 ${accent}, 0 0 0 1px color-mix(in srgb, ${accent} 35%, transparent), 0 10px 28px -12px color-mix(in srgb, ${accent} 55%, transparent)`, borderColor: `color-mix(in srgb, ${accent} 45%, var(--hm-line))` } : undefined} className={`ca-panel ${SPAN[size]} px-4 py-4 text-[var(--hm-text)] sm:px-5 sm:py-[18px] ${className}`}>
+    <section className={`ca-panel ${SPAN[size]} px-4 py-4 text-[var(--hm-text)] sm:px-5 sm:py-[18px] ${className}`}>
       {(title || kicker || right) && (
         <header className="mb-3.5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
@@ -124,19 +158,20 @@ export function Strip({ children }: { children: React.ReactNode }) {
 
 /** Indicador. `tile` = bloco com fundo (para grades de KPIs); sem `tile` = barra colorida à esquerda. */
 /** `narrow`: bloco em grade apertada (3 por linha num card pequeno); abaixo de 1280 px volta ao número menor para caber */
-export function Stat({ label, value, unit, hint, color, big, tile, narrow, aside, compactAside, icon }: { key?: React.Key; icon?: React.ReactNode; label: string; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean; tile?: boolean; narrow?: boolean; aside?: React.ReactNode; compactAside?: boolean }) {
+export function Stat({ label, value, unit, hint, color, big, tile, narrow, aside, compactAside, icon, dense, center, small, asideClass, large, centerText, valueColor }: { key?: React.Key; valueColor?: string; centerText?: boolean; large?: boolean; asideClass?: string; dense?: boolean; center?: boolean; small?: boolean; icon?: React.ReactNode; label: string; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean; tile?: boolean; narrow?: boolean; aside?: React.ReactNode; compactAside?: boolean }) {
   return (
-    <div className={`${compactAside ? 'relative' : ''} flex min-w-0 flex-col border-l-[3px] ${aside ? '' : 'justify-center'} ${tile ? `ca-tile rounded-l-[4px] pl-3 pr-3 ${compactAside ? 'py-2.5 lg:py-1.5' : 'py-2.5'}` : 'pl-2.5'}`} style={{ borderLeftColor: color || 'var(--hm-line)', ...(tile && color ? { background: `linear-gradient(135deg, color-mix(in srgb, ${color} 6%, var(--hm-b)), color-mix(in srgb, ${color} 1.5%, var(--hm-b)))` } : {}) }}>
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className={`flex items-center gap-1.5 truncate font-bold uppercase text-[var(--hm-muted)] ${compactAside ? 'text-[10.5px] tracking-[0.06em] lg:text-[9.5px] lg:tracking-[0.02em] 2xl:text-[10.5px] 2xl:tracking-[0.05em]' : 'text-[10.5px] tracking-[0.06em]'}`}>{icon && <span className="shrink-0" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}<span className="truncate">{label}</span></span>
-        <span className="flex items-baseline gap-1">
-          <span className={`font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[var(--hm-text)] ${big ? 'text-[26px] 2xl:text-[30px]' : tile ? (narrow ? 'text-[18px] xl:text-[24px] 2xl:text-[30px]' : compactAside ? 'text-[30px] lg:text-[24px] 2xl:text-[28px]' : 'text-[30px] 2xl:text-[34px]') : 'text-[20px] 2xl:text-[22px]'}`}>{value}</span>
-          {unit && value !== 'N/D' && <span className={`font-bold text-[var(--hm-muted)] ${tile ? 'text-[14px]' : 'text-[12px]'}`}>{unit}</span>}
+    <div className={`${compactAside || center ? 'relative' : ''} ${center || centerText ? 'items-center text-center' : ''} ${large ? 'min-h-0 overflow-hidden' : ''} flex min-w-0 flex-col border-l-[3px] ${aside ? '' : 'justify-center'} ${tile ? `ca-tile rounded-l-[4px] ${center && icon ? 'pl-7' : 'pl-3'} pr-3 ${dense ? 'py-1' : compactAside ? 'py-2.5 lg:py-1.5' : 'py-2.5'}` : 'pl-2.5'}`} style={{ borderLeftColor: color || 'var(--hm-line)' }}>
+      {icon && center && <span aria-hidden className="absolute left-2 top-1/2 -translate-y-1/2 shrink-0 opacity-90 [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}
+      <div className={`flex min-w-0 flex-col ${center || centerText ? 'items-center' : ''} ${dense ? 'gap-0.5' : 'gap-1'}`}>
+        <span className={`flex items-center ${center || centerText ? 'justify-center' : ''} gap-1.5 truncate font-bold uppercase text-[var(--hm-muted)] ${compactAside ? 'text-[10.5px] tracking-[0.06em] lg:text-[9.5px] lg:tracking-[0.02em] 2xl:text-[10.5px] 2xl:tracking-[0.05em]' : large ? 'text-[clamp(10.5px,1.5vh,14px)] tracking-[0.06em]' : 'text-[10.5px] tracking-[0.06em]'}`}>{icon && !center && <span className="shrink-0" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}<span className="truncate">{label}</span></span>
+        <span className={`flex items-baseline gap-1 ${center || centerText ? 'justify-center' : ''} ${aside && compactAside ? 'lg:max-w-[60%]' : ''}`}>
+          <span className={`font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[var(--hm-text)] ${large ? 'text-[clamp(22px,3.9vh,52px)]' : small ? 'text-[15px]' : big ? 'text-[26px] 2xl:text-[30px]' : tile ? (narrow ? 'text-[18px] xl:text-[24px] 2xl:text-[30px]' : dense ? 'text-[20px]' : compactAside ? 'text-[30px] lg:text-[24px] 2xl:text-[28px]' : 'text-[30px] 2xl:text-[34px]') : 'text-[20px] 2xl:text-[22px]'}`} style={valueColor ? { color: valueColor } : undefined}><AnimatedText text={value} /></span>
+          {unit && value !== 'N/D' && <span className={`font-bold text-[var(--hm-muted)] ${large ? 'text-[clamp(13px,2vh,24px)]' : tile ? 'text-[14px]' : 'text-[12px]'}`}>{unit}</span>}
         </span>
-        {hint && <span className="text-[11px] leading-snug text-[var(--hm-muted)]">{hint}</span>}
+        {hint && <span className={`text-[11px] text-[var(--hm-muted)] ${aside && compactAside ? 'lg:max-w-[60%]' : ''} ${large ? 'text-[clamp(11px,1.6vh,15px)] leading-snug' : dense ? 'line-clamp-3 text-[10px] leading-tight' : 'leading-snug'}`}>{hint}</span>}
       </div>
       {/* Minigráfico embaixo do número, ocupando o resto do bloco */}
-      {aside && <div className={`mt-2 flex min-h-[34px] flex-1 flex-col justify-end ${compactAside ? 'lg:absolute lg:bottom-2 lg:right-2 lg:top-7 lg:mt-0 lg:w-[38%] lg:min-h-0' : ''}`}><div className="relative min-h-[34px] w-full flex-1 lg:max-h-[130px] lg:min-h-0">{aside}</div></div>}
+      {aside && <div className={`${large ? "mt-1 min-h-[18px]" : "mt-2 min-h-[34px]"} flex w-full flex-1 flex-col justify-end ${compactAside ? 'lg:absolute lg:bottom-2 lg:right-2 lg:top-7 lg:mt-0 lg:w-[38%] lg:min-h-0' : ''} ${asideClass ?? ''}`}><div className="relative min-h-[34px] w-full flex-1 lg:max-h-[130px] lg:min-h-0">{aside}</div></div>}
     </div>
   );
 }
@@ -211,13 +246,13 @@ export function TipBox({ title, rows }: { title: string; rows: { label: string; 
 
 export function Segmented<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <div className="inline-flex rounded-lg border border-[var(--hm-line)] bg-[var(--hm-chip)] p-0.5">
+    <div className="inline-flex rounded-lg border border-[var(--hm-line)] bg-[var(--hm-chip)] p-0.5 lg:p-px">
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
           onClick={() => onChange(o.value)}
-          className={`rounded-md px-3 py-1.5 text-[12px] font-extrabold transition-colors ${o.value === value ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)] shadow-sm' : 'text-[var(--hm-soft)] hover:text-[var(--hm-text)]'}`}
+          className={`rounded-md px-3 py-1.5 text-[12px] font-extrabold transition-colors lg:px-2.5 lg:py-1 lg:text-[11px] ${o.value === value ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)] shadow-sm' : 'text-[var(--hm-soft)] hover:text-[var(--hm-text)]'}`}
         >
           {o.label}
         </button>
@@ -228,7 +263,7 @@ export function Segmented<T extends string | number>({ value, options, onChange 
 
 /** Termômetro do nível: faixas normal / atenção / alerta / inundação e o marcador do nível atual. */
 /** Medidor em anel: o nível fica no centro e o anel mostra as faixas (normal, atenção, alerta, inundação) com um marcador na posição atual */
-export function RingGauge({ level, attention, alert, flood, valueColor, children }: { level: number | null; attention?: number | null; alert?: number | null; flood?: number | null; valueColor?: string; children: React.ReactNode }) {
+export function RingGauge({ level, attention, alert, flood, valueColor, children, width }: { width?: string; level: number | null; attention?: number | null; alert?: number | null; flood?: number | null; valueColor?: string; children: React.ReactNode }) {
   const S = 200, C = S / 2, R = 82, W = 22, START = 135, SWEEP = 270;
   const ok = level !== null && attention != null && alert != null && flood != null;
   const min = ok ? Math.min(attention * 0.7, level) - (flood - attention) * 0.15 : 0;
@@ -243,7 +278,7 @@ export function RingGauge({ level, attention, alert, flood, valueColor, children
   const [mx, my] = ok ? pt(frac(level)) : [0, 0];
   const [ix, iy] = ok ? pt(frac(level), R - W) : [0, 0];
   return (
-    <div className="relative aspect-square w-[150px] shrink-0 2xl:w-[180px]">
+    <div className={`relative aspect-square shrink-0 ${width ? '' : 'w-[150px] 2xl:w-[180px]'}`} style={width ? { width } : undefined}>
       <svg viewBox={`0 0 ${S} ${S}`} className="absolute inset-0 h-full w-full" aria-hidden>
         <path d={arc(0, 1)} fill="none" stroke="var(--hm-chip)" strokeWidth={W} strokeLinecap="round" />
         {zones.map((z, n) => <path key={n} d={arc(z.f0, z.f1)} fill="none" stroke={z.color} strokeWidth={W} strokeLinecap="butt" opacity={0.9} />)}
@@ -252,7 +287,7 @@ export function RingGauge({ level, attention, alert, flood, valueColor, children
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center pb-1 text-center" style={{ color: valueColor }}>{children}</div>
       {/* Na abertura de baixo do anel, entre as pontas */}
-      <div className="absolute inset-x-0 bottom-[3%] flex items-center justify-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-[var(--hm-soft)]">
+      <div className="absolute inset-x-0 bottom-[8%] flex items-center justify-center gap-1 text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--hm-soft)]">
         <span className="relative flex h-1.5 w-1.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2f9e5b] opacity-60 motion-reduce:animate-none" /><span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#2f9e5b]" /></span>
         Em tempo real
       </div>

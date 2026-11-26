@@ -373,9 +373,13 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
       for (const c of cities.filter((x) => x.active !== false && slugs.includes(x.slug) && hasCoords(x))) {
         const on = c.id === selectedCity.id || c.slug === selectedCity.slug;
         const color = c.status_level ? STATUS_COLORS[c.status_level] : '#8A9199';
+        // Enchente (inundação): ondas saindo do ponto, como um sinal sonoro (3 anéis defasados, repetindo)
+        const ondas = c.status_level === 'inundacao'
+          ? [0, 1.8, 3.6].map((d) => `<span class="gl-onda" style="position:absolute;left:0;top:50%;width:${on ? 13 : 10}px;height:${on ? 13 : 10}px;border-radius:50%;border:2px solid ${color};pointer-events:none;animation:gl-onda 5.4s ease-out ${d}s infinite"></span>`).join('')
+          : '';
         wanted.push({
           key: `st-${c.id}`, lng: c.longitude, lat: c.latitude, z: on ? 5 : 1, anchor: 'left', onClick: () => onSelectRef.current(c), prio: on ? -1 : labelPrio(c.slug),
-          html: `<span style="flex:none;margin-left:${on ? -6 : -5}px;width:${on ? 13 : 10}px;height:${on ? 13 : 10}px;border-radius:50%;background:${color};border:${on ? 2 : 1.5}px solid #fff;box-shadow:0 0 0 ${on ? 3 : 2}px ${color}44,0 1px 3px #0008"></span>` +
+          html: ondas + `<span style="position:relative;z-index:1;flex:none;margin-left:${on ? -6 : -5}px;width:${on ? 13 : 10}px;height:${on ? 13 : 10}px;border-radius:50%;background:${color};border:${on ? 1.5 : 1}px solid #fff;box-shadow:0 0 0 ${on ? 3 : 2}px ${color}44,0 1px 3px #0008"></span>` +
             `<span class="gl-lbl" style="font:800 ${on ? 12.5 : 11}px Figtree,system-ui,sans-serif;color:#fff;${sombra};white-space:nowrap;line-height:1.1">${c.name}</span>`
         });
       }
@@ -559,6 +563,8 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
     <div ref={rootRef} style={{ ['--ctrl-top' as any]: `${ctrlTop}px` }} className={`gl-mapa relative w-full h-full min-h-[420px] overflow-hidden bg-[#0B1118] text-white [&_.maplibregl-ctrl-top-right]:!top-[var(--ctrl-top)] ${HOME_FONT}`}>
       {/* Ícone de crédito das imagens: menor e mais discreto */}
       <style>{`
+        @keyframes gl-onda { 0% { transform: translate(-50%, -50%) scale(0.6); opacity: 0.85; } 100% { transform: translate(-50%, -50%) scale(6.5); opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) { .gl-onda { animation: none !important; opacity: 0.35; transform: translate(-50%, -50%) scale(2); } }
         .gl-mapa .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 6px 6px 0; }
         .gl-mapa .maplibregl-ctrl-attrib.maplibregl-compact { min-height: 16px; min-width: 16px; border-radius: 8px; padding: 0; }
         .gl-mapa .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { width: 16px; height: 16px; background-size: 11px; opacity: .75; }
@@ -566,11 +572,11 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
       <div className="absolute inset-0"><div ref={boxRef} style={{ width: '100%', height: '100%' }} /></div>
 
       {/* Seletor de bacia. Computador: um botão no topo que abre um menu com as opções. Celular: abas como no mapa antigo */}
-      <div ref={menuRef} className="hidden lg:block absolute top-0 left-1/2 -translate-x-1/2 z-20 w-[250px]">
+      <div ref={menuRef} className="hidden lg:block absolute top-0 left-1/2 -translate-x-1/2 z-20 w-[280px]">
         <button type="button" onClick={() => setMenuBacia((o) => !o)} aria-haspopup="listbox" aria-expanded={menuBacia}
-          className="w-fit mx-auto flex items-center justify-center gap-2 px-3.5 h-8 rounded-b-lg bg-[#1B222B]/90 backdrop-blur-md border border-t-0 border-white/10 shadow-sm cursor-pointer hover:bg-[#222B36]/90 transition-colors">
-          <span className="text-[12.5px] font-bold uppercase tracking-[0.08em] text-white">Selecione a bacia</span>
-          <span className="w-[21px] h-[21px] rounded-[6px] bg-[#4FC3D6] text-[#1B222B] flex items-center justify-center shrink-0">
+          className="w-fit mx-auto flex items-center justify-center gap-2 px-4 h-9 rounded-b-xl bg-[#1B222B] border border-t-0 border-white/10 shadow-sm cursor-pointer hover:bg-[#222B36] transition-colors">
+          <span className="text-[13px] font-bold uppercase tracking-[0.08em] text-white">Selecione a bacia</span>
+          <span className="w-[22px] h-[22px] rounded-[6px] bg-[#4FC3D6] text-[#1B222B] flex items-center justify-center shrink-0">
             <ChevronDown className={`w-[14px] h-[14px] transition-transform duration-200 ${menuBacia ? 'rotate-180' : ''}`} strokeWidth={3} />
           </span>
         </button>
@@ -584,11 +590,11 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
             ] as [BasinKey, React.ElementType, string][]).map(([k, Icon, sub]) => (
               <button key={k} type="button" role="option" aria-selected={basin === k} tabIndex={menuBacia ? 0 : -1}
                 onClick={() => { onChangeBasin(k); setMenuBacia(false); }}
-                className={`group w-full flex items-center gap-3 px-3 py-2.5 text-left cursor-pointer border-t border-white/5 first:border-t-0 transition-colors hover:bg-white ${basin === k ? 'bg-white' : ''}`}>
-                <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${basin === k ? 'bg-[#2B333D] text-white' : 'bg-white/10 text-[#7FD6E6] group-hover:bg-[#2B333D] group-hover:text-white'}`}><Icon className="w-[17px] h-[17px]" strokeWidth={2.2} /></span>
+                className={`group w-full flex items-center gap-3 px-3 py-2.5 text-left cursor-pointer border-t border-white/5 first:border-t-0 transition-colors ${basin === k ? 'bg-white' : 'hover:bg-[#4FC3D6]'}`}>
+                <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${basin === k ? 'bg-[#2B333D] text-white' : 'bg-white/10 text-[#7FD6E6] group-hover:bg-[#1B222B] group-hover:text-white'}`}><Icon className="w-[17px] h-[17px]" strokeWidth={2.2} /></span>
                 <span className="flex flex-col min-w-0 flex-1">
-                  <span className={`text-[13px] font-bold leading-tight group-hover:text-[#2B333D] ${basin === k ? 'text-[#2B333D]' : 'text-white'}`}>{BASIN_LABELS[k]}</span>
-                  <span className={`text-[11px] leading-tight group-hover:text-[#5B6570] ${basin === k ? 'text-[#5B6570]' : 'text-[#B4B9BF]'}`}>{sub}</span>
+                  <span className={`text-[13px] font-bold leading-tight ${basin === k ? 'text-[#2B333D]' : 'text-white group-hover:text-[#1B222B]'}`}>{BASIN_LABELS[k]}</span>
+                  <span className={`text-[11px] leading-tight ${basin === k ? 'text-[#5B6570]' : 'text-[#B4B9BF] group-hover:text-[#1B222B]/75'}`}>{sub}</span>
                 </span>
                 {basin === k && <Check className="w-4 h-4 text-[#2B333D] shrink-0" strokeWidth={3} />}
               </button>
