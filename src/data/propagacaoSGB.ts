@@ -43,11 +43,16 @@ export const UNPUBLISHED_POSITION: Record<string, { between?: [string, string]; 
   santatereza: { between: ['linhajosejulio', 'mucum'], basis: 'fica entre Linha José Júlio e Muçum, no mesmo rio' },
   rocasales: { between: ['encantado', 'lajeado'], basis: 'fica entre Encantado e Lajeado, no mesmo rio' },
   linhacolombo: { above: 'santalucia', basis: 'fica no rio Guaporé, acima de Santa Lúcia (que leva {lag} h)' },
+  // Castro Alves e Monte Claro ficam no rio das Antas, rio acima da 14 de Julho: a água delas leva pelo menos o tempo da 14 de Julho
+  'dam:UHCA': { above: 'dam:UHQJ', basis: 'fica no rio das Antas, acima da usina 14 de Julho (que leva {lag} h)' },
+  'dam:UHMC': { above: 'dam:UHQJ', basis: 'fica no rio das Antas, acima da usina 14 de Julho (que leva {lag} h)' },
 };
 
 /** Rio de cada ponto, para o subtítulo dos cartões */
 export const STATION_RIVER: Record<string, string> = {
   'dam:UHQJ': 'Rio das Antas',
+  'dam:UHCA': 'Rio das Antas',
+  'dam:UHMC': 'Rio das Antas',
   linhajosejulio: 'Rio das Antas',
   santatereza: 'Rio Taquari',
   passocarreiro: 'Rio Carreiro',
@@ -61,7 +66,7 @@ export const STATION_RIVER: Record<string, string> = {
   taquari: 'Rio Taquari',
 };
 
-/** Estações exibidas no painel "Projeção da onda", de montante para jusante */
+/** Estações exibidas no painel "Onda de cheia", de montante para jusante */
 export const PROPAGATION_STATIONS: { slug: string; label: string }[] = [
   { slug: 'linhajosejulio', label: 'Linha José Júlio' },
   { slug: 'santatereza', label: 'Santa Tereza' },

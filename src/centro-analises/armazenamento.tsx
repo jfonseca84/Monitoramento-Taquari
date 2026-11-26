@@ -26,7 +26,7 @@ export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
       <Strip><Notice>
         Esta é a lista do que o banco realmente guarda. A pesquisa só pode comparar o que aparece aqui como <strong>histórico permanente</strong>. Os dados "sobrescritos" servem para mostrar no site, mas não deixam rastro para comparar depois.
       </Notice></Strip>
-      {coverage === undefined && <Empty height={200}>Consultando o banco…</Empty>}
+      {coverage === undefined && <Empty loading height={200}>Consultando o banco…</Empty>}
       {coverage === null && (
         <Panel kicker="Inventário" title="indisponível">
           <Empty height={140}>O inventário vem da rota <code className="mx-1">/api/analise/cobertura</code>, que só existe depois que o servidor novo for publicado.</Empty>

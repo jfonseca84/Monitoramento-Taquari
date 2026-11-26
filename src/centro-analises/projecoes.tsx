@@ -5,7 +5,7 @@ import { StationData, fetchStation } from './api';
 import { ProjectionChart, TileChart } from './charts';
 import { ViewCtx, useLoad } from './ctx';
 import { HOUR, Projection, estimateLag, fmt, fmtDateTime, projectFromUpstream } from './stats';
-import { COLOR, Empty, Legend, Notice, Panel, Pill, Stat, Strip } from './ui';
+import { COLOR, Empty, Legend, Notice, Panel, Pill, ScreenState, Stat, Strip } from './ui';
 
 // Cidades com projeção, de montante para jusante (as do painel de referência)
 const TARGETS = ['mucum', 'encantado', 'rocasales', 'lajeado', 'bomretirodosul', 'portomariante', 'taquari'];
@@ -52,7 +52,7 @@ export function ProjecoesView({ ctx }: { ctx: ViewCtx }) {
   const current = results.find((r) => r.slug === selectedSlug);
   const available = results.filter((r) => r.projection);
 
-  if (all === undefined) return <Empty height={260}>Calculando projeções com os dados guardados…</Empty>;
+  if (all === undefined) return <ScreenState loading>Calculando projeções com os dados guardados…</ScreenState>;
 
   return (
     <div className="ca-stack">

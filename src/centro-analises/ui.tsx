@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Info } from 'lucide-react';
+import { CalendarClock, Info } from 'lucide-react';
 
 /**
  * Altura livre da tela abaixo de um elemento, dentro da área rolável do Centro (computador).
@@ -78,6 +78,8 @@ export const THEME_CSS = `
 }
 html.light .ca-root:not(.hm-dark){
   --c-level:#2a78d6; --c-proj:#eb6834; --c-rain:#1baf7a; --c-flow:#6250d6; --c-soil:#c98500; --c-pink:#e87ba4; --c-red:#e34948;
+  /* Tema branco: o painel é branco e os cards dentro dele usam um cinza azulado bem claro; seletores e etiquetas, um azul clarinho */
+  --hm-b:#EEF2F6; --hm-chip:#E3EDF8; --hm-hover:#E3EDF8;
 }
 .ca-root .recharts-surface{overflow:visible}
 /* Painel tipo dashboard: fundo B (tela) com cartões A; 12 colunas, cartões lado a lado a partir de 1280 px */
@@ -99,6 +101,21 @@ html.light .ca-root:not(.hm-dark){
 .ca-tile{background:var(--hm-b);border-radius:10px;border-top:1px solid var(--hm-line-soft);border-right:1px solid var(--hm-line-soft);border-bottom:1px solid var(--hm-line-soft)}
 .ca-card .ca-tile{background:var(--hm-a)}
 .ca-root .recharts-cartesian-axis-tick-value{font-family:inherit;font-variant-numeric:tabular-nums}
+/* Menu à esquerda (azul): o fundo da página é branco e os cards ficam como estão */
+.ca-onblue .ca-stack{background:transparent}
+html.light .ca-onblue .ca-footer-white{background:#FFFFFF}
+/* Alerta de vazão: o cartão pisca devagar (cerca de 1 vez a cada 1,6 s, bem abaixo do limite de 3 por segundo); com "reduzir movimento" fica fixo em vermelho */
+@keyframes ca-alert-blink{0%,100%{box-shadow:0 0 0 0 rgba(217,72,59,0);background-color:rgba(217,72,59,.12)}50%{box-shadow:0 0 0 3px rgba(217,72,59,.55);background-color:rgba(217,72,59,.34)}}
+.ca-alert-blink{animation:ca-alert-blink 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.ca-alert-blink{animation:none;box-shadow:0 0 0 2px rgba(217,72,59,.7);background-color:rgba(217,72,59,.24)!important}}
+/* Aba Onda de cheia: design de centro de operações, em duas paletas (escura e branca), aplicadas só nesse painel.
+   As cores de destaque vêm das variáveis --ops-*; o tema do site escolhe a paleta. */
+.ca-ops{--hm-a:#111B2E;--hm-b:#111B2E;--hm-text:#E6EDF7;--hm-muted:#8FA3C0;--hm-soft:#C5D3E8;--hm-line:#1F2E4A;--hm-line-soft:#182640;--hm-chip:#172338;--hm-accent:#22D3EE;--hm-warn:#F5B942;color:#E6EDF7;
+  --ops-card:#111B2E;--ops-summary:#14263F;--ops-line:#1F2E4A;--ops-cyan:#22D3EE;--ops-amber:#F5B942;--ops-green:#4ADE80;--ops-red:#F87171;--ops-orange:#FB923C}
+.ca-ops.ca-panel{background:#0B1220;border-color:#1F2E4A}
+html.light .ca-ops{--hm-a:#FFFFFF;--hm-b:#EEF2F6;--hm-text:#0B2545;--hm-muted:#5A6B80;--hm-soft:#27405F;--hm-line:#D3DBE5;--hm-line-soft:#E4EAF1;--hm-chip:#EAF2FA;--hm-accent:#0E8FA0;--hm-warn:#B45F06;color:#0B2545;
+  --ops-card:#EEF2F6;--ops-summary:#0B2545;--ops-line:#D3DBE5;--ops-cyan:#0E8FA0;--ops-amber:#A65200;--ops-green:#15803D;--ops-red:#C62828;--ops-orange:#C2410C}
+html.light .ca-ops.ca-panel{background:#FFFFFF;border-color:#D3DBE5}
 @keyframes ca-ring-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes ca-pulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(2.6);opacity:0}}
 .ca-pulse{transform-box:fill-box;transform-origin:center;animation:ca-pulse 1.8s ease-out infinite}
@@ -131,8 +148,14 @@ export const DAM_COLORS: Record<string, string> = { UHCA: 'var(--c-level)', UHMC
 type PanelSize = 'full' | 'half' | '4' | '5' | '7' | '8';
 const SPAN: Record<PanelSize, string> = { full: '', half: 'ca-half', '4': 'ca-s4', '5': 'ca-s5', '7': 'ca-s7', '8': 'ca-s8' };
 
+/** Data por extenso mostrada dentro do cabeçalho de cada cartão (igual em todas as abas). */
+export const DataLongaCtx = React.createContext<string>('');
+
 /** Cartão do painel. `size` define a largura no computador (12 colunas); no celular ocupa a linha toda. */
-export function Panel({ title, kicker, subtitle, right, children, className = '', size = 'full', accent }: { key?: React.Key; title?: React.ReactNode; kicker?: React.ReactNode; subtitle?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; accent?: string; className?: string; size?: PanelSize }) {
+export function Panel({ title, kicker, subtitle, right, children, className = '', size = 'full', accent, date }: { key?: React.Key; date?: boolean; title?: React.ReactNode; kicker?: React.ReactNode; subtitle?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; accent?: string; className?: string; size?: PanelSize }) {
+  const dataLonga = React.useContext(DataLongaCtx);
+  const dateNode = date && dataLonga ?<span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-medium text-[var(--hm-muted)]"><CalendarClock size={13} aria-hidden />{dataLonga}</span> : null;
+  right = right ? <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{dateNode}{right}</div> : dateNode;
   return (
     <section className={`ca-panel ${SPAN[size]} px-4 py-4 text-[var(--hm-text)] sm:px-5 sm:py-[18px] ${className}`}>
       {(title || kicker || right) && (
@@ -158,11 +181,12 @@ export function Strip({ children }: { children: React.ReactNode }) {
 
 /** Indicador. `tile` = bloco com fundo (para grades de KPIs); sem `tile` = barra colorida à esquerda. */
 /** `narrow`: bloco em grade apertada (3 por linha num card pequeno); abaixo de 1280 px volta ao número menor para caber */
-export function Stat({ label, value, unit, hint, color, big, tile, narrow, aside, compactAside, icon, dense, center, small, asideClass, large, centerText, valueColor }: { key?: React.Key; valueColor?: string; centerText?: boolean; large?: boolean; asideClass?: string; dense?: boolean; center?: boolean; small?: boolean; icon?: React.ReactNode; label: string; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean; tile?: boolean; narrow?: boolean; aside?: React.ReactNode; compactAside?: boolean }) {
+export function Stat({ iconCentered, blink, tinted, label, value, unit, hint, color, big, tile, narrow, aside, compactAside, icon, dense, center, small, asideClass, large, centerText, valueColor }: { key?: React.Key; iconCentered?: boolean; blink?: boolean; tinted?: boolean; valueColor?: string; centerText?: boolean; large?: boolean; asideClass?: string; dense?: boolean; center?: boolean; small?: boolean; icon?: React.ReactNode; label: string; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean; tile?: boolean; narrow?: boolean; aside?: React.ReactNode; compactAside?: boolean }) {
   return (
-    <div className={`${compactAside || center ? 'relative' : ''} ${center || centerText ? 'items-center text-center' : ''} ${large ? 'min-h-0 overflow-hidden' : ''} flex min-w-0 flex-col border-l-[3px] ${aside ? '' : 'justify-center'} ${tile ? `ca-tile rounded-l-[4px] ${center && icon ? 'pl-7' : 'pl-3'} pr-3 ${dense ? 'py-1' : compactAside ? 'py-2.5 lg:py-1.5' : 'py-2.5'}` : 'pl-2.5'}`} style={{ borderLeftColor: color || 'var(--hm-line)' }}>
-      {icon && center && <span aria-hidden className="absolute left-2 top-1/2 -translate-y-1/2 shrink-0 opacity-90 [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}
-      <div className={`flex min-w-0 flex-col ${center || centerText ? 'items-center' : ''} ${dense ? 'gap-0.5' : 'gap-1'}`}>
+    <div className={`${blink ? 'ca-alert-blink ' : ''}${compactAside || center ? 'relative' : ''} ${center || centerText ? 'items-center text-center' : ''} ${large ? 'min-h-0 overflow-hidden' : ''} min-w-0 border-l-[3px] ${iconCentered ? 'grid grid-cols-[1fr_auto_1fr] items-center' : 'flex flex-col'} ${aside ? '' : 'justify-center'} ${tile ? `ca-tile rounded-l-[4px] ${center ? (icon && !iconCentered ? 'pl-5 pr-1.5' : 'pl-2 pr-1.5') : `${'pl-3'} pr-3`} ${dense ? 'py-1' : compactAside ? 'py-2.5 lg:py-1.5' : 'py-2.5'}` : 'pl-2.5'}`} style={{ borderLeftColor: color || 'var(--hm-line)', ...(tinted && color ? { background: `color-mix(in srgb, ${color} 12%, var(--hm-a))`, borderTopColor: `color-mix(in srgb, ${color} 32%, var(--hm-line))`, borderRightColor: `color-mix(in srgb, ${color} 32%, var(--hm-line))`, borderBottomColor: `color-mix(in srgb, ${color} 32%, var(--hm-line))` } : {}) }}>
+      {icon && center && !iconCentered && <span aria-hidden className="absolute left-1.5 top-1/2 -translate-y-1/2 shrink-0 opacity-90 [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}
+      {icon && iconCentered && <span aria-hidden className="col-start-1 flex shrink-0 items-center justify-center opacity-90 [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}
+      <div className={`flex min-w-0 flex-col ${iconCentered ? 'col-start-2' : ''} ${center || centerText ? 'items-center' : ''} ${dense ? 'gap-0.5' : 'gap-1'}`}>
         <span className={`flex items-center ${center || centerText ? 'justify-center' : ''} gap-1.5 truncate font-bold uppercase text-[var(--hm-muted)] ${compactAside ? 'text-[10.5px] tracking-[0.06em] lg:text-[9.5px] lg:tracking-[0.02em] 2xl:text-[10.5px] 2xl:tracking-[0.05em]' : large ? 'text-[clamp(10.5px,1.5vh,14px)] tracking-[0.06em]' : 'text-[10.5px] tracking-[0.06em]'}`}>{icon && !center && <span className="shrink-0" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}<span className="truncate">{label}</span></span>
         <span className={`flex items-baseline gap-1 ${center || centerText ? 'justify-center' : ''} ${aside && compactAside ? 'lg:max-w-[60%]' : ''}`}>
           <span className={`font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[var(--hm-text)] ${large ? 'text-[clamp(22px,3.9vh,52px)]' : small ? 'text-[15px]' : big ? 'text-[26px] 2xl:text-[30px]' : tile ? (narrow ? 'text-[18px] xl:text-[24px] 2xl:text-[30px]' : dense ? 'text-[20px]' : compactAside ? 'text-[30px] lg:text-[24px] 2xl:text-[28px]' : 'text-[30px] 2xl:text-[34px]') : 'text-[20px] 2xl:text-[22px]'}`} style={valueColor ? { color: valueColor } : undefined}><AnimatedText text={value} /></span>
@@ -196,10 +220,46 @@ export function Notice({ children, tone = 'info' }: { children: React.ReactNode;
   );
 }
 
-export function Empty({ children, height = 120 }: { children: React.ReactNode; height?: number }) {
+/** Círculo girando, no mesmo estilo do anel do cartão de monitoramento. Gira sempre, mesmo com "reduzir movimento" ligado no sistema. */
+export function Spinner({ size = 18 }: { size?: number }) {
   return (
-    <div className="flex items-center justify-center rounded-lg border border-dashed border-[var(--hm-line)] px-4 py-6 text-center text-[13px] leading-snug text-[var(--hm-muted)]" style={{ minHeight: height }}>
-      {children}
+    <span aria-hidden className="inline-block shrink-0 rounded-full" style={{
+      width: size, height: size,
+      animation: 'ca-ring-spin 1.6s linear infinite',
+      background: 'conic-gradient(from 0deg, transparent 0 25%, color-mix(in srgb, #3b9bf0 45%, transparent) 60%, #3b9bf0 100%)',
+      WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px))',
+      mask: 'radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px))',
+    }} />
+  );
+}
+
+/**
+ * `loading`: o texto é um aviso de carregamento/cálculo e ganha o círculo girando ao lado.
+ * A mensagem fica no alto e à esquerda do quadro (não no meio da tela) e o quadro não ganha altura extra enquanto carrega.
+ */
+export function Empty({ children, height = 120, loading = false }: { children: React.ReactNode; height?: number; loading?: boolean }) {
+  return (
+    <div role={loading ? 'status' : undefined} className={`flex rounded-lg border border-dashed border-[var(--hm-line)] px-4 text-[13px] leading-snug text-[var(--hm-muted)] ${loading ? 'items-center justify-start gap-2.5 py-3' : 'items-start justify-start py-4'}`} style={loading ? undefined : { minHeight: Math.min(height, 72) }}>
+      {loading && <Spinner />}
+      <span>{children}</span>
+    </div>
+  );
+}
+
+/**
+ * Tela inteira de uma seção sem dados ainda (carregando ou vazia). Reserva a mesma altura das telas com dados, então o menu
+ * e o rodapé não sobem, e deixa a mensagem no alto do quadro, não no meio da tela.
+ */
+export function ScreenState({ loading = false, children }: { loading?: boolean; children: React.ReactNode }) {
+  const [ref, fillH] = useFillHeight<HTMLDivElement>(260);
+  return (
+    <div ref={ref} className="ca-stack content-start lg:min-h-[var(--fh)]" style={{ ['--fh' as string]: `${fillH}px` }}>
+      <Panel>
+        <div role={loading ? 'status' : undefined} className={`flex items-center gap-2.5 text-[13.5px] font-semibold leading-snug ${loading ? 'text-[var(--hm-soft)]' : 'text-[var(--hm-muted)]'}`}>
+          {loading && <Spinner size={20} />}
+          <span>{children}</span>
+        </div>
+      </Panel>
     </div>
   );
 }
@@ -246,7 +306,7 @@ export function TipBox({ title, rows }: { title: string; rows: { label: string; 
 
 export function Segmented<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <div className="inline-flex rounded-lg border border-[var(--hm-line)] bg-[var(--hm-chip)] p-0.5 lg:p-px">
+    <div className="ca-light inline-flex rounded-lg border border-[var(--hm-line)] bg-[var(--hm-chip)] p-0.5 lg:p-px">
       {options.map((o) => (
         <button
           key={String(o.value)}

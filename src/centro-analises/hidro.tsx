@@ -66,7 +66,7 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
       <DamFloodsPanel ctx={ctx} nowFlows={now} />
 
       <Panel size="half" kicker="Água que sai" title="das barragens" subtitle="Vazão defluente de cada usina (m³/s). É o que alimenta o Taquari acima de Muçum.">
-        {dams === undefined && <Empty>Carregando…</Empty>}
+        {dams === undefined && <Empty loading>Carregando…</Empty>}
         {dams === null && <Empty>Sem leituras de barragens guardadas (ou o servidor não respondeu).</Empty>}
         {dams && chart.length < 2 && <Empty>Sem leituras no período.</Empty>}
         {dams && chart.length >= 2 && (
@@ -223,7 +223,7 @@ function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] |
     <Panel title="Comportamento das barragens nas últimas cheias"
       subtitle={<>Maior vazão de cada usina em cada cheia registrada{events ? <> em <strong>{events.place}</strong></> : ''}. Quanto mais escura a célula, mais água a usina soltou; o número é o valor exato. A janela de cada cheia começa 2 dias antes do início, porque a água das usinas leva de 1 a 2 dias para descer.</>}
       right={<div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--hm-muted)]">menos<span className="h-2.5 w-36 rounded-full" style={{ background: 'linear-gradient(90deg, color-mix(in srgb, var(--c-level) 16%, var(--hm-a)), var(--c-level))' }} />mais água</div>}>
-      {(events === undefined || series === undefined) && <Empty>Carregando cheias e leituras das barragens…</Empty>}
+      {(events === undefined || series === undefined) && <Empty loading>Carregando cheias e leituras das barragens…</Empty>}
       {events === null && <Empty>Sem lista de cheias (ou o servidor não respondeu).</Empty>}
       {events && series !== undefined && (
         <>
@@ -350,7 +350,7 @@ function FlowPanel({ ctx }: { ctx: ViewCtx }) {
   const peak = data.reduce<{ t: number; flow: number } | null>((m, p) => (!m || p.flow > m.flow ? p : m), null);
   return (
     <Panel size="half" kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão.">
-      {station === undefined && <Empty>Carregando…</Empty>}
+      {station === undefined && <Empty loading>Carregando…</Empty>}
       {station && data.length < 2 && <Empty>Esta estação não tem vazão guardada no período.</Empty>}
       {data.length >= 2 && (
         <>
@@ -376,7 +376,7 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
   const last = rows[rows.length - 1];
   return (
     <Panel size="half" kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura).">
-      {station === undefined && <Empty>Carregando…</Empty>}
+      {station === undefined && <Empty loading>Carregando…</Empty>}
       {station && rows.length < 2 && <Empty>Sem leituras de solo guardadas no período{!station.full ? ' (a janela reduzida das rotas antigas não traz o solo)' : ''}.</Empty>}
       {rows.length >= 2 && (
         <>

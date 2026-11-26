@@ -7,7 +7,6 @@ const SECTION_ICONS: Record<FluvioSection, React.ReactNode> = {
 };
 import type { City } from '../types';
 import { BASIN_LABELS, BASIN_STATIONS, BasinKey, HOME_FONT, SURFACE_A } from '../components/homeTheme';
-import { Footer } from '../components/Footer';
 import type { DamFlow } from '../data/damsData';
 import type { HeadwaterRainSummary } from '../data/headwaterRainData';
 import { CityLite, CoverageRow, DamsData, StationData, fetchCities, fetchCoverage, fetchDams, fetchStation } from './api';
@@ -17,7 +16,7 @@ import { HidroView } from './hidro';
 import { MeteoView } from './meteo';
 import { ProjecoesView } from './projecoes';
 import { ArmazenamentoView } from './armazenamento';
-import { Segmented, THEME_CSS } from './ui';
+import { DataLongaCtx, Segmented, THEME_CSS } from './ui';
 
 interface Props {
   theme?: 'dark' | 'light';
@@ -36,10 +35,18 @@ interface Props {
 
 type TabId = 'fluvio' | 'hidro' | 'meteo' | 'proj' | 'armaz';
 
-// Posição do menu das áreas: true = lateral esquerda (aba curva vertical), false = rodapé (aba curva horizontal). Teste: troque aqui para voltar.
-const MENU_LEFT = false;
-// As 4 seções do Fluviológico ficam num menu na lateral esquerda (só nessa área); o rodapé mantém as 5 áreas. Teste: troque para false para voltar ao menu que abre para cima.
-const SECTIONS_LEFT = true;
+// TESTE: menus trocados de lugar. true = as 5 áreas ficam na lateral esquerda e as 4 seções do Fluviológico no rodapé.
+// false = como antes (áreas no rodapé, seções na lateral). É só trocar esta linha para voltar.
+const SWAP_MENUS = true;
+// Posição do menu das áreas: true = lateral esquerda (aba curva vertical), false = rodapé (aba curva horizontal).
+const MENU_LEFT = SWAP_MENUS;
+// As 4 seções do Fluviológico ficam num menu na lateral esquerda (só nessa área); o rodapé mantém as 5 áreas.
+const SECTIONS_LEFT = !SWAP_MENUS;
+// As 4 seções do Fluviológico ficam no rodapé (só nessa área), quando as áreas estão na lateral.
+const SECTIONS_BOTTOM = SWAP_MENUS;
+// Menu lateral no estilo "ícones sobre a cor": coluna do menu em degradê azul sobre o fundo branco da página; o item ativo é um bloco quadrado da cor do fundo atrás dos cards, colado ao conteúdo, que tem o canto esquerdo arredondado sobre a coluna
+const SIDEBAR_W = 76;
+const SIDEBAR_BG = { backgroundImage: 'linear-gradient(180deg, #3B8FD0 0%, #2A6FAE 55%, #1F4E79 100%)', backgroundSize: '100% 100%', backgroundRepeat: 'no-repeat', backgroundPosition: 'left top' } as const;
 
 const TABS: { id: TabId; label: string; short: string; desc: string; text: string; icon: React.ReactNode; period: boolean }[] = [
   { id: 'fluvio', label: 'Fluviológico', short: 'Rios e cotas', icon: <Waves size={16} />, period: true,
@@ -81,6 +88,19 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   const updDate = (lastUpdatedText || '').match(/(\d{2})\/(\d{2})\/\d{4}/);
   const updTime = (lastUpdatedText || '').match(/\d{1,2}:\d{2}/)?.[0];
   const updated = updDate && updTime ? `${updDate[1]}/${updDate[2]} às ${updTime}` : null;
+  const updDateFull = (lastUpdatedText || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  const dataLonga = (updDateFull ? new Date(Number(updDateFull[3]), Number(updDateFull[2]) - 1, Number(updDateFull[1])) : new Date()).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+  // Tema: acompanha o do site (claro/escuro). Antes ficava sempre escuro.
+  const dark = theme !== 'light';
+  // Com o menu azul à esquerda, a página é uma área sólida (branca/escura) cercada por uma moldura azul fina (2 px) que sai do menu
+  const pageBg = dark ? 'bg-[#222931]' : MENU_LEFT ? 'bg-white' : 'bg-[var(--hm-b)]';
+  // Menus: abas escuras presas à borda, com cantos grandes e suaves (sem curvas côncavas) e o item ativo em azul
+  const barBg = dark ? 'hm-dark bg-[#222931]' : 'bg-[var(--hm-b)]';
+  const tabColor = dark ? '[--ca-tab:#2E3844]' : '[--ca-tab:#222931]';
+  // Menu lateral azul; o item ativo e as curvas têm a cor do fundo da página (branca no tema claro), para o menu "se agarrar" a ela
+  const sb = { on: dark ? 'z-[1] bg-[#222931] text-white shadow-[-5px_3px_14px_-3px_rgba(0,0,0,0.6)]' : 'z-[1] bg-white text-[#1F4E79] shadow-[-5px_3px_14px_-3px_rgba(8,28,56,0.6)]', off: 'text-white/90 hover:bg-white/15', title: 'text-white', sub: 'text-white/80', line: 'bg-white/30' };
+  const mn = { circleOn: 'bg-[#3B9BF0] text-white', iconOff: 'text-white/75 group-hover:bg-white/10 group-hover:text-white', iconOffSide: 'text-white/75 group-hover:bg-white/10 group-hover:text-white', labelOn: 'text-white', labelOff: 'text-white/70 group-hover:text-white', labelOffSide: 'text-white/70 group-hover:text-white' };
+
   const [tab, setTab] = useState<TabId>(readTab);
   const [days, setDays] = useState<number>(1); // sempre abre em 24 h (o período não é guardado)
   useEffect(() => { try { sessionStorage.setItem('ca-tab', tab); } catch { /* ignora */ } }, [tab]);
@@ -154,6 +174,31 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
     </div>
   );
 
+  // Versão compacta do cartão de monitoramento, para a base do menu lateral (coluna estreita)
+  const [updDay, updHour] = (updated ?? '').split(' às ');
+  const monitorMini = (
+    <div className="mx-1.5 mb-4 mt-2 flex shrink-0 flex-col items-center gap-1.5 rounded-lg bg-black/20 px-1 py-2 text-center text-white" title="Dados monitorados 24h por dia">
+      <span className="relative flex h-8 w-8 shrink-0 items-center justify-center" aria-hidden>
+        <span className="absolute inset-0 rounded-full"
+          style={{
+            animation: 'ca-ring-spin 1.6s linear infinite',
+            background: 'conic-gradient(from 0deg, transparent 0 25%, rgba(255,255,255,0.45) 60%, #ffffff 100%)',
+            WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px))',
+            mask: 'radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px))',
+          }} />
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white/20 text-white">
+          <HardDriveDownload className="h-[13px] w-[13px]" strokeWidth={2.3} />
+        </span>
+      </span>
+      <span className="text-[9px] font-extrabold leading-tight">Dados monitorados 24h por dia</span>
+      <span className="text-[8.5px] leading-tight text-white/75">
+        Atualizado
+        <strong className="block tabular-nums text-white">{updDay ?? 'carregando…'}</strong>
+        {updHour && <strong className="block tabular-nums text-white">{updHour}</strong>}
+      </span>
+    </div>
+  );
+
   // Caixa para trocar de cidade: mesma lista e mesma ordem do menu de estações
   const renderCitySelect = (sizeCls: string) => (
     <label className="relative inline-flex min-w-0 max-w-full items-center">
@@ -162,8 +207,8 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
         onChange={(e) => pickCity(e.target.value)}
         aria-label="Escolher cidade"
         translate="no"
-        style={{ colorScheme: 'dark' }}
-        className={`notranslate max-w-full cursor-pointer appearance-none truncate rounded-lg border border-[var(--hm-line)] bg-[var(--hm-a)] ${sizeCls} font-bold text-[var(--hm-text)] outline-none transition-colors hover:border-[var(--hm-accent)] focus-visible:border-[var(--hm-accent)] focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--hm-accent)_30%,transparent)]`}
+        style={{ colorScheme: dark ? 'dark' : 'light' }}
+        className={`ca-light notranslate max-w-full cursor-pointer appearance-none truncate rounded-lg border border-[var(--hm-line)] bg-[var(--hm-a)] ${sizeCls} font-bold text-[var(--hm-text)] outline-none transition-colors hover:border-[var(--hm-accent)] focus-visible:border-[var(--hm-accent)] focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--hm-accent)_30%,transparent)]`}
       >
         {cityGroups.map((g) => (
           <optgroup key={g.label} label={g.label}>
@@ -176,7 +221,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   );
 
   const active = TABS.find((t) => t.id === tab)!;
-  // Seletor de período: Projeção da onda e do nível não usam o período
+  // Seletor de período: Onda de cheia e Projeção do nível não usam o período
   const showPeriod = active.period && !(tab === 'fluvio' && (sub === 'onda' || sub === 'nivel'));
   // Em 'Nível agora' o seletor fica dentro do cartão Indicadores do período (telas largas): o topo não precisa dele
   const periodInCard = tab === 'fluvio' && sub === 'agora';
@@ -185,15 +230,18 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   const title = tab === 'armaz' ? 'Banco de dados' : (city?.name ?? selectedCity.name);
 
   // Bloco "área + cidade selecionada" do canto esquerdo do rodapé (telas largas)
-  const renderCityFooter = () => (
-    <div className={`absolute bottom-1.5 left-8 min-w-0 hidden xl:block`}>
-      <div className="text-[10.5px] font-extrabold uppercase leading-none tracking-[0.14em] text-[var(--hm-accent)]">{active.text}</div>
+  // Data por extenso, igual em todas as abas
+  const renderCityFooter = (cls = 'absolute bottom-1.5 left-8 min-w-0 hidden xl:block') => (
+    <div className={cls}>
+      <div className="text-[12px] font-extrabold uppercase leading-none tracking-[0.14em] text-[var(--hm-accent)]">{active.text}</div>
       {tab === 'armaz' ? (
-        <div className="mt-1 text-[17px] font-black leading-tight tracking-[-0.02em]">{title}</div>
+        <div className="mt-1 flex items-center gap-3">
+          <span className="text-[20px] font-black leading-tight tracking-[-0.02em]">{title}</span>
+        </div>
       ) : (
         <div className="mt-1 flex items-center gap-2">
-          <span className="whitespace-nowrap text-[17px] font-black leading-none tracking-[-0.02em]">Cidade selecionada</span>
-          {renderCitySelect('w-[124px] py-0.5 pl-2 pr-7 text-[12.5px]')}
+          <span className="whitespace-nowrap text-[20px] font-black leading-none tracking-[-0.02em]">Cidade selecionada</span>
+          {renderCitySelect('w-[146px] py-1 pl-2.5 pr-8 text-[14.5px]')}
         </div>
       )}
     </div>
@@ -202,7 +250,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   // Itens do menu das áreas. vertical = na lateral (o menu do Fluviológico abre para a direita); senão, no rodapé (abre para cima)
   const renderMenuItems = (vertical: boolean) => TABS.map((t) => {
     const on = t.id === tab;
-    const hasSub = t.id === 'fluvio' && !SECTIONS_LEFT;
+    const hasSub = t.id === 'fluvio' && !SECTIONS_LEFT && !SECTIONS_BOTTOM;
     const open = hasSub && fluvOpen;
     const item = (
       <button
@@ -213,10 +261,10 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
         aria-haspopup={hasSub ? 'menu' : undefined}
         aria-label={`${t.label}: ${t.short}`}
         title={`${t.label} · ${t.short}`}
-        className={`group flex shrink-0 cursor-pointer flex-col items-center gap-px px-0.5 pb-0.5 ${vertical ? 'w-[90px] py-1' : 'w-[94px]'}`}
+        className={`group relative flex shrink-0 cursor-pointer flex-col items-center ${vertical ? `-mr-px w-[calc(100%+1px)] gap-1 self-start px-0.5 py-2.5 text-center transition-colors ${on ? sb.on : sb.off}` : 'w-[94px] gap-px px-0.5 pb-0.5'}`}
       >
-        <span className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${on ? 'bg-[#1B222B] text-white shadow-[0_2px_8px_rgba(0,0,0,0.25)] [&>svg]:h-[15px] [&>svg]:w-[15px]' : 'text-[#1B222B]/75 group-hover:bg-white/55 group-hover:text-[#1B222B] [&>svg]:h-[20px] [&>svg]:w-[20px]'}`}>{t.icon}</span>
-        <span className={`flex max-w-full items-center gap-0.5 leading-none ${vertical ? 'text-[10.5px]' : 'text-[11.5px]'} ${on ? 'font-extrabold text-[#1B222B]' : 'font-semibold text-[#1B222B]/70 group-hover:text-[#1B222B]'}`}>
+        <span className={vertical ? 'flex h-6 w-6 items-center justify-center [&>svg]:h-[20px] [&>svg]:w-[20px]' : `flex h-7 w-7 items-center justify-center rounded-xl transition-colors ${on ? `${mn.circleOn} shadow-[0_2px_8px_rgba(0,0,0,0.25)] [&>svg]:h-[15px] [&>svg]:w-[15px]` : `${mn.iconOff} [&>svg]:h-[20px] [&>svg]:w-[20px]`}`}>{t.icon}</span>
+        <span className={vertical ? `flex max-w-full items-center justify-center text-center text-[9.5px] leading-none ${on ? 'font-extrabold' : 'font-semibold'}` : `flex max-w-full items-center gap-0.5 leading-none text-[11.5px] ${on ? `font-extrabold ${mn.labelOn}` : `font-semibold ${mn.labelOff}`}`}>
           <span className="truncate">{t.label}</span>
           {hasSub && <ChevronDown aria-hidden className={`h-2.5 w-2.5 shrink-0 transition-transform duration-200 ${vertical ? (open ? '-rotate-90' : 'rotate-90') : (open ? '' : 'rotate-180')}`} strokeWidth={3} />}
         </span>
@@ -263,15 +311,40 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
     ),
   };
 
+  // Controle segmentado das seções do Fluviológico (barra no topo da área de conteúdo)
+  const sectionsControl = (
+    <div role="tablist" aria-label="Seções do Fluviológico" className="flex overflow-hidden rounded-lg border-[1.5px] border-[#2F7FC4] bg-white">
+                  {FLUVIO_SECTIONS.map((x, idx) => {
+                    const sOn = x.id === sub;
+                    const text = x.id === 'agora' ? 'Nível agora' : x.label;
+                    return (
+                      <button key={x.id} type="button" role="tab" onClick={() => setSub(x.id)} aria-selected={sOn} aria-label={x.label} title={x.label}
+                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? 'border-l-[1.5px] border-[#2F7FC4]' : ''} ${sOn ? 'bg-[#2F7FC4] text-white' : 'bg-white text-[#1F4E79] hover:bg-[#EAF2FA]'}`}>
+                        <span className="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">{SECTION_ICONS[x.id]}</span>
+                        <span className="whitespace-nowrap">{text}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+  );
+
   return (
-    <div className={`${HOME_FONT} ca-root hm-dark bg-[#222931] flex flex-col lg:grid lg:h-[calc(100vh-56px)] ${sideOn || MENU_LEFT ? 'lg:grid-cols-[66px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]'} lg:grid-rows-[minmax(0,1fr)_auto] lg:overflow-hidden`}>
+    <DataLongaCtx.Provider value={dataLonga}>
+    <div className={`${HOME_FONT} ca-root ${MENU_LEFT ? 'ca-onblue' : ''} ${dark ? 'hm-dark bg-[#222931]' : MENU_LEFT ? 'bg-white' : 'bg-[var(--hm-b)]'} flex flex-col lg:grid lg:h-[calc(100vh-56px)] ${MENU_LEFT ? 'lg:grid-cols-[76px_minmax(0,1fr)]' : sideOn ? 'lg:grid-cols-[66px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]'} lg:grid-rows-[minmax(0,1fr)_auto] lg:overflow-hidden`} style={MENU_LEFT ? SIDEBAR_BG : undefined}> 
       <style>{THEME_CSS}</style>
 
       {/* CENTRO: conteúdo rolável, na mesma superfície da página inicial */}
-      <div ref={scrollRef} data-main-scroll className={`order-2 min-w-0 bg-[#222931] no-scrollbar ${sideOn || MENU_LEFT ? 'lg:col-start-2' : 'lg:col-start-1'} lg:row-start-1 lg:h-full lg:overflow-y-auto lg:pb-14 lg:[mask-image:linear-gradient(to_bottom,#000_calc(100%-64px),transparent)]`}>
-        <div className="bg-[#222931] text-[var(--hm-text)]">
-          <div className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-4 pt-4 sm:px-5 lg:flex-nowrap lg:px-6 lg:pt-4 lg:pb-3 xl:justify-end [@media(max-height:860px)]:lg:pb-2 [@media(max-height:860px)]:lg:pt-2.5 ${showPeriod && !periodInCard ? '' : 'xl:hidden'}`}>
-            <div className="w-full min-w-0 lg:w-auto lg:flex-1 xl:hidden">
+      <div ref={scrollRef} data-main-scroll className={`order-2 min-w-0 ${pageBg} no-scrollbar ${sideOn || MENU_LEFT ? 'lg:col-start-2' : 'lg:col-start-1'} lg:row-start-1 ${MENU_LEFT ? 'lg:mb-[2px] lg:mr-[2px] lg:mt-[2px] lg:h-auto lg:rounded-r-[20px]' : 'lg:h-full'} lg:overflow-y-auto lg:pb-3`}>
+        <div className={`${pageBg} text-[var(--hm-text)]`}>
+          {/* Barra do topo (computador): cidade selecionada e seções do Fluviológico, acima dos cards */}
+          {MENU_LEFT && (
+            <div className="mx-5 mt-4 hidden items-center justify-between gap-6 rounded-[14px] border border-[var(--hm-line)] bg-white px-4 py-2.5 shadow-[0_1px_3px_rgba(15,40,80,0.06)] lg:flex">
+              {renderCityFooter('min-w-0 shrink-0')}
+              {SECTIONS_BOTTOM && tab === 'fluvio' && sectionsControl}
+            </div>
+          )}
+          <div className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-4 pt-4 sm:px-5 lg:flex-nowrap lg:px-6 lg:pt-4 lg:pb-3 xl:justify-end ${MENU_LEFT ? 'lg:justify-end' : ''} [@media(max-height:860px)]:lg:pb-2 [@media(max-height:860px)]:lg:pt-2.5 ${showPeriod && !periodInCard ? '' : 'xl:hidden'}`}>
+            <div className={`w-full min-w-0 lg:w-auto lg:flex-1 xl:hidden ${MENU_LEFT ? 'lg:hidden' : ''}`}>
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="text-[11.5px] font-extrabold uppercase tracking-[0.14em] text-[var(--hm-accent)]">{active.text}</span>
               </div>
@@ -288,8 +361,8 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-start gap-2.5 lg:flex-row lg:items-center lg:gap-2.5">
-              <div className="xl:hidden">{monitorCard}</div>
-              {/* Projeção da onda e do nível não usam o período (variação de 6 h e série de 48 h fixas): sem o seletor nessas seções */}
+              <div className="lg:hidden">{monitorCard}</div>
+              {/* Onda de cheia e Projeção do nível não usam o período (variação de 6 h e série de 48 h fixas): sem o seletor nessas seções */}
               {showPeriod && <Segmented value={days} options={PERIODS} onChange={setDays} />}
             </div>
           </div>
@@ -321,28 +394,21 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
         {tab === 'meteo' && <MeteoView ctx={ctx} />}
         {tab === 'proj' && <ProjecoesView ctx={ctx} />}
         {tab === 'armaz' && <ArmazenamentoView ctx={ctx} />}
-
-        <p className="bg-[var(--hm-b)] px-4 pb-8 pt-3 text-[11.5px] leading-snug text-[var(--hm-muted)] sm:px-5 lg:px-6">
-          Tudo vem do que o site guarda; quando falta dado aparece N/D e nada é preenchido por estimativa. É um espaço de pesquisa e pode ter erros: não substitui a Defesa Civil nem o SGB. Fontes: ANA, SGB/CPRM, CERAN, Defesa Civil RS e Open-Meteo.
-        </p>
-        <Footer className="hidden lg:block" />
       </div>
 
       {sideOn && (
         /* LATERAL ESQUERDA: as 4 seções do Fluviológico, em aba curva vertical presa à borda (só na área Fluviológico) */
-        <nav aria-label="Seções do Fluviológico" className="order-3 hidden min-h-0 flex-col bg-[#222931] text-[var(--hm-text)] [--ca-tab:#FFFFFF] lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:flex lg:h-full">
+        <nav aria-label="Seções do Fluviológico" className={`order-3 hidden min-h-0 flex-col ${barBg} text-[var(--hm-text)] ${tabColor} lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:flex lg:h-full`}>
           <div className="flex min-h-0 flex-1 items-center">
-            <div className="relative flex w-[56px] flex-col items-center gap-1.5 rounded-r-[24px] bg-[var(--ca-tab)] py-5 shadow-[4px_0_18px_-8px_rgba(0,0,0,0.5)] [@media(max-height:760px)]:gap-1 [@media(max-height:760px)]:py-3">
+            <div className="relative flex w-[56px] flex-col items-center gap-1.5 rounded-r-[28px] bg-[var(--ca-tab)] py-6 shadow-[6px_0_24px_-12px_rgba(0,0,0,0.5)] [@media(max-height:760px)]:gap-1 [@media(max-height:760px)]:py-3">
               {/* Curvas côncavas no alto e embaixo, ligando a aba à borda da tela */}
-              <span aria-hidden className="absolute left-0 top-[-38px] h-[38px] w-[38px]" style={{ background: 'radial-gradient(circle at 100% 0%, transparent 37.5px, var(--ca-tab) 38px)' }} />
-              <span aria-hidden className="absolute bottom-[-38px] left-0 h-[38px] w-[38px]" style={{ background: 'radial-gradient(circle at 100% 100%, transparent 37.5px, var(--ca-tab) 38px)' }} />
               {FLUVIO_SECTIONS.map((x) => {
                 const sOn = x.id === sub;
                 return (
                   <button key={x.id} type="button" onClick={() => setSub(x.id)} aria-current={sOn ? 'true' : undefined} aria-label={x.label} title={x.label}
                     className="group flex w-[52px] shrink-0 cursor-pointer flex-col items-center gap-1 px-0 py-1">
-                    <span className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors [@media(max-height:760px)]:h-7 [@media(max-height:760px)]:w-7 ${sOn ? 'bg-[#1B222B] text-white shadow-[0_2px_8px_rgba(0,0,0,0.25)] [&>svg]:h-[16px] [&>svg]:w-[16px]' : 'text-[#1B222B]/80 group-hover:bg-[#1B222B]/10 group-hover:text-[#1B222B] [&>svg]:h-[22px] [&>svg]:w-[22px]'}`}>{SECTION_ICONS[x.id]}</span>
-                    <span className={`text-center text-[9px] leading-[1.1] ${sOn ? 'font-extrabold text-[#1B222B]' : 'font-semibold text-[#1B222B]/75 group-hover:text-[#1B222B]'}`}>{x.label}</span>
+                    <span className={`flex h-8 w-8 items-center justify-center rounded-xl transition-colors [@media(max-height:760px)]:h-7 [@media(max-height:760px)]:w-7 ${sOn ? `${mn.circleOn} shadow-[0_2px_8px_rgba(0,0,0,0.25)] [&>svg]:h-[16px] [&>svg]:w-[16px]` : `${mn.iconOffSide} [&>svg]:h-[22px] [&>svg]:w-[22px]`}`}>{SECTION_ICONS[x.id]}</span>
+                    <span className={`text-center text-[9px] leading-[1.1] ${sOn ? `font-extrabold ${mn.labelOn}` : `font-semibold ${mn.labelOffSide}`}`}>{x.label}</span>
                   </button>
                 );
               })}
@@ -353,34 +419,33 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
       {MENU_LEFT ? (
         <>
           {/* LATERAL ESQUERDA: menu de dados em forma de aba curva vertical presa à borda, com as áreas e (abrindo para o lado) as seções do Fluviológico */}
-          <nav aria-label="Dados coletados" className="order-3 hidden min-h-0 flex-col bg-[#222931] text-[var(--hm-text)] [--ca-tab:#3B9BF0] lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:flex lg:h-full">
-            <div className="flex min-h-0 flex-1 items-center">
-              <div className="relative flex w-[94px] flex-col items-center gap-1 rounded-r-[32px] bg-[var(--ca-tab)] py-4 shadow-[4px_0_18px_-8px_rgba(0,0,0,0.5)] [@media(max-height:760px)]:gap-0 [@media(max-height:760px)]:py-3">
-                {/* Curvas côncavas no alto e embaixo, ligando a aba à borda da tela */}
-                <span aria-hidden className="absolute left-0 top-[-38px] h-[38px] w-[38px]" style={{ background: 'radial-gradient(circle at 100% 0%, transparent 37.5px, var(--ca-tab) 38px)' }} />
-                <span aria-hidden className="absolute bottom-[-38px] left-0 h-[38px] w-[38px]" style={{ background: 'radial-gradient(circle at 100% 100%, transparent 37.5px, var(--ca-tab) 38px)' }} />
-                {renderMenuItems(true)}
+          <nav aria-label="Dados coletados" className={`order-3 hidden min-h-0 relative z-10 flex-col text-white lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:flex lg:h-full`} style={SIDEBAR_BG}>
+            <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto pb-4 pt-5 no-scrollbar">
+              {/* Título do menu, no alto da coluna */}
+              <div className="mb-1 w-full text-center leading-[1.1]">
+                <div className={`text-[10px] font-semibold ${sb.sub}`}>Dados</div>
+                <div className={`text-[12.5px] font-extrabold ${sb.title}`}>Analisados</div>
               </div>
+              <div aria-hidden className={`mb-1 h-px w-9 ${sb.line}`} />
+              {renderMenuItems(true)}
             </div>
+            {monitorMini}
+            {/* Curvas para a direita, em direção aos cards: o azul do menu se abre no alto e na base e liga a coluna ao topo e à base da página */}
+            <span aria-hidden className="pointer-events-none absolute left-full top-0 h-[22px] w-[22px]" style={{ background: 'radial-gradient(circle at 100% 100%, transparent 21.5px, #3B8FD0 22px)' }} />
+            <span aria-hidden className="pointer-events-none absolute bottom-0 left-full h-[22px] w-[22px]" style={{ background: 'radial-gradient(circle at 100% 0%, transparent 21.5px, #1F4E79 22px)' }} />
           </nav>
-          {/* Rodapé só com a cidade selecionada e o cartão de monitoramento */}
-          <footer className="relative order-4 hidden h-[58px] bg-[var(--hm-b)] text-[var(--hm-text)] lg:col-start-2 lg:row-start-2 lg:block">
-            {renderCityFooter()}
-            <div className="absolute bottom-1.5 right-10 hidden xl:block">{monitorCard}</div>
-          </footer>
         </>
       ) : (
-        <nav aria-label="Dados coletados" className={`order-3 hidden bg-transparent text-[var(--hm-text)] [--ca-tab:#FFFFFF] lg:relative ${sideOn ? 'lg:col-start-2' : 'lg:col-start-1'} lg:row-start-2 lg:flex lg:justify-center lg:pt-1`}>
+        <nav aria-label="Dados coletados" className={`order-3 hidden ${dark ? 'hm-dark bg-[#222931]' : 'bg-[var(--hm-b)]'} text-[var(--hm-text)] ${tabColor} lg:relative ${sideOn ? 'lg:col-start-2' : 'lg:col-start-1'} lg:row-start-2 lg:flex lg:justify-center lg:pt-1`}>
                     {renderCityFooter()}
           <div className="absolute bottom-1.5 right-10 hidden xl:block">{monitorCard}</div>
-          <div className="relative flex h-[58px] items-center gap-0.5 rounded-t-[32px] bg-[var(--ca-tab)] px-8 pt-1 shadow-[0_-4px_18px_-8px_rgba(15,23,42,0.45)]">
+          <div className="relative flex h-[58px] items-center gap-0.5 rounded-t-[36px] bg-[var(--ca-tab)] px-10 pt-1 shadow-[0_-6px_24px_-12px_rgba(0,0,0,0.5)]">
             {/* Curvas côncavas nas duas pontas, ligando a aba à borda de baixo */}
-            <span aria-hidden className="absolute bottom-0 left-[-26px] h-[26px] w-[26px]" style={{ background: 'radial-gradient(circle at 0% 0%, transparent 25.5px, var(--ca-tab) 26px)' }} />
-            <span aria-hidden className="absolute bottom-0 right-[-26px] h-[26px] w-[26px]" style={{ background: 'radial-gradient(circle at 100% 0%, transparent 25.5px, var(--ca-tab) 26px)' }} />
             {renderMenuItems(false)}
           </div>
         </nav>
       )}
     </div>
+    </DataLongaCtx.Provider>
   );
 }

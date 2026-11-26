@@ -4,7 +4,7 @@ import { RainRun, fetchRainRuns } from './api';
 import { ModelRunsChart, RainAccumChart, RainBarsChart, RankedRain, TileChart } from './charts';
 import { ViewCtx, useLoad } from './ctx';
 import { HOUR, fmt, fmtDateTime, lastWith, rainBetween } from './stats';
-import { COLOR, Empty, Legend, MiniBars, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, Stat, Strip } from './ui';
+import { COLOR, Empty, Legend, MiniBars, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, ScreenState, Stat, Strip } from './ui';
 
 export function MeteoView({ ctx }: { ctx: ViewCtx }) {
   return (
@@ -35,8 +35,8 @@ function RainPanel({ ctx }: { ctx: ViewCtx }) {
   }), [weather]);
   const accum = useMemo(() => weather.filter((w) => w.rain24h !== null).map((w) => ({ t: w.t, v: w.rain24h as number })), [weather]);
 
-  if (station === undefined) return <Empty height={240}>Carregando dados guardados…</Empty>;
-  if (station === null || weather.length < 2) return <Empty height={240}>Sem leituras de chuva guardadas desta estação no período.</Empty>;
+  if (station === undefined) return <ScreenState loading>Carregando dados…</ScreenState>;
+  if (station === null || weather.length < 2) return <ScreenState>Sem leituras de chuva guardadas desta estação no período.</ScreenState>;
 
   return (
     <>
@@ -71,7 +71,7 @@ function HeadwaterPanel() {
     .sort((a, b) => (b.measured ?? -1) - (a.measured ?? -1)), [rows]);
   return (
     <Panel size="5" kicker="Chuva" title="nas cabeceiras" subtitle="Últimas 72 h medidas (azul) e próximas 72 h previstas pelos modelos (laranja), nas estações das nascentes do Taquari-Antas.">
-      {rows === undefined && <Empty>Carregando…</Empty>}
+      {rows === undefined && <Empty loading>Carregando…</Empty>}
       {rows === null && <Empty>Sem dados das cabeceiras agora.</Empty>}
       {rows && (
         <>
@@ -103,7 +103,7 @@ function RunsPanel({ ctx }: { ctx: ViewCtx }) {
 
   return (
     <Panel kicker="O que os modelos previam" title="× quanto choveu" subtitle={`Para cada rodada de previsão${city ? ` em ${city.name}` : ''}, a chuva prevista para as 24 h seguintes por cada modelo e, em cinza, quanto realmente choveu depois. É o histórico que mostra qual modelo acerta mais.`}>
-      {runs === undefined && <Empty>Carregando…</Empty>}
+      {runs === undefined && <Empty loading>Carregando…</Empty>}
       {runs === null && <Notice tone="warn">As rodadas ficam em <code>rain_forecast_runs</code> (migração 033) e são lidas por <code>/api/analise/previsao-chuva</code>. Passam a aparecer depois que a migração for aplicada e o servidor novo publicado.</Notice>}
       {runs && chart.length === 0 && <Empty>Nenhuma rodada guardada ainda. A primeira entra na próxima coleta de modelos (a cada hora; uma linha por janela de 3 h).</Empty>}
       {runs && chart.length > 0 && (
