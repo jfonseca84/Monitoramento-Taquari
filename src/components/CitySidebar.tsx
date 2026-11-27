@@ -215,6 +215,29 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     .filter((c) => slugs.includes(c.slug))
     .sort((a, b) => slugs.indexOf(a.slug) - slugs.indexOf(b.slug));
 
+  // Altura das linhas no computador: a lista é ajustada à altura da tela para que Lajeado seja a última cidade visível (as de baixo rolam).
+  // Sem Lajeado na lista (outra bacia), ajusta para caber todas. Fica entre 38 e 56 px.
+  const fitCount = (() => { const i = stations.findIndex((c) => c.slug === 'lajeado'); return i >= 0 ? i + 1 : stations.length; })();
+  useLayoutEffect(() => {
+    if (!isDesktop) return;
+    const nav = document.getElementById('city-menu-panel');
+    if (!nav) return;
+    const fit = () => {
+      const first = nav.querySelector('[data-city-item]') as HTMLElement | null;
+      if (!first || !fitCount) return;
+      const top = first.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
+      const h = Math.max(38, Math.min(56, Math.floor((nav.clientHeight - top) / fitCount)));
+      if (nav.style.getPropertyValue('--row-h') !== `${h}px`) {
+        nav.style.setProperty('--row-h', `${h}px`);
+        window.dispatchEvent(new Event('resize'));
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [isDesktop, fitCount, basin, cotasMenu]);
+
   // Variação REAL da última hora de cada estação da lista (a mesma regra do topo e da tabela "Nível ao longo do dia", src/lib/hourlyLevels.ts).
   // Busca as leituras das últimas 12 h de cada estação (respostas já guardadas em cache pelo servidor) em lotes de 6 e guarda o resultado
   // enquanto a leitura da estação não mudar.
@@ -467,7 +490,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           </>
         )}
 
-        <div className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} sticky top-0 z-10 shrink-0 pt-3.5 pb-0 px-2 text-center leading-[1.1] bg-[var(--hm-side)] shadow-[0_1px_0_rgba(255,255,255,0.03)]`}>
+        <div className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} sticky top-0 z-10 shrink-0 pt-2 pb-0 px-2 text-center leading-[1.1] bg-[var(--hm-side)] shadow-[0_1px_0_rgba(255,255,255,0.03)]`}>
           {damsActive ? (
             <div className="text-xl font-extrabold whitespace-nowrap">Barragens</div>
           ) : cabeceirasActive ? (
@@ -482,7 +505,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--hm-side)] to-transparent" />
         </div>
         {/* Espaço entre a linha do título e a primeira cidade */}
-        <div aria-hidden className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} shrink-0 h-3`} />
+        <div aria-hidden className={`${cotasMenu ? 'hidden' : 'hidden lg:block'} shrink-0 h-2`} />
 
         {!cotasMenu && damsActive && DAM_LOCATIONS.map((dam, idx) => {
           const on = dam.name === (selectedDamName ?? DAM_LOCATIONS[0].name);
@@ -617,7 +640,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               }}
               aria-current={on ? 'true' : undefined}
               style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk, '--sel-bg': selectedBg } as React.CSSProperties) : undefined}
-              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] lg:h-[var(--row-h,50px)] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }${idx < stations.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >
