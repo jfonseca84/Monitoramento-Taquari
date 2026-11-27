@@ -7,15 +7,19 @@ let r = planRioMessages(city('normal'), new Map());
 assert.equal(r.messages.length, 0, 'primeira vez: só memoriza');
 r = planRioMessages(city('atencao', 15.2), new Map([['rio:lajeado', 'normal']]));
 assert.equal(r.messages.length, 1);
-assert.match(r.messages[0].title, /Lajeado: Atenção/);
+assert.match(r.messages[0].title, /🟡 Lajeado: Atenção ↑/);
+assert.equal(r.messages[0].icon, '/push/push-atencao.png');
 assert.match(r.messages[0].body, /15,20 m/);
 assert.equal(planRioMessages(city('atencao'), new Map([['rio:lajeado', 'atencao']])).messages.length, 0, 'sem mudança: nada');
 assert.equal(planRioMessages(city('normal'), new Map([['rio:lajeado', 'atencao']])).messages.length, 0, 'descida de atenção: silêncio');
 r = planRioMessages(city('atencao', 16), new Map([['rio:lajeado', 'alerta']]));
 assert.equal(r.messages.length, 1, 'descida de alerta: avisa');
-assert.match(r.messages[0].title, /baixou/);
+assert.match(r.messages[0].title, /🟢 Lajeado: o rio baixou ↓/);
+assert.equal(r.messages[0].icon, '/push/push-baixou.png');
 r = planRioMessages(city('inundacao', 19.3), new Map([['rio:lajeado', 'alerta']]));
 assert.match(r.messages[0].body, /inundação \(19,00 m\)/);
+assert.match(r.messages[0].title, /🔴 Lajeado: Inundação/);
+assert.equal(r.messages[0].icon, '/push/push-inundacao.png');
 
 // --- chuva ---
 const NOW = 1_800_000_000_000;
@@ -32,7 +36,8 @@ assert.equal(c.messages.length, 0);
 // piorou para alerta, mesmo dentro das 6 h: avisa
 c = planRainMessages([st('vacaria', { rain24h: 120 })], c.newState, NOW + 2 * 3600_000);
 assert.equal(c.messages.length, 1);
-assert.match(c.messages[0].title, /muito forte/);
+assert.match(c.messages[0].title, /🔴 Chuva muito forte/);
+assert.equal(c.messages[0].icon, '/push/push-chuva.png');
 // vai e volta em torno do limite dentro de 6 h: não repete
 let s2 = planRainMessages([st('auler', { rain24h: 30 })], new Map([['chuva:auler', '0|0|0']]), NOW);
 s2 = planRainMessages([st('auler', { rain24h: 55 })], s2.newState, NOW + 1000);

@@ -61,7 +61,10 @@ const rainLevel = (mm: number | null | undefined, kind: keyof typeof RAIN_ALERT)
   return mm >= b ? 2 : mm >= a ? 1 : 0;
 };
 
-export interface PushMessage { topic: Topic; citySlug?: string; title: string; body: string; url: string; tag: string }
+/** icon: arquivo colorido em /push/ (cada situação tem a sua cor e o seu símbolo). O título leva a bolinha colorida e a seta, que aparecem em qualquer aparelho (inclusive iPhone, que não mostra o ícone). */
+export interface PushMessage { topic: Topic; citySlug?: string; title: string; body: string; url: string; tag: string; icon: string }
+const ICON = { atencao: '/push/push-atencao.png', alerta: '/push/push-alerta.png', inundacao: '/push/push-inundacao.png', baixou: '/push/push-baixou.png', chuva: '/push/push-chuva.png' } as const;
+const DOT: Record<'atencao' | 'alerta' | 'inundacao', string> = { atencao: '🟡', alerta: '🟠', inundacao: '🔴' };
 
 /** Avisos do rio: muda de situação. state = estado anterior por chave ('rio:<slug>' -> situação). */
 export function planRioMessages(cities: any[], state: Map<string, string>): { messages: PushMessage[]; newState: Map<string, string> } {
@@ -78,17 +81,18 @@ export function planRioMessages(cities: any[], state: Map<string, string>): { me
     const lvl = Number.isFinite(level) ? `${fmt(level)} m` : '';
     if (RANK[now] > RANK[before] && now !== 'normal') {
       const th = Number(c[THRESHOLD_KEY[now as 'atencao' | 'alerta' | 'inundacao']]);
+      const st = now as 'atencao' | 'alerta' | 'inundacao';
       messages.push({
-        topic: 'rio', citySlug: c.slug, url: `/${c.slug}`, tag: `rio-${c.slug}`,
-        title: `${c.name}: ${STATUS_LABEL[now]}`,
+        topic: 'rio', citySlug: c.slug, url: `/${c.slug}`, tag: `rio-${c.slug}`, icon: ICON[st],
+        title: `${DOT[st]} ${c.name}: ${STATUS_LABEL[now]} ↑`,
         body: `O rio subiu${lvl ? ` para ${lvl}` : ''} e passou da cota de ${STATUS_LABEL[now].toLowerCase()}${Number.isFinite(th) && th > 0 ? ` (${fmt(th)} m)` : ''}.`
       });
     } else if (RANK[now] < RANK[before] && RANK[before] >= RANK.alerta) {
       // Só avisa a descida de situações graves (alerta ou inundação), para não incomodar com idas e vindas leves
       messages.push({
-        topic: 'rio', citySlug: c.slug, url: `/${c.slug}`, tag: `rio-${c.slug}`,
-        title: `${c.name}: o rio baixou`,
-        body: `${lvl ? `Nível em ${lvl}. ` : ''}Situação: ${STATUS_LABEL[now]}.`
+        topic: 'rio', citySlug: c.slug, url: `/${c.slug}`, tag: `rio-${c.slug}`, icon: ICON.baixou,
+        title: `🟢 ${c.name}: o rio baixou ↓`,
+        body: `${lvl ? `Nível em ${lvl}, baixando. ` : 'Baixando. '}Situação: ${STATUS_LABEL[now]}.`
       });
     }
   }
@@ -129,12 +133,13 @@ export function planRainMessages(stations: any[], state: Map<string, string>, no
   }
   const messages: PushMessage[] = [];
   if (hits.length) {
-    const word = hits.some((h) => h.level === 2) ? 'Chuva muito forte' : 'Chuva forte';
+    const severe = hits.some((h) => h.level === 2);
+    const word = `${severe ? '🔴' : '🟠'} ${severe ? 'Chuva muito forte' : 'Chuva forte'}`;
     if (hits.length === 1) {
-      messages.push({ topic: 'chuva', url: '/', tag: 'chuva', title: `${word} nas cabeceiras`, body: `${hits[0].name}: ${hits[0].detail}.` });
+      messages.push({ topic: 'chuva', url: '/', tag: 'chuva', icon: ICON.chuva, title: `${word} nas cabeceiras`, body: `${hits[0].name}: ${hits[0].detail}.` });
     } else {
       const names = hits.slice(0, 2).map((h) => h.name.split(' / ')[0]).join(', ');
-      messages.push({ topic: 'chuva', url: '/', tag: 'chuva', title: `${word} em ${hits.length} pontos das cabeceiras`, body: `${names}${hits.length > 2 ? ` e mais ${hits.length - 2}` : ''}. Veja os detalhes no site.` });
+      messages.push({ topic: 'chuva', url: '/', tag: 'chuva', icon: ICON.chuva, title: `${word} em ${hits.length} pontos das cabeceiras`, body: `${names}${hits.length > 2 ? ` e mais ${hits.length - 2}` : ''}. Veja os detalhes no site.` });
     }
   }
   return { messages, newState };
@@ -242,7 +247,7 @@ export class PushService {
     const subs = data || [];
     if (!subs.length) return;
     if (!this.ensureConfigured() && !this._sender) return;
-    const payload = JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: m.tag });
+    const payload = JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: m.tag, icon: m.icon });
     let ok = 0, gone = 0, failed = 0;
     for (let i = 0; i < subs.length; i += 25) {
       const lote = subs.slice(i, i + 25);

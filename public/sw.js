@@ -12,7 +12,7 @@ self.addEventListener('push', (event) => {
   const title = String(data.title || 'Nível Taquari').slice(0, 120);
   event.waitUntil(self.registration.showNotification(title, {
     body: String(data.body || '').slice(0, 300),
-    icon: '/icon-192.png',
+    icon: typeof data.icon === 'string' && data.icon.indexOf('/push/') === 0 ? data.icon : '/icon-192.png',
     tag: String(data.tag || 'nivel-taquari').slice(0, 64),
     renotify: true,
     data: { url: typeof data.url === 'string' && data.url.charAt(0) === '/' ? data.url : '/' }
