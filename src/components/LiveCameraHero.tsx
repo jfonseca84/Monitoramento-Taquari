@@ -330,7 +330,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           )}
         </div>
 
-        <div className="text-lg font-light text-[var(--hm-soft)]">
+        <div className="text-lg font-light text-[var(--hm-soft)] max-sm:mt-5">
           Nível do <strong className="font-extrabold text-[var(--hm-text)] notranslate" translate="no">{riverName}</strong>
         </div>
 
@@ -355,7 +355,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           >
             <span className="text-[9px] font-extrabold uppercase tracking-[0.06em] leading-tight opacity-70">Situação</span>
             <span className="text-sm font-extrabold uppercase tracking-[0.03em]">{semCotas ? 'Sem cotas' : status ? STATUS_LABELS[status] : '--'}</span>
-            <span className="text-[12.5px] font-semibold leading-tight opacity-80" data-testid="status-note">{statusNote}</span>
+            <span className="text-[12.5px] font-semibold leading-tight opacity-80 max-sm:hidden" data-testid="status-note">{statusNote}</span>
           </div>
           <div
             className={`shrink-0 sm:w-[176px] min-w-[150px] px-3 py-3 [@media(max-height:820px)]:py-2.5 [@media(max-height:820px)_and_(min-width:640px)]:w-[148px] [@media(max-height:820px)_and_(min-width:640px)]:min-w-[140px] [@media(max-height:820px)_and_(min-width:640px)]:px-2 [@media(max-height:820px)_and_(min-width:640px)]:py-2 flex flex-col items-center justify-center gap-0.5 text-center font-extrabold uppercase bg-[#1F2A3D] text-white whitespace-nowrap ${upstreamStations.length > 0 ? 'max-sm:flex-1 max-sm:rounded-r-[4px]' : 'flex-1 rounded-r-[4px]'}`}
@@ -432,8 +432,8 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         <div className="grid gap-1.5 sm:gap-4" style={{ gridTemplateColumns: `repeat(${quotas.length}, minmax(0, 1fr))` }}>
           {quotas.map((q) => (
             <div key={q.label} className="flex flex-col gap-0.5 border-l-[3px] pl-1.5 sm:pl-3 min-w-0" style={{ borderLeftColor: q.color }}>
-              <span className="text-[clamp(7px,1.9cqw,12px)] font-semibold text-[var(--hm-soft)] whitespace-nowrap overflow-hidden text-ellipsis">{q.label}</span>
-              <span className="text-[clamp(9px,2.8cqw,20px)] font-extrabold tracking-[-0.02em] whitespace-nowrap overflow-hidden text-ellipsis">
+              <span className="text-[clamp(7px,1.9cqw,12px)] max-sm:text-[9px] max-sm:leading-[1.15] font-semibold text-[var(--hm-soft)] whitespace-nowrap overflow-hidden text-ellipsis max-sm:whitespace-normal max-sm:overflow-visible">{q.label}</span>
+              <span className="text-[clamp(9px,2.8cqw,20px)] max-sm:text-[clamp(10px,3.1cqw,14px)] font-extrabold tracking-[-0.02em] whitespace-nowrap overflow-hidden text-ellipsis max-sm:overflow-visible">
                 {isValidNumber(q.value) ? `${q.prefix}${formatLevel(q.value)} m` : '--'}
               </span>
             </div>

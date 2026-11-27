@@ -508,7 +508,8 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     const cur = slide < slideCount ? slide : 0;
     const hw = cur > 0 ? rainySlides[cur - 1] : null;
     const title = hw ? hw.name : selectedCity.name;
-    const cellCls = 'flex flex-col items-center gap-px px-0.5 pb-2 pt-2 min-[1700px]:gap-0.5 min-[1700px]:pb-2.5 min-[1700px]:pt-2.5';
+    // Celular: o cartão fica em pé (cada dia/coluna em cima da outra, com o nome e o valor um sobre o outro). Tela maior: colunas lado a lado, como antes
+    const cellCls = 'flex flex-col items-center gap-px px-0.5 py-0.5 max-md:border-t max-md:border-[var(--hm-line)] max-md:first:border-t-0 md:px-0.5 md:pb-2 md:pt-2 min-[1700px]:gap-0.5 min-[1700px]:pb-2.5 min-[1700px]:pt-2.5';
     const hwCols = hw
       ? [
           { label: 'Agora', sub: 'última hora', mm: hw.rain1h, level: rainLevel(hw.rain1h, 'hour') },
@@ -524,39 +525,39 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
         onMouseLeave={() => setPaused(false)}
         onFocus={() => setPaused(true)}
         onBlur={() => setPaused(false)}
-        className="relative w-[236px] min-[1700px]:w-[276px] overflow-hidden rounded-md min-[1700px]:rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]"
+        className="relative w-[72px] md:w-[236px] min-[1700px]:w-[276px] overflow-hidden rounded-md min-[1700px]:rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]"
       >
         <div className="flex items-center justify-center border-b border-[var(--hm-line)] bg-[var(--hm-b)] px-1.5 py-[3px] text-[8.5px] font-extrabold uppercase tracking-[0.06em] text-[var(--hm-text)] min-[1700px]:text-[9.5px]">
           <span className="min-w-0 truncate" title={title}>{title}</span>
         </div>
         {hw ? (
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          <div className="grid grid-cols-1 md:grid-cols-3">
             {hwCols.map((c, i) => {
               const v = typeof c.mm === 'number' && isFinite(c.mm) ? c.mm : null;
               const Icon = conditionFor(v ?? 0, 0).Icon;
               const tone = cellTone(c.level, i === 0);
               return (
                 <div key={c.label} title={LEVEL_NAME[c.level] || undefined} className={`${cellCls} ${tone.cell} ${i > 0 && !c.level ? 'border-l border-[var(--hm-line)]' : ''}`}>
-                  <span className="text-[11px] min-[1700px]:text-[12.5px] font-extrabold uppercase tracking-wide">{c.label}</span>
-                  <span className={`text-[9.5px] min-[1700px]:text-[11px] ${tone.sub}`}>{c.sub}</span>
-                  <Icon className={`my-0.5 h-6 w-6 min-[1700px]:h-7 min-[1700px]:w-7 ${tone.icon}`} strokeWidth={1.4} />
-                  <span className="text-[12.5px] min-[1700px]:text-[14px] font-extrabold">{v === null ? 'N/D' : compactMm(v)}</span>
+                  <span className="text-[9px] md:text-[11px] min-[1700px]:text-[12.5px] font-extrabold uppercase tracking-wide">{c.label}</span>
+                  <span className={`text-[7.5px] md:text-[9.5px] min-[1700px]:text-[11px] ${tone.sub}`}>{c.sub}</span>
+                  <Icon className={`h-3 w-3 md:my-0.5 md:h-6 md:w-6 min-[1700px]:h-7 min-[1700px]:w-7 ${tone.icon}`} strokeWidth={1.4} />
+                  <span className="text-[9.5px] md:text-[12.5px] min-[1700px]:text-[14px] font-extrabold">{v === null ? 'N/D' : compactMm(v)}</span>
                 </div>
               );
             })}
           </div>
         ) : (
-          <div className="grid" style={{ gridTemplateColumns: `repeat(${few.length}, minmax(0, 1fr))` }}>
+          <div className={`grid grid-cols-1 ${few.length >= 3 ? 'md:grid-cols-3' : few.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-1'}`}>
             {few.map((d, i) => {
               const c = dayCondition(d);
               const level = rainLevel(d.rainSumMm, 'day');
               const tone = cellTone(level, i === 0);
               return (
                 <div key={d.dateKey} title={LEVEL_NAME[level] || undefined} className={`${cellCls} ${tone.cell}`}>
-                  <span className="text-[11px] min-[1700px]:text-[12.5px] font-extrabold uppercase tracking-wide">{dayName(d, i)}</span>
-                  <span className={`text-[9.5px] min-[1700px]:text-[11px] ${tone.sub}`}>{d.dateLabel}</span>
-                  <c.Icon className={`my-0.5 h-6 w-6 min-[1700px]:h-7 min-[1700px]:w-7 ${tone.icon}`} strokeWidth={1.4} />
-                  <span className="text-[12.5px] min-[1700px]:text-[14px] font-extrabold">{compactMm(d.rainSumMm)}</span>
+                  <span className="text-[9px] md:text-[11px] min-[1700px]:text-[12.5px] font-extrabold uppercase tracking-wide">{dayName(d, i)}</span>
+                  <span className={`text-[7.5px] md:text-[9.5px] min-[1700px]:text-[11px] ${tone.sub}`}>{d.dateLabel}</span>
+                  <c.Icon className={`h-3 w-3 md:my-0.5 md:h-6 md:w-6 min-[1700px]:h-7 min-[1700px]:w-7 ${tone.icon}`} strokeWidth={1.4} />
+                  <span className="text-[9.5px] md:text-[12.5px] min-[1700px]:text-[14px] font-extrabold">{compactMm(d.rainSumMm)}</span>
                 </div>
               );
             })}

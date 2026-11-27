@@ -15,8 +15,8 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 
 // Ícone de lupa do modelo (anel + cabo)
 const SearchGlyph: React.FC = () => (
-  <span aria-hidden="true" className="relative block w-[26px] h-[26px] border-4 border-current rounded-full">
-    <span className="absolute w-1 h-3 bg-current -left-1.5 -bottom-[11px] rotate-45 rounded-sm" />
+  <span aria-hidden="true" className="relative block w-[19px] h-[19px] border-[3px] sm:w-[26px] sm:h-[26px] sm:border-4 border-current rounded-full">
+    <span className="absolute w-[3px] h-2 sm:w-1 sm:h-3 bg-current -left-1 sm:-left-1.5 -bottom-[8px] sm:-bottom-[11px] rotate-45 rounded-sm" />
   </span>
 );
 
@@ -91,7 +91,7 @@ export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity
   const canSearch = !!onSelectCity && searchable.length > 0;
 
   return (
-    <div ref={boxRef} className={`bg-[rgb(var(--hero-top))] text-[var(--hm-text)] relative flex items-center gap-5 sm:gap-7 py-5 sm:py-[26px] px-5 sm:px-9`}>
+    <div ref={boxRef} className={`bg-[rgb(var(--hero-top))] text-[var(--hm-text)] relative flex items-center gap-3.5 sm:gap-7 py-3 sm:py-[26px] px-4 sm:px-9`}>
       <button
         type="button"
         onClick={() => (open ? close() : setOpen(true))}
@@ -104,7 +104,7 @@ export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity
       >
         <SearchGlyph />
       </button>
-      <span aria-hidden="true" className="w-px h-12 bg-[#4A535E] shrink-0" />
+      <span aria-hidden="true" className="w-px h-8 sm:h-12 bg-[#4A535E] shrink-0" />
 
       {open ? (
         <div className="flex-1 min-w-0 flex items-center gap-3">
@@ -133,12 +133,12 @@ export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity
           </button>
         </div>
       ) : (
-        <h1 className="m-0 text-[32px] sm:text-[50px] font-black tracking-[-0.03em] leading-[1.15] truncate notranslate" translate="no">
+        <h1 className="m-0 text-[23px] max-md:pr-[82px] sm:text-[50px] font-black tracking-[-0.03em] leading-[1.15] truncate notranslate" translate="no">
           {selectedCity.name}, RS
         </h1>
       )}
 
-      {!open && right && <div className="absolute z-20 right-3 top-[62%] min-[1700px]:top-[68%] hidden -translate-y-1/2 md:block sm:right-6">{right}</div>}
+      {!open && right && <div className="absolute z-20 right-3.5 top-1 md:right-6 md:top-[62%] min-[1700px]:md:top-[68%] md:-translate-y-1/2">{right}</div>}
 
       {open && norm(query) !== '' && (
         <ul
