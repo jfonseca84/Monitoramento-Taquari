@@ -44,16 +44,15 @@ const BASIN_FILES: Record<'taquari' | 'guaiba', { outline: string; rios: string;
 const EDGE = '#CFE3F3'; // contorno da bacia: claro e discreto, para não se confundir com o azul dos rios
 
 // Card de dados e legenda: mesmas medidas e posição do mapa antigo (BasinMap.tsx)
-const cardWidthFor = (mapW: number) => Math.min(280, Math.max(222, mapW * 0.79));
-const cardFontFor = (mapW: number) => Math.min(11.3, Math.max(9.8, mapW / 30));
+const cardWidthFor = (mapW: number) => Math.min(212, Math.max(176, mapW * 0.6));
+const cardFontFor = (mapW: number) => Math.min(9, Math.max(8, mapW / 37));
 const LEGEND_H = 16;
 const CARD_MIN_H_CHUVA = 760; // na aba de chuva, em mapa mais baixo (notebook) o card sai: os dados já estão na tela central
 const PLAYER_RESERVE = 140; // altura reservada no rodapé da aba de chuva (opções + barra de tempo)
 const CARD_GAP = 34; // folga entre a legenda e o card
-const CARD_TOP_RATIO = 0.68; // medido no mapa antigo: o card começava a ~68% da altura
-const CARD_BOTTOM_MIN = 36; // e nunca mais perto que 36 px da base
+const CARD_TOP_RATIO = 0.82; // o card começa a ~82% da altura (mais baixo que no mapa antigo, que usava 68%, porque o card ficou menor)
+const CARD_BOTTOM_MIN = 10; // e nunca mais perto que 10 px da base
 const LEGEND_ITEMS = [
-  { k: 'normal', label: 'Normal' },
   { k: 'atencao', label: 'Atenção' },
   { k: 'alerta', label: 'Alerta' },
   { k: 'inundacao', label: 'Inundação' }
