@@ -18,4 +18,9 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-
+// Serviço do aplicativo (instalação e avisos no celular; não guarda nada em cache)
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

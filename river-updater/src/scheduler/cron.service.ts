@@ -1,3 +1,4 @@
+import { PushService } from '../services/push.service.js';
 import cron, { ScheduledTask } from 'node-cron';
 import { LoggerService } from '../logs/logger.service.js';
 import { RiverCollector } from '../collectors/river.collector.js';
@@ -122,6 +123,9 @@ export class CronService {
       } catch (cacheErr: any) {
         LoggerService.warn('SYNC', `Erro ao renovar cache pós-coleta: ${cacheErr?.message || cacheErr}`);
       }
+
+      // Avisos no celular: confere mudança de situação do rio e chuva forte (nunca derruba o ciclo; sem as chaves VAPID não faz nada)
+      PushService.checkAndNotify().catch(() => undefined);
 
       this.isExecuting = false;
       return result;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, MapPin, X } from 'lucide-react';
 import { City } from '../types';
 import { findCityForPosition, getPosition, LocatedCity, MAX_DISTANCE_KM } from '../lib/geoCity';
@@ -13,13 +13,29 @@ interface LocationPromptProps {
 type Phase = 'idle' | 'loading' | 'done' | 'outside' | 'denied' | 'error';
 
 const PREF_KEY = 'nrt_geo_pref'; // 'dismissed' = tocou em "Agora não"; 'done' = já abriu na cidade dele
-const SESSION_KEY = 'nrt_geo_auto'; // tentativa automática só uma vez por sessão
+const HOME_KEY = 'nrt_home_city'; // cidade em que o site abre neste aparelho (slug); 'default' = usar a cidade padrão. Depois de gravada, a posição NUNCA é consultada de novo
+let homeApplied = false; // a cidade guardada é aplicada uma vez por abertura do site (não volta a mudar a cidade quando a pessoa troca de aba)
+let flowStarted = false; // o fluxo de localização roda uma vez por abertura do site
 
 const readPref = (): string | null => {
   try {
     return localStorage.getItem(PREF_KEY);
   } catch {
     return null;
+  }
+};
+const readHome = (): string | null => {
+  try {
+    return localStorage.getItem(HOME_KEY);
+  } catch {
+    return null;
+  }
+};
+const writeHome = (v: string) => {
+  try {
+    localStorage.setItem(HOME_KEY, v);
+  } catch {
+    /* sem armazenamento: o aviso só volta na próxima visita */
   }
 };
 const writePref = (v: string) => {
@@ -35,43 +51,60 @@ export const LocationPrompt: React.FC<LocationPromptProps> = ({ cities, onLocate
   const [phase, setPhase] = useState<Phase>('idle');
   const [visible, setVisible] = useState(false);
   const [result, setResult] = useState<LocatedCity | null>(null);
-  const autoTried = useRef(false);
 
-  const locate = useCallback(async () => {
-    setVisible(true);
-    setPhase('loading');
+  // silent: tentativa única sem aviso na tela, para quem já tinha liberado a localização antes de a cidade passar a ser guardada
+  const locate = useCallback(async (silent = false) => {
+    if (!silent) {
+      setVisible(true);
+      setPhase('loading');
+    }
     try {
       const pos = await getPosition();
       const found = await findCityForPosition(pos.coords.latitude, pos.coords.longitude, cities);
+      writePref('done');
       if (!found) {
-        setPhase('outside');
-        writePref('done');
+        writeHome('default');
+        if (!silent) setPhase('outside');
         return;
       }
-      setResult(found);
+      writeHome(found.city.slug); // a partir daqui o site sempre abre nesta cidade, sem checar onde a pessoa está
       onLocated(found.city);
+      if (silent) return;
+      setResult(found);
       setPhase('done');
-      writePref('done');
       window.setTimeout(() => setVisible(false), 3500); // "Abrimos na sua cidade": fecha sozinho
     } catch (e: any) {
       if (e && e.code === 1) {
-        setPhase('denied'); // 1 = permissão negada
-        writePref('dismissed');
+        writePref('dismissed'); // 1 = permissão negada
+        if (!silent) setPhase('denied');
       } else {
-        setPhase('error');
+        if (silent) writeHome('default'); // não insiste em toda abertura
+        else setPhase('error');
       }
     }
   }, [cities, onLocated]);
 
   // Só celular e tablet, com as estações já carregadas
   useEffect(() => {
-    if (!enabled || cities.length === 0 || autoTried.current) return;
-    if (typeof window === 'undefined' || !window.matchMedia('(max-width: 1023px)').matches) return;
-    autoTried.current = true;
+    if (!enabled || cities.length === 0 || typeof window === 'undefined' || !window.matchMedia('(max-width: 1023px)').matches) return;
+    // 1) Já existe uma cidade guardada neste aparelho: abre nela (só quando o endereço é o da página inicial) e não pergunta nem consulta a posição
+    const home = readHome();
+    if (home) {
+      if (!homeApplied) {
+        homeApplied = true;
+        if (home !== 'default' && window.location.pathname === '/') {
+          const c = cities.find((x) => x.slug === home);
+          if (c) onLocated(c);
+        }
+      }
+      return;
+    }
+    // 2) Ainda não há cidade guardada: o fluxo roda uma vez por abertura do site
+    if (flowStarted) return;
+    flowStarted = true;
     if (!('geolocation' in navigator)) return;
     const pref = readPref();
     if (pref === 'dismissed') return;
-    // Se o usuário já liberou a localização antes, abre direto na cidade dele (uma vez por sessão); senão, mostra o convite
     const perms: any = (navigator as any).permissions;
     const askInvite = () => {
       if (pref !== 'done') {
@@ -83,25 +116,15 @@ export const LocationPrompt: React.FC<LocationPromptProps> = ({ cities, onLocate
       perms
         .query({ name: 'geolocation' })
         .then((st: { state: string }) => {
-          if (st.state === 'granted') {
-            let already = false;
-            try {
-              already = sessionStorage.getItem(SESSION_KEY) === '1';
-              sessionStorage.setItem(SESSION_KEY, '1');
-            } catch {
-              /* ignora */
-            }
-            if (!already) locate();
-          } else if (st.state === 'prompt') {
-            askInvite();
-          }
+          if (st.state === 'granted') locate(pref === 'done'); // quem já tinha concluído antes: uma tentativa silenciosa para guardar a cidade
+          else if (st.state === 'prompt') askInvite();
           // 'denied': não insiste
         })
         .catch(askInvite);
     } else {
       askInvite();
     }
-  }, [cities, locate, enabled]);
+  }, [cities, locate, enabled, onLocated]);
 
   if (!visible) return null;
 
@@ -135,7 +158,7 @@ export const LocationPrompt: React.FC<LocationPromptProps> = ({ cities, onLocate
         <p className="m-0 text-[14px] leading-relaxed text-[#D5D9DD]">{text}</p>
         {phase === 'idle' && (
           <div className="mt-5 flex flex-col gap-2">
-            <button type="button" onClick={locate} className="rounded-lg bg-white text-[#2B333D] px-4 py-3 text-sm font-extrabold cursor-pointer">
+            <button type="button" onClick={() => locate()} className="rounded-lg bg-white text-[#2B333D] px-4 py-3 text-sm font-extrabold cursor-pointer">
               Usar minha localização
             </button>
             <button type="button" onClick={close} className="rounded-lg px-4 py-2.5 text-sm font-semibold text-[#B4B9BF] cursor-pointer">

@@ -16,6 +16,7 @@ import { sendRainTile } from './services/rain-http.js';
 import { RainGridService } from './services/rain-grid.service.js';
 import { RainRadarService } from './services/rain-radar.service.js';
 import { AlertService } from './services/alert.service.js';
+import { PushService } from './services/push.service.js';
 import { MonitorService } from './services/monitor.service.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
@@ -58,6 +59,7 @@ const MIME_TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.xml': 'application/xml; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 // Disparo manual de coleta: só administradores logados. O painel envia o token da sessão do Supabase
@@ -206,7 +208,7 @@ function startHttpServer() {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat'))) {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe'))) {
       res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Allow: 'GET, HEAD, OPTIONS' });
       res.end(JSON.stringify({ error: 'Método não permitido' }));
       return;
@@ -317,6 +319,47 @@ function startHttpServer() {
         });
         return;
       }
+    }
+
+    // Avisos no celular (sem cadastro): chave pública, inscrever e cancelar. Respostas nunca ficam em cache.
+    if (pathname === '/api/push/key' && req.method === 'GET') {
+      const key = PushService.publicKey();
+      res.writeHead(key ? 200 : 503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(key ? { publicKey: key } : { error: 'Avisos ainda não estão ativados' }));
+      return;
+    }
+    if ((pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe') && req.method === 'POST') {
+      let body = '';
+      let tooBig = false;
+      req.on('data', (chunk) => {
+        if (tooBig) return;
+        body += chunk;
+        if (body.length > 4096) {
+          tooBig = true;
+          res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' });
+          res.end(JSON.stringify({ error: 'Pedido grande demais' }));
+          req.destroy();
+        }
+      });
+      req.on('end', async () => {
+        if (tooBig) return;
+        const send = (status: number, data: unknown) => {
+          res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify(data));
+        };
+        try {
+          const input = JSON.parse(body || '{}');
+          if (pathname === '/api/push/subscribe') {
+            const r = await PushService.subscribe(input);
+            if ('error' in r) send(r.status, { error: r.error }); else send(200, { ok: true });
+          } else {
+            send(200, { ok: await PushService.unsubscribe(input?.endpoint) });
+          }
+        } catch {
+          send(400, { error: 'Pedido inválido' });
+        }
+      });
+      return;
     }
 
     // Época dos dados em cache: o navegador pergunta só por ela a cada ciclo e busca o conteúdo apenas quando ela muda. Nunca guardada em cache.
@@ -677,7 +720,7 @@ function startHttpServer() {
             'ETag': `"${stats.size}-${stats.mtime.getTime()}"`,
           };
 
-          if (forceHtmlPolicy || pathname === '/index.html' || ext === '.html' || pathname === '/sitemap.xml' || pathname === '/robots.txt') {
+          if (forceHtmlPolicy || pathname === '/index.html' || ext === '.html' || pathname === '/sitemap.xml' || pathname === '/robots.txt' || pathname === '/sw.js' || pathname === '/manifest.webmanifest') {
             headers['Cache-Control'] = 'public, max-age=0, must-revalidate';
           } else if (pathname.startsWith('/assets/') || ['.js', '.css', '.woff2', '.woff', '.ttf', '.wasm'].includes(ext)) {
             headers['Cache-Control'] = 'public, max-age=31536000, immutable';

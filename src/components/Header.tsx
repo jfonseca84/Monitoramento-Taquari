@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Lock, Menu, Moon, Pencil, Sun, X } from 'lucide-react';
+import { Bell, Lock, Menu, Moon, Pencil, Sun, X } from 'lucide-react';
+import { OPEN_PUSH_PANEL_EVENT } from '../lib/pushAlerts';
 import { ConnectionStatusType } from '../lib/supabase';
 import { useVisualEditor } from '../context/VisualEditorContext';
 import { CENTRO_ANALISES_ENABLED } from './homeTheme';
@@ -299,6 +300,17 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="hidden sm:inline">{isEditMode ? 'Sair da Edição' : 'Editar'}</span>
           </button>
         )}
+
+        {/* Avisos no celular (sem cadastro): abre o painel para escolher cidade e tipos de aviso */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event(OPEN_PUSH_PANEL_EVENT))}
+          title="Avisos no celular"
+          aria-label="Avisos no celular"
+          className="w-8 h-8 flex items-center justify-center text-[#1B222B] dark:text-white rounded-md cursor-pointer hover:bg-[#EEF0F3] dark:hover:bg-[#3A434E]"
+        >
+          <Bell className="w-4 h-4" />
+        </button>
 
         {/* Tema: o visitante escolhe entre escuro e claro (a escolha fica salva no navegador) */}
         <button
