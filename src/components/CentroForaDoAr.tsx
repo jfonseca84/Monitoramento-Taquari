@@ -68,20 +68,21 @@ const CSS = `
 /** O mesmo ícone "Dados" do menu do Centro de Análises (disco gravando, com o anel ciano girando), em tamanho grande */
 function Database({ color }: { color: string }) {
   return (
-    <div className="relative flex h-full min-h-[110px] w-[96px] shrink-0 items-center justify-center">
+    <div className="relative flex shrink-0 flex-col items-center justify-center gap-1.5">
 
-      <span className="relative flex h-[84px] w-[84px] items-center justify-center" aria-hidden>
+      <span className="relative flex h-[96px] w-[96px] items-center justify-center [@media(max-height:700px)]:h-[76px] [@media(max-height:700px)]:w-[76px]" aria-hidden>
         <span className="absolute inset-0 rounded-full"
           style={{
             animation: 'cfa-spin 1.6s linear infinite',
             background: 'conic-gradient(from 0deg, transparent 0 25%, rgba(34,211,238,0.45) 60%, #22D3EE 100%)',
-            WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px))',
-            mask: 'radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px))',
+            WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5.5px))',
+            mask: 'radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5.5px))',
           }} />
-        <span className="flex h-[58px] w-[58px] items-center justify-center rounded-full bg-[#22D3EE]/20 text-[#22D3EE]">
-          <HardDriveDownload className="h-[30px] w-[30px]" strokeWidth={2.3} />
+        <span className="flex h-[66px] w-[66px] items-center justify-center rounded-full bg-[#22D3EE]/20 text-[#22D3EE] [@media(max-height:700px)]:h-[52px] [@media(max-height:700px)]:w-[52px]">
+          <HardDriveDownload className="h-[36px] w-[36px] [@media(max-height:700px)]:h-[28px] [@media(max-height:700px)]:w-[28px]" strokeWidth={2.3} />
         </span>
       </span>
+      <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-cyan-200/80">Gravando<span style={{ animation: 'cfa-blink 1s steps(1) infinite' }}>_</span></span>
     </div>
   );
 }
@@ -147,7 +148,8 @@ export const CentroForaDoAr: React.FC<{ cities?: any[]; damFlows?: DamFlow[] }> 
         {/* feixe de luz que passa devagar pelo cartão */}
         <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/2 opacity-[.07]" style={{ background: 'linear-gradient(90deg,transparent,#fff,transparent)', animation: 'cfa-scan 7s linear infinite' }} />
 
-        <div className="relative px-5 pb-[clamp(12px,2.4vh,28px)] pt-[clamp(16px,2.8vh,36px)] [@media(max-height:700px)]:pb-2.5 [@media(max-height:700px)]:pt-3 sm:px-8">
+        <div className="relative flex items-center justify-between gap-4 px-5 pb-[clamp(12px,2.4vh,28px)] pt-[clamp(16px,2.8vh,36px)] [@media(max-height:700px)]:pb-2.5 [@media(max-height:700px)]:pt-3 sm:px-8">
+          <div className="min-w-0">
           <div className="cfa-rise inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-cyan-300/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.14em] text-cyan-200">
             <span className="h-2 w-2 rounded-full bg-cyan-300" style={{ animation: 'cfa-pulse 1.4s ease-in-out infinite' }} />
             Coletando e gravando dados agora
@@ -159,11 +161,13 @@ export const CentroForaDoAr: React.FC<{ cities?: any[]; damFlows?: DamFlow[] }> 
             Estamos reunindo e guardando as leituras dos rios, a chuva medida, as vazões, as barragens e as previsões de cada rodada.
             Quanto mais dados guardados, melhores e mais confiáveis ficam as análises. Os painéis abrem quando estiverem prontos.
           </p>
+          </div>
+          <div className="hidden shrink-0 sm:block sm:mr-[clamp(16px,5.2vw,100px)]"><Database color="#22D3EE" /></div>
         </div>
 
         <div className="relative grid grid-cols-1 border-t border-white/10 lg:flex-1 lg:grid-cols-2">
           {/* Fluxo: fontes de dados -> arquivo */}
-          <div className="flex flex-col justify-center px-5 py-3 [@media(max-height:700px)]:py-2 sm:px-8 lg:border-r lg:border-white/10">
+          <div className="flex flex-col justify-center py-3 pl-5 pr-2 [@media(max-height:700px)]:py-2 sm:pl-8 sm:pr-2 lg:border-r lg:border-white/10">
             <div className="flex items-stretch gap-2">
               <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 lg:gap-[clamp(6px,1.7vh,20px)] [@media(max-height:700px)]:lg:gap-1.5">
                 {perSource.map((s, i) => (
@@ -179,10 +183,6 @@ export const CentroForaDoAr: React.FC<{ cities?: any[]; damFlows?: DamFlow[] }> 
                   </div>
                 ))}
               </div>
-              <Database color="#22D3EE" />
-            </div>
-            <div className="mt-1 flex items-center justify-end gap-1 pr-1 text-[11px] font-bold uppercase tracking-[0.12em] text-cyan-200/80">
-              Gravando<span style={{ animation: 'cfa-blink 1s steps(1) infinite' }}>_</span>
             </div>
           </div>
 
