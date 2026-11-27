@@ -12,7 +12,7 @@ const isIos = (): boolean => {
   const ua = navigator.userAgent;
   return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator as any).maxTouchPoints > 1);
 };
-const isStandalone = (): boolean =>
+export const isStandalone = (): boolean =>
   typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true);
 
 /** O navegador sabe receber avisos? (No iPhone só funciona com o site instalado na Tela de Início.) */
@@ -96,3 +96,18 @@ export async function disablePush(): Promise<boolean> {
 }
 
 export const OPEN_PUSH_PANEL_EVENT = 'open-push-panel';
+
+// Convite automático dentro do aplicativo instalado: se a pessoa disser "agora não", só voltamos a perguntar depois de 14 dias
+const ASKED_KEY = 'nrt_push_asked';
+const ASK_AGAIN_DAYS = 14;
+export const pushAskedRecently = (): boolean => {
+  try {
+    const t = Number(localStorage.getItem(ASKED_KEY));
+    return Number.isFinite(t) && t > 0 && Date.now() - t < ASK_AGAIN_DAYS * 24 * 3600 * 1000;
+  } catch {
+    return false;
+  }
+};
+export const markPushAsked = () => {
+  try { localStorage.setItem(ASKED_KEY, String(Date.now())); } catch { /* ignora */ }
+};

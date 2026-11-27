@@ -36,7 +36,7 @@ import { ManchaPanel } from './components/ManchaPanel';
 import { HomeBottomNav } from './components/HomeBottomNav';
 import { LocationPrompt } from './components/LocationPrompt';
 import { InstallPrompt } from './components/InstallPrompt';
-import { PushAlertsPanel } from './components/PushAlertsPanel';
+import { PushAlertsPanel, PushAutoPrompt } from './components/PushAlertsPanel';
 import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
 import { getCityThresholds } from './data/cityThresholds';
 const FloodMapView = React.lazy(() => import('./components/FloodMapView').then((m) => ({ default: m.FloodMapView })));
@@ -499,6 +499,7 @@ export default function App() {
 
       {/* Avisos no celular: painel aberto pelo sino do cabeçalho */}
       <PushAlertsPanel cities={cities} selectedCity={selectedCity} />
+      {activeTab === 'inicio' && !notFound && cities.length > 0 && <PushAutoPrompt enabled />}
 
       {/* Celular/tablet: convite para instalar o site como aplicativo na tela inicial */}
       {activeTab === 'inicio' && !notFound && <InstallPrompt enabled />}
