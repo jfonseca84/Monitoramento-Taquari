@@ -5,6 +5,7 @@ import { fetchWeatherForecast, fetchLatestWeatherReading, fetchWeatherBundle, fe
 import { Loader2, CloudRain, CloudDrizzle, Cloud, CloudSun, CloudMoon, Sun, Moon, Droplet, History, CalendarDays, Clock, Mountain, Sprout, TrendingUp, TrendingDown, Minus, LucideIcon } from 'lucide-react';
 import { SECTION_PAD, basinOfCity } from './homeTheme';
 import { buildForecastOutlook, trendOfRate, ModelsInput } from '../lib/forecastOutlook';
+import { fetchHeadwaterRain, HeadwaterRainSummary } from '../data/headwaterRainData';
 
 interface CityWeatherForecastProps {
   selectedCity: City;
@@ -129,6 +130,29 @@ const fmtMm = (v: number) => v.toFixed(1).replace('.', ',');
 // Chuva do dia no cartão pequeno: 0 mm, "<1 mm" ou o total (uma casa abaixo de 10 mm)
 const compactMm = (v: number) => (!(v > 0) ? '0 mm' : v < 1 ? '<1 mm' : `${v < 10 ? fmtMm(v) : Math.round(v)} mm`);
 
+const HEADWATER_SLIDES_MAX = 6; // no máximo 6 cabeceiras no giro, as de situação mais séria e depois as com mais chuva nas últimas 24 h
+const HEADWATER_SLIDE_MS = 6000;
+
+// Aviso de chuva forte no cartão pequeno (referência: níveis de aviso de chuva intensa do INMET): 0 = normal, 1 = atenção (laranja), 2 = alerta (vermelho)
+const RAIN_ALERT = {
+  hour: [20, 40],   // mm em 1 hora
+  day: [50, 100],   // mm em um dia (medido nas últimas 24 h ou previsto para o dia)
+  d72: [100, 200]   // mm previstos em 72 h
+} as const;
+type RainKind = keyof typeof RAIN_ALERT;
+const rainLevel = (mm: number | null | undefined, kind: RainKind): 0 | 1 | 2 => {
+  if (typeof mm !== 'number' || !isFinite(mm)) return 0;
+  const [a, b] = RAIN_ALERT[kind];
+  return mm >= b ? 2 : mm >= a ? 1 : 0;
+};
+const LEVEL_NAME = ['', 'Atenção: chuva forte', 'Alerta: chuva muito forte'];
+// Cores da célula: vermelho (alerta) e laranja (atenção) valem mais que o destaque escuro do primeiro dia
+const cellTone = (level: 0 | 1 | 2, active: boolean) =>
+  level === 2 ? { cell: 'bg-[#C0392B] text-white', sub: 'text-white/80', icon: 'text-white' }
+  : level === 1 ? { cell: 'bg-[#D9770A] text-white', sub: 'text-white/80', icon: 'text-white' }
+  : active ? { cell: 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]', sub: 'text-[color-mix(in_srgb,var(--hm-sel-text)_65%,transparent)]', icon: 'text-[var(--hm-sel-text)]' }
+  : { cell: '', sub: 'text-[var(--hm-muted)]', icon: 'text-[var(--hm-muted)]' };
+
 export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ selectedCity, cities = [], compact = false }) => {
   const [rows, setRows] = useState<WeatherForecastRow[]>([]);
   const [reading, setReading] = useState<WeatherReadingRow | null>(null);
@@ -137,6 +161,34 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   const [headRain, setHeadRain] = useState<HeadwaterRain | null>(null);
   const [modelsData, setModelsData] = useState<WeatherModelsBundle | null>(null);
   const refreshTick = useRefreshTick();
+  // Cartão pequeno do cabeçalho: além da cidade escolhida, passa pelas cabeceiras da bacia onde está chovendo (ou previsto chover)
+  const [hwRain, setHwRain] = useState<HeadwaterRainSummary[]>([]);
+  const [slide, setSlide] = useState(0);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (!compact) return;
+    let alive = true;
+    const load = () => { fetchHeadwaterRain().then((d) => { if (alive && d.length) setHwRain(d); }); };
+    load();
+    const t = setInterval(load, 5 * 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [compact]);
+  const severity = (h: HeadwaterRainSummary) => Math.max(rainLevel(h.rain1h, 'hour'), rainLevel(h.rain24h, 'day'), rainLevel(h.forecast72h, 'd72'));
+  const rainySlides = useMemo(
+    () => hwRain
+      .filter((h) => (h.rain1h ?? 0) > 0 || (h.rain24h ?? 0) >= 0.5 || (h.forecast72h ?? 0) >= 5)
+      .sort((a, b) => severity(b) - severity(a) || (b.rain24h ?? 0) - (a.rain24h ?? 0) || (b.forecast72h ?? 0) - (a.forecast72h ?? 0))
+      .slice(0, HEADWATER_SLIDES_MAX),
+    [hwRain]
+  );
+  const slideCount = 1 + rainySlides.length;
+  useEffect(() => { setSlide(0); }, [selectedCity?.id]);
+  useEffect(() => {
+    if (!compact || slideCount < 2 || paused) return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(() => setSlide((x) => (x + 1) % slideCount), HEADWATER_SLIDE_MS);
+    return () => clearInterval(t);
+  }, [compact, slideCount, paused]);
   // Chaves já carregadas: a cada batida de atualização a tela NÃO é limpa (só troca o dado quando a busca devolve algo)
   const headLoadedKey = useRef('');
   const modelsLoadedKey = useRef('');
@@ -453,20 +505,63 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   if (compact) {
     if (loading || !days.length) return null;
     const few = days.slice(0, 3);
+    const cur = slide < slideCount ? slide : 0;
+    const hw = cur > 0 ? rainySlides[cur - 1] : null;
+    const title = hw ? hw.name : selectedCity.name;
+    const cellCls = 'flex flex-col items-center gap-px px-0.5 pb-2 pt-2 min-[1700px]:gap-0.5 min-[1700px]:pb-2.5 min-[1700px]:pt-2.5';
+    const hwCols = hw
+      ? [
+          { label: 'Agora', sub: 'última hora', mm: hw.rain1h, level: rainLevel(hw.rain1h, 'hour') },
+          { label: '24 h', sub: 'medido', mm: hw.rain24h, level: rainLevel(hw.rain24h, 'day') },
+          { label: '72 h', sub: 'previsão', mm: hw.forecast72h, level: rainLevel(hw.forecast72h, 'd72') }
+        ]
+      : [];
     return (
-      <div role="group" aria-label="Previsão dos próximos dias" className="grid w-[236px] min-[1700px]:w-[276px] overflow-hidden rounded-md min-[1700px]:rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]" style={{ gridTemplateColumns: `repeat(${few.length}, minmax(0, 1fr))` }}>
-        {few.map((d, i) => {
-          const c = dayCondition(d);
-          const active = i === 0;
-          return (
-            <div key={d.dateKey} className={`flex flex-col items-center gap-px px-0.5 pb-2 pt-2 min-[1700px]:gap-0.5 min-[1700px]:pb-2.5 min-[1700px]:pt-2.5 ${active ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : ''}`}>
-              <span className="text-[11px] min-[1700px]:text-[12.5px] font-extrabold uppercase tracking-wide">{dayName(d, i)}</span>
-              <span className={`text-[9.5px] min-[1700px]:text-[11px] ${active ? 'text-[color-mix(in_srgb,var(--hm-sel-text)_65%,transparent)]' : 'text-[var(--hm-muted)]'}`}>{d.dateLabel}</span>
-              <c.Icon className={`my-0.5 h-6 w-6 min-[1700px]:h-7 min-[1700px]:w-7 ${active ? 'text-[var(--hm-sel-text)]' : 'text-[var(--hm-muted)]'}`} strokeWidth={1.4} />
-              <span className="text-[12.5px] min-[1700px]:text-[14px] font-extrabold">{compactMm(d.rainSumMm)}</span>
-            </div>
-          );
-        })}
+      <div
+        role="group"
+        aria-label={hw ? `Chuva na cabeceira ${hw.name}` : 'Previsão dos próximos dias'}
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        onFocus={() => setPaused(true)}
+        onBlur={() => setPaused(false)}
+        className="relative w-[236px] min-[1700px]:w-[276px] overflow-hidden rounded-md min-[1700px]:rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]"
+      >
+        <div className="flex items-center justify-center border-b border-[var(--hm-line)] bg-[var(--hm-b)] px-1.5 py-[3px] text-[8.5px] font-extrabold uppercase tracking-[0.06em] text-[var(--hm-text)] min-[1700px]:text-[9.5px]">
+          <span className="min-w-0 truncate" title={title}>{title}</span>
+        </div>
+        {hw ? (
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+            {hwCols.map((c, i) => {
+              const v = typeof c.mm === 'number' && isFinite(c.mm) ? c.mm : null;
+              const Icon = conditionFor(v ?? 0, 0).Icon;
+              const tone = cellTone(c.level, i === 0);
+              return (
+                <div key={c.label} title={LEVEL_NAME[c.level] || undefined} className={`${cellCls} ${tone.cell} ${i > 0 && !c.level ? 'border-l border-[var(--hm-line)]' : ''}`}>
+                  <span className="text-[11px] min-[1700px]:text-[12.5px] font-extrabold uppercase tracking-wide">{c.label}</span>
+                  <span className={`text-[9.5px] min-[1700px]:text-[11px] ${tone.sub}`}>{c.sub}</span>
+                  <Icon className={`my-0.5 h-6 w-6 min-[1700px]:h-7 min-[1700px]:w-7 ${tone.icon}`} strokeWidth={1.4} />
+                  <span className="text-[12.5px] min-[1700px]:text-[14px] font-extrabold">{v === null ? 'N/D' : compactMm(v)}</span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${few.length}, minmax(0, 1fr))` }}>
+            {few.map((d, i) => {
+              const c = dayCondition(d);
+              const level = rainLevel(d.rainSumMm, 'day');
+              const tone = cellTone(level, i === 0);
+              return (
+                <div key={d.dateKey} title={LEVEL_NAME[level] || undefined} className={`${cellCls} ${tone.cell}`}>
+                  <span className="text-[11px] min-[1700px]:text-[12.5px] font-extrabold uppercase tracking-wide">{dayName(d, i)}</span>
+                  <span className={`text-[9.5px] min-[1700px]:text-[11px] ${tone.sub}`}>{d.dateLabel}</span>
+                  <c.Icon className={`my-0.5 h-6 w-6 min-[1700px]:h-7 min-[1700px]:w-7 ${tone.icon}`} strokeWidth={1.4} />
+                  <span className="text-[12.5px] min-[1700px]:text-[14px] font-extrabold">{compactMm(d.rainSumMm)}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }
