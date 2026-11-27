@@ -116,11 +116,13 @@ export class AnalysisService {
     return cached(`station:${cityId}:${days}`, 3 * 60 * 1000, async () => {
       const client = SupabaseService.getClient();
       const since = sinceIso(days);
-      const [levels, weather, flow] = await Promise.all([
-        paged((f, t) => client.from('river_levels').select('recorded_at, level, trend, rate_of_change, source_origin').eq('city_id', cityId).gte('recorded_at', since).order('recorded_at', { ascending: true }).range(f, t)),
-        paged((f, t) => client.from('weather_readings').select('recorded_at, precipitation_mm, rain_1h_mm, rain_6h_mm, rain_24h_mm, rain_72h_mm, rain_7d_mm, soil_moisture_0_1cm, soil_moisture_1_3cm, soil_moisture_3_9cm, soil_moisture_9_27cm, source').eq('city_id', cityId).gte('recorded_at', since).order('recorded_at', { ascending: true }).range(f, t)),
-        paged((f, t) => client.from('river_flow_readings').select('recorded_at, vazao_m3s, nivel_m, chuva_mm').eq('city_id', cityId).gte('recorded_at', since).order('recorded_at', { ascending: true }).range(f, t)),
+      // Mais recentes primeiro: se o limite de páginas estourar (as leituras antigas da niveldosrios, descartadas abaixo, ocupam muitas linhas), o que se perde são as mais ANTIGAS, nunca as de agora.
+      const [levelsDesc, weatherDesc, flowDesc] = await Promise.all([
+        paged((f, t) => client.from('river_levels').select('recorded_at, level, trend, rate_of_change, source_origin').eq('city_id', cityId).gte('recorded_at', since).order('recorded_at', { ascending: false }).range(f, t)),
+        paged((f, t) => client.from('weather_readings').select('recorded_at, precipitation_mm, rain_1h_mm, rain_6h_mm, rain_24h_mm, rain_72h_mm, rain_7d_mm, soil_moisture_0_1cm, soil_moisture_1_3cm, soil_moisture_3_9cm, soil_moisture_9_27cm, source').eq('city_id', cityId).gte('recorded_at', since).order('recorded_at', { ascending: false }).range(f, t)),
+        paged((f, t) => client.from('river_flow_readings').select('recorded_at, vazao_m3s, nivel_m, chuva_mm').eq('city_id', cityId).gte('recorded_at', since).order('recorded_at', { ascending: false }).range(f, t)),
       ]);
+      const levels = levelsDesc.reverse(), weather = weatherDesc.reverse(), flow = flowDesc.reverse();
       return {
         cityId,
         days,
