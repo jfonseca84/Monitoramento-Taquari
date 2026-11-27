@@ -36,6 +36,7 @@ import { ManchaPanel } from './components/ManchaPanel';
 import { HomeBottomNav } from './components/HomeBottomNav';
 import { LocationPrompt } from './components/LocationPrompt';
 import { InstallPrompt } from './components/InstallPrompt';
+import { AdminAlertasPage } from './components/AdminAlertasPage';
 import { PushAlertsPanel, PushAutoPrompt } from './components/PushAlertsPanel';
 import { HelpRequestPanel } from './components/HelpRequestPanel';
 import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
@@ -695,6 +696,8 @@ export default function App() {
               onSelectCity={(city) => setSelectedCity(city)}
             />
           </EditableComponent>
+        ) : activeTab === 'alertas' && centroLiberado ? (
+          <AdminAlertasPage />
         ) : activeTab === 'alertas' || activeTab === 'receber-alertas' ? (
           <EditableComponent id="risk_alert_signup_module_2" name="Módulo Cadastro de Alertas" type="module">
             <RiskAlertSignup cities={cities} />

@@ -135,7 +135,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* MENU (telas largas: tudo em uma linha, sem cortar nada) */}
       <nav className="hidden lg:flex min-w-0 justify-center-safe items-center gap-0 xl:gap-0.5 overflow-x-auto no-scrollbar" aria-label="Menu principal">
         {NAV_ITEMS.map((item) => {
-          const enabled = ENABLED_NAV_ITEMS.includes(item.id);
+          const enabled = ENABLED_NAV_ITEMS.includes(item.id) || (item.id === 'alertas' && isAdmin);
           const isInst = item.id === 'institucional';
           const active = isInst ? instActive || instOpen : activeTab === item.id;
           return (
@@ -216,7 +216,7 @@ export const Header: React.FC<HeaderProps> = ({
           className={`lg:hidden fixed right-0 top-14 bottom-0 w-[210px] bg-white dark:bg-[#1B222B] border-l border-[#E6E9ED] dark:border-[#3A434E] flex flex-col p-2 overflow-y-auto transition-[translate,visibility,box-shadow] duration-300 ease-out ${mobileNavOpen ? 'translate-x-0 shadow-[-10px_0_28px_rgba(0,0,0,0.35)]' : 'translate-x-full invisible'}`}
         >
           {NAV_ITEMS.map((item) => {
-            const enabled = ENABLED_NAV_ITEMS.includes(item.id);
+            const enabled = ENABLED_NAV_ITEMS.includes(item.id) || (item.id === 'alertas' && isAdmin);
             const isInst = item.id === 'institucional';
             const active = isInst ? instActive : activeTab === item.id;
             return (

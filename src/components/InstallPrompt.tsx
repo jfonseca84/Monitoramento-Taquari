@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Share, X } from 'lucide-react';
+import { pingApp } from '../lib/appPing';
 
 // Convite para instalar o site como aplicativo na tela inicial (só celular e tablet).
 //  - Android / Chrome: botão "Instalar" que abre o aviso do próprio navegador.
@@ -25,6 +26,7 @@ if (typeof window !== 'undefined') {
     listeners.forEach((fn) => fn());
   });
   window.addEventListener('appinstalled', () => {
+    pingApp('installed'); // conta a instalação (sem dados pessoais)
     deferred = null;
     try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch { /* ignora */ }
     listeners.forEach((fn) => fn());

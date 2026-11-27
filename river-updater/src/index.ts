@@ -18,6 +18,7 @@ import { RainRadarService } from './services/rain-radar.service.js';
 import { AlertService } from './services/alert.service.js';
 import { PushService } from './services/push.service.js';
 import { HelpService } from './services/help.service.js';
+import { AppStatsService } from './services/app-stats.service.js';
 import { MonitorService } from './services/monitor.service.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
@@ -234,7 +235,7 @@ function startHttpServer() {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe' || pathname === '/api/help/request' || pathname === '/api/admin/help/update' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe'))) {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe' || pathname === '/api/help/request' || pathname === '/api/app/ping' || pathname === '/api/admin/help/update' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe'))) {
       res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Allow: 'GET, HEAD, OPTIONS' });
       res.end(JSON.stringify({ error: 'Método não permitido' }));
       return;
@@ -401,12 +402,28 @@ function startHttpServer() {
       })();
       return;
     }
-    if (pathname.startsWith('/api/admin/') && (pathname === '/api/admin/help' || pathname === '/api/admin/help/update' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe')) {
+    // Contagem do aplicativo instalado (só aparelhos que abrem pelo ícone): código aleatório, sem dados pessoais
+    if (pathname === '/api/app/ping' && req.method === 'POST') {
+      void (async () => {
+        const input = await readJsonBody(req, res, 512);
+        if (input === null) return;
+        let ok = false;
+        try { ok = await AppStatsService.ping(input, String(req.headers['user-agent'] || '')); } catch { ok = false; }
+        res.writeHead(ok ? 204 : 400, { 'Cache-Control': 'no-store' });
+        res.end();
+      })();
+      return;
+    }
+    if (pathname.startsWith('/api/admin/') && (pathname === '/api/admin/help' || pathname === '/api/admin/stats' || pathname === '/api/admin/help/update' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe')) {
       void (async () => {
         const noStore = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
         const send = (status: number, data: unknown) => { res.writeHead(status, noStore); res.end(JSON.stringify(data)); };
         if (!(await isAdminRequest(req))) { send(401, { error: 'Não autorizado' }); return; }
         try {
+          if (pathname === '/api/admin/stats' && req.method === 'GET') {
+            send(200, await AppStatsService.summary());
+            return;
+          }
           if (pathname === '/api/admin/help' && req.method === 'GET') {
             send(200, { requests: await HelpService.list(parsedUrl.searchParams.get('status') || undefined), push: PushService.isEnabled() });
             return;
