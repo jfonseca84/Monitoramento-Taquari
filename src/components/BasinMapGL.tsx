@@ -54,7 +54,7 @@ const CARD_MIN_H_CHUVA = 760; // na aba de chuva, em mapa mais baixo (notebook) 
 const PLAYER_RESERVE = 140; // altura reservada no rodapé da aba de chuva (opções + barra de tempo)
 const CARD_GAP = 34; // folga entre a legenda e o card
 const CARD_TOP_RATIO = 0.82; // o card começa a ~82% da altura (mais baixo que no mapa antigo, que usava 68%, porque o card ficou menor)
-const cardBottomMin = () => (bigScreen() ? 28 : 10); // nunca mais perto que isso da base: 10 px no notebook (como era), 28 px em tela grande (folga acima dos direitos reservados)
+const cardBottomMin = () => (bigScreen() ? 28 : 20); // folga mínima da base: 20 px no notebook (10 colava nos direitos reservados, 28 subia demais), 28 px em tela grande
 const LEGEND_ITEMS = [
   { k: 'atencao', label: 'Atenção' },
   { k: 'alerta', label: 'Alerta' },
