@@ -104,7 +104,9 @@ export const EditableComponent: React.FC<EditableComponentProps> = ({
   };
 
   // Calculate height style
-  const heightStyle: React.CSSProperties = config.height && config.height !== 'auto'
+  // Os blocos da tela Início têm altura automática (o conteúdo muda: vazão, avisos...). Uma altura fixa salva no editor visual deixa um vazio
+  // embaixo do bloco quando o conteúdo é menor (ex.: espaço grande entre as cotas e "Nível ao longo do dia"), então ela é ignorada aqui.
+  const heightStyle: React.CSSProperties = config.height && config.height !== 'auto' && !id.startsWith('inicio_')
     ? { minHeight: config.height, height: config.height, overflow: 'hidden' }
     : {};
 
