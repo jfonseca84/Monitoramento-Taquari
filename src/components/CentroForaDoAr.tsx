@@ -54,6 +54,7 @@ function Counter({ value, className }: { value: number | null; className?: strin
 }
 
 const CSS = `
+@keyframes cfa-zoom{from{transform:scale(1.04)}to{transform:scale(1.14)}}
 @keyframes cfa-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes cfa-flow{0%{left:-45%;opacity:0}10%{opacity:1}85%{opacity:1}100%{left:100%;opacity:0}}
 @keyframes cfa-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
@@ -144,7 +145,12 @@ export const CentroForaDoAr: React.FC<{ cities?: any[]; damFlows?: DamFlow[] }> 
   return (
     <div className="mx-auto flex w-full max-w-[1480px] items-stretch px-4 py-5 lg:h-[calc(100dvh-128px)] lg:py-4 sm:px-6" role="status" aria-live="polite">
       <style>{CSS}</style>
-      <div className="relative flex w-full flex-col overflow-hidden rounded-[22px] border border-white/10 text-white shadow-[0_20px_60px_-30px_rgba(0,0,0,.7)]" style={{ background: 'linear-gradient(160deg,#0F1822 0%,#1B222B 55%,#12303F 100%)' }}>
+      {/* foto de Lajeado (a mesma da página inicial) no fundo da tela, atrás do cartão, bem discreta e com zoom muito lento */}
+      <div aria-hidden className="pointer-events-none fixed inset-x-0 bottom-0 top-14 z-0 overflow-hidden bg-[#0F1822]">
+        <div className="absolute inset-0 bg-cover bg-center opacity-[.42]" style={{ backgroundImage: "url('/images/hero-lajeado-normal-atencao.jpg?v=20261108c')", animation: 'cfa-zoom 30s ease-in-out infinite alternate' }} />
+        <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at center,rgba(15,24,34,.35) 0%,rgba(15,24,34,.8) 100%)' }} />
+      </div>
+      <div className="relative z-[1] flex w-full flex-col overflow-hidden rounded-[22px] border border-white/10 text-white shadow-[0_20px_60px_-30px_rgba(0,0,0,.7)]" style={{ background: 'linear-gradient(160deg,rgba(15,24,34,.8) 0%,rgba(27,34,43,.74) 55%,rgba(18,48,63,.76) 100%)', backdropFilter: 'blur(2px)' }}>
         {/* feixe de luz que passa devagar pelo cartão */}
         <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/2 opacity-[.07]" style={{ background: 'linear-gradient(90deg,transparent,#fff,transparent)', animation: 'cfa-scan 7s linear infinite' }} />
 
