@@ -126,6 +126,8 @@ const STALE_AFTER_MIN = 45;
 const MIN_HOURS_FOR_FULL_DAY = 20;
 
 const fmtMm = (v: number) => v.toFixed(1).replace('.', ',');
+// Chuva do dia no cartão pequeno: 0 mm, "<1 mm" ou o total (uma casa abaixo de 10 mm)
+const compactMm = (v: number) => (!(v > 0) ? '0 mm' : v < 1 ? '<1 mm' : `${v < 10 ? fmtMm(v) : Math.round(v)} mm`);
 
 export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ selectedCity, cities = [], compact = false }) => {
   const [rows, setRows] = useState<WeatherForecastRow[]>([]);
@@ -461,9 +463,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
               <span className="text-[9px] min-[1700px]:text-[10px] font-extrabold uppercase tracking-wide">{dayName(d, i)}</span>
               <span className={`text-[8px] min-[1700px]:text-[9.5px] ${active ? 'text-[color-mix(in_srgb,var(--hm-sel-text)_65%,transparent)]' : 'text-[var(--hm-muted)]'}`}>{d.dateLabel}</span>
               <c.Icon className={`my-0.5 h-5 w-5 min-[1700px]:h-5 min-[1700px]:w-5 ${active ? 'text-[var(--hm-sel-text)]' : 'text-[var(--hm-muted)]'}`} strokeWidth={1.4} />
-              <span className="text-[10px] min-[1700px]:text-[11px] font-extrabold">
-                {fmtTemp(d.maxTemp)} <span className={`font-normal ${active ? 'text-[color-mix(in_srgb,var(--hm-sel-text)_65%,transparent)]' : 'text-[var(--hm-muted)]'}`}>/ {fmtTemp(d.minTemp)}</span>
-              </span>
+              <span className="text-[10px] min-[1700px]:text-[11px] font-extrabold">{compactMm(d.rainSumMm)}</span>
             </div>
           );
         })}
