@@ -120,14 +120,25 @@ export const HelpRequestsAdmin: React.FC = () => {
     setPushMsg(null);
     try {
       if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { setPushMsg('Este navegador não recebe avisos. Use o aplicativo instalado.'); return; }
-      const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      const perm = Notification.permission === 'granted' ? 'granted' : await Promise.race([Notification.requestPermission(), new Promise<string>((r) => setTimeout(() => r('timeout'), 45_000))]);
+      if (perm === 'timeout') { setPushMsg('O navegador não mostrou o pedido de permissão. Clique no ícone de sino ou cadeado na barra da janela e permita as notificações.'); return; }
       if (perm !== 'granted') { setPushMsg('Permissão negada. Libere as notificações deste site nas configurações do celular.'); return; }
       const keyRes = await fetch('/api/push/key', { cache: 'no-store' });
       if (!keyRes.ok) { setPushMsg('Os avisos ainda não estão ativados no servidor.'); return; }
       const { publicKey } = await keyRes.json();
-      const reg = await navigator.serviceWorker.ready;
+      await navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<null>((r) => setTimeout(() => r(null), 12_000))]);
+      if (!reg) { setPushMsg('O serviço de avisos ainda não iniciou. Feche e abra o aplicativo de novo.'); return; }
       let sub = await reg.pushManager.getSubscription();
-      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource });
+      if (!sub) {
+        try {
+          sub = await Promise.race([
+            reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource }),
+            new Promise<null>((r) => setTimeout(() => r(null), 25_000))
+          ]);
+        } catch { sub = null; }
+        if (!sub) { setPushMsg('Este navegador não conseguiu se conectar ao serviço de notificações. Tente no Chrome comum.'); return; }
+      }
       const res = await api('/api/admin/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), userAgent: navigator.userAgent } });
       if (!res.ok) { setPushMsg('Não foi possível ativar agora.'); return; }
       localStorage.setItem('nrt_admin_help_push', '1');

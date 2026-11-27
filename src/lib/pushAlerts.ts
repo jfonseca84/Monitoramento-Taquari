@@ -54,23 +54,54 @@ const urlBase64ToUint8Array = (b64: string): Uint8Array => {
 const post = async (url: string, body: unknown): Promise<Response> =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export type EnableResult = 'ok' | 'denied' | 'unsupported' | 'needs-install' | 'server-off' | 'error';
+export type EnableResult = 'ok' | 'denied' | 'unsupported' | 'needs-install' | 'server-off' | 'error' | 'permission-timeout' | 'sw-timeout' | 'push-error';
+
+// Cada etapa tem prazo: se o navegador não responde, a tela mostra o que fazer em vez de girar para sempre
+const TIMEOUT = Symbol('timeout');
+const within = <T,>(p: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> =>
+  Promise.race([p, new Promise<typeof TIMEOUT>((resolve) => setTimeout(() => resolve(TIMEOUT), ms))]);
 
 /** Pede a permissão, inscreve o aparelho e manda cidade e tipos ao servidor. Também serve para trocar a cidade ou os tipos. */
 export async function enablePush(prefs: PushPrefs): Promise<EnableResult> {
   if (isIos() && !isStandalone()) return 'needs-install';
   if (!pushCapable()) return 'unsupported';
   try {
-    const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    // 1) Permissão. No aplicativo instalado no computador o pedido pode demorar a aparecer ou ficar escondido: o prazo evita o giro infinito.
+    let permission: NotificationPermission = Notification.permission;
+    if (permission !== 'granted') {
+      const answer = await within(Promise.resolve(Notification.requestPermission()), 45_000);
+      if (answer === TIMEOUT) return 'permission-timeout';
+      permission = answer as NotificationPermission;
+    }
     if (permission !== 'granted') return 'denied';
-    const keyRes = await fetch('/api/push/key', { cache: 'no-store' });
+
+    // 2) Chave pública do servidor
+    const keyRes = await within(fetch('/api/push/key', { cache: 'no-store' }), 12_000);
+    if (keyRes === TIMEOUT) return 'error';
     if (keyRes.status === 503) return 'server-off';
     if (!keyRes.ok) return 'error';
     const { publicKey } = await keyRes.json();
-    const reg = await navigator.serviceWorker.ready;
+
+    // 3) Serviço do aplicativo: garante que está registrado e aguarda ficar ativo
+    await navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    const reg = await within(navigator.serviceWorker.ready, 12_000);
+    if (reg === TIMEOUT) return 'sw-timeout';
+
+    // 4) Inscrição no serviço de notificações do navegador
     let sub = await reg.pushManager.getSubscription();
-    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource });
-    const res = await post('/api/push/subscribe', { subscription: sub.toJSON(), city: prefs.city, topics: prefs.topics, userAgent: navigator.userAgent });
+    if (!sub) {
+      try {
+        const created = await within(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource }), 25_000);
+        if (created === TIMEOUT) return 'push-error';
+        sub = created;
+      } catch {
+        return 'push-error'; // ex.: "push service error" (navegador sem acesso ao serviço de notificações do Google)
+      }
+    }
+
+    // 5) Envia ao servidor
+    const res = await within(post('/api/push/subscribe', { subscription: sub.toJSON(), city: prefs.city, topics: prefs.topics, userAgent: navigator.userAgent }), 12_000);
+    if (res === TIMEOUT) return 'error';
     if (res.status === 503) return 'server-off';
     if (!res.ok) return 'error';
     writePrefs(prefs);

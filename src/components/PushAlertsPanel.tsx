@@ -89,6 +89,9 @@ export const PushAlertsPanel: React.FC<PushAlertsPanelProps> = ({ cities, select
       : r === 'needs-install' ? 'No iPhone, primeiro adicione o site à Tela de Início (Compartilhar → Adicionar à Tela de Início) e abra por lá.'
       : r === 'unsupported' ? 'Este navegador não recebe avisos. Tente o Chrome (Android) ou o Safari instalado na Tela de Início (iPhone).'
       : r === 'server-off' ? 'Os avisos ainda estão sendo ativados no servidor. Tente de novo mais tarde.'
+      : r === 'permission-timeout' ? 'O navegador não mostrou o pedido de permissão. Clique no ícone de sino ou de cadeado na barra da janela e permita as notificações, depois toque em Ativar avisos de novo. Se não aparecer, abra o site no Chrome e ative por lá.'
+      : r === 'sw-timeout' ? 'O serviço de avisos ainda não iniciou neste navegador. Feche e abra o aplicativo de novo e tente outra vez.'
+      : r === 'push-error' ? 'Este navegador não conseguiu se conectar ao serviço de notificações (o Chrome precisa de internet e do serviço do Google). Tente no Chrome comum ou em outra rede.'
       : 'Não foi possível ativar agora. Tente novamente.'
     );
   };
