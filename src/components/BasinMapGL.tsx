@@ -44,14 +44,17 @@ const BASIN_FILES: Record<'taquari' | 'guaiba', { outline: string; rios: string;
 const EDGE = '#CFE3F3'; // contorno da bacia: claro e discreto, para não se confundir com o azul dos rios
 
 // Card de dados e legenda: mesmas medidas e posição do mapa antigo (BasinMap.tsx)
-const cardWidthFor = (mapW: number) => Math.min(212, Math.max(176, mapW * 0.6));
-const cardFontFor = (mapW: number) => Math.min(9, Math.max(8, mapW / 37));
+// Em telas de 1700 px ou mais (monitor 1920 x 1080) o card e o texto ficam ~20% maiores; em notebook continuam como estavam
+const BIG_SCREEN_PX = 1700;
+const bigScreen = () => typeof window !== 'undefined' && window.innerWidth >= BIG_SCREEN_PX;
+const cardWidthFor = (mapW: number) => Math.min(212, Math.max(176, mapW * 0.6)) * (bigScreen() ? 1.2 : 1);
+const cardFontFor = (mapW: number) => Math.min(9, Math.max(8, mapW / 37)) * (bigScreen() ? 1.2 : 1);
 const LEGEND_H = 16;
 const CARD_MIN_H_CHUVA = 760; // na aba de chuva, em mapa mais baixo (notebook) o card sai: os dados já estão na tela central
 const PLAYER_RESERVE = 140; // altura reservada no rodapé da aba de chuva (opções + barra de tempo)
 const CARD_GAP = 34; // folga entre a legenda e o card
 const CARD_TOP_RATIO = 0.82; // o card começa a ~82% da altura (mais baixo que no mapa antigo, que usava 68%, porque o card ficou menor)
-const CARD_BOTTOM_MIN = 10; // e nunca mais perto que 10 px da base
+const cardBottomMin = () => (bigScreen() ? 28 : 10); // nunca mais perto que isso da base: 10 px no notebook (como era), 28 px em tela grande (folga acima dos direitos reservados)
 const LEGEND_ITEMS = [
   { k: 'atencao', label: 'Atenção' },
   { k: 'alerta', label: 'Alerta' },
@@ -181,7 +184,7 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
   // Na aba de chuva o rodapé tem as opções e a barra de tempo: o card sobe para dar lugar a eles
   const rodapeExtra = basin === 'cabeceiras' ? PLAYER_RESERVE : 0;
   const showCard = basin !== 'cabeceiras' || size.h >= CARD_MIN_H_CHUVA;
-  const cardTop = Math.min(size.h * CARD_TOP_RATIO, size.h - CARD_BOTTOM_MIN - rodapeExtra - cardH);
+  const cardTop = Math.min(size.h * CARD_TOP_RATIO, size.h - cardBottomMin() - rodapeExtra - cardH);
     // Mapa largo (computador grande): zoom e troca de fundo ficam no canto do topo, ao lado das abas. Mapa estreito (notebook): as abas
   // chegariam até eles, então descem para logo abaixo das abas.
   const wideMap = size.w >= 380;
@@ -288,7 +291,7 @@ export const BasinMapGL: React.FC<Props> = ({ cities, selectedCity, onSelectCity
       const reservaBase = chuva && !(desktop && cardOn)
         ? PLAYER_RESERVE + 30 // sem o card: só o rodapé (opções + barra de tempo)
         : sz.h > 0 // celular também: o desenho da bacia termina acima da legenda e do card, menor e mais no alto
-        ? Math.max(120, sz.h - (Math.min(sz.h * CARD_TOP_RATIO, sz.h - CARD_BOTTOM_MIN - (chuva ? PLAYER_RESERVE : 0) - sz.cardH) - CARD_GAP - LEGEND_H) + 12)
+        ? Math.max(120, sz.h - (Math.min(sz.h * CARD_TOP_RATIO, sz.h - cardBottomMin() - (chuva ? PLAYER_RESERVE : 0) - sz.cardH) - CARD_GAP - LEGEND_H) + 12)
         : 120;
       const topo = chuva ? 145 : 100; // na aba de chuva as pastilhas passam acima do desenho
       const padding = { top: topo, bottom: reservaBase, left: 24, right: 56 };

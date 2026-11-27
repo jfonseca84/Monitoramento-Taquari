@@ -454,16 +454,16 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     if (loading || !days.length) return null;
     const few = days.slice(0, 3);
     return (
-      <div role="group" aria-label="Previsão dos próximos dias" className="grid w-[196px] min-[1700px]:w-[226px] overflow-hidden rounded-md min-[1700px]:rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]" style={{ gridTemplateColumns: `repeat(${few.length}, minmax(0, 1fr))` }}>
+      <div role="group" aria-label="Previsão dos próximos dias" className="grid w-[236px] min-[1700px]:w-[276px] overflow-hidden rounded-md min-[1700px]:rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]" style={{ gridTemplateColumns: `repeat(${few.length}, minmax(0, 1fr))` }}>
         {few.map((d, i) => {
           const c = dayCondition(d);
           const active = i === 0;
           return (
-            <div key={d.dateKey} className={`flex flex-col items-center gap-px px-0.5 pb-1.5 pt-1.5 min-[1700px]:gap-px min-[1700px]:pb-1.5 min-[1700px]:pt-1.5 ${active ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : ''}`}>
-              <span className="text-[9px] min-[1700px]:text-[10px] font-extrabold uppercase tracking-wide">{dayName(d, i)}</span>
-              <span className={`text-[8px] min-[1700px]:text-[9.5px] ${active ? 'text-[color-mix(in_srgb,var(--hm-sel-text)_65%,transparent)]' : 'text-[var(--hm-muted)]'}`}>{d.dateLabel}</span>
-              <c.Icon className={`my-0.5 h-5 w-5 min-[1700px]:h-5 min-[1700px]:w-5 ${active ? 'text-[var(--hm-sel-text)]' : 'text-[var(--hm-muted)]'}`} strokeWidth={1.4} />
-              <span className="text-[10px] min-[1700px]:text-[11px] font-extrabold">{compactMm(d.rainSumMm)}</span>
+            <div key={d.dateKey} className={`flex flex-col items-center gap-px px-0.5 pb-2 pt-2 min-[1700px]:gap-0.5 min-[1700px]:pb-2.5 min-[1700px]:pt-2.5 ${active ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : ''}`}>
+              <span className="text-[11px] min-[1700px]:text-[12.5px] font-extrabold uppercase tracking-wide">{dayName(d, i)}</span>
+              <span className={`text-[9.5px] min-[1700px]:text-[11px] ${active ? 'text-[color-mix(in_srgb,var(--hm-sel-text)_65%,transparent)]' : 'text-[var(--hm-muted)]'}`}>{d.dateLabel}</span>
+              <c.Icon className={`my-0.5 h-6 w-6 min-[1700px]:h-7 min-[1700px]:w-7 ${active ? 'text-[var(--hm-sel-text)]' : 'text-[var(--hm-muted)]'}`} strokeWidth={1.4} />
+              <span className="text-[12.5px] min-[1700px]:text-[14px] font-extrabold">{compactMm(d.rainSumMm)}</span>
             </div>
           );
         })}

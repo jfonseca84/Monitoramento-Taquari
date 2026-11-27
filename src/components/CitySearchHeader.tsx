@@ -138,7 +138,7 @@ export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity
         </h1>
       )}
 
-      {!open && right && <div className="absolute right-5 top-[52%] hidden -translate-y-1/2 md:block sm:right-9">{right}</div>}
+      {!open && right && <div className="absolute z-20 right-3 top-[56%] min-[1700px]:top-[62%] hidden -translate-y-1/2 md:block sm:right-6">{right}</div>}
 
       {open && norm(query) !== '' && (
         <ul
