@@ -307,7 +307,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       <CitySearchHeader selectedCity={selectedCity} cities={cities} onSelectCity={onSelectCity} right={<CityWeatherForecast compact selectedCity={selectedCity} cities={cities} />} />
 
       {/* b) NÍVEL ATUAL (HERO) */}
-      <section className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-3 sm:pt-3.5 pb-6 [@media(min-width:640px)_and_(min-height:821px)]:pb-6 [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-5 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
+      <section className={`relative overflow-hidden -mb-px [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-3 sm:pt-3.5 pb-6 [@media(min-width:640px)_and_(min-height:821px)]:pb-6 [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-5 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
         {selectedCity.slug === 'lajeado' && <HeroPhoto src={LAJEADO_HERO_PHOTOS[status ?? 'normal'] ?? LAJEADO_HERO_PHOTOS.normal} />}
         {stationPhoto && <HeroPhoto src={stationPhoto.src} />}
         {stationPhoto && <PhotoCredit photo={stationPhoto} />}
@@ -415,7 +415,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       </section>
 
       {/* c) COTAS DE REFERÊNCIA */}
-      <section className={`bg-[rgb(var(--hero-bot))] text-[var(--hm-text)] [.light_&]:!bg-white border-b border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
+      <section className={`relative z-[2] bg-[rgb(var(--hero-bot))] text-[var(--hm-text)] [.light_&]:!bg-white border-b border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
         {/* Título + régua das cotas (compacta, na mesma linha do resumo); sem régua (estação sem cotas), só o título */}
         {(() => {
           const titulo = (
@@ -432,7 +432,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         <div className="grid gap-1.5 sm:gap-4" style={{ gridTemplateColumns: `repeat(${quotas.length}, minmax(0, 1fr))` }}>
           {quotas.map((q) => (
             <div key={q.label} className="flex flex-col gap-0.5 border-l-[3px] pl-1.5 sm:pl-3 min-w-0" style={{ borderLeftColor: q.color }}>
-              <span className="text-[clamp(7px,1.9cqw,12px)] max-sm:text-[9px] max-sm:leading-[1.15] font-semibold text-[var(--hm-soft)] whitespace-nowrap overflow-hidden text-ellipsis max-sm:whitespace-normal max-sm:overflow-visible">{q.label}</span>
+              <span className="text-[clamp(7px,1.9cqw,12px)] max-sm:text-[9px] max-sm:leading-[1.15] max-sm:flex max-sm:min-h-[21px] max-sm:items-start font-semibold text-[var(--hm-soft)] whitespace-nowrap overflow-hidden text-ellipsis max-sm:whitespace-normal max-sm:overflow-visible">{q.label}</span>
               <span className="text-[clamp(9px,2.8cqw,20px)] max-sm:text-[clamp(10px,3.1cqw,14px)] font-extrabold tracking-[-0.02em] whitespace-nowrap overflow-hidden text-ellipsis max-sm:overflow-visible">
                 {isValidNumber(q.value) ? `${q.prefix}${formatLevel(q.value)} m` : '--'}
               </span>

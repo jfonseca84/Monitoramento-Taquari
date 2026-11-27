@@ -44,11 +44,36 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({ activeTab, onNavig
     },
     { id: 'dados', label: 'Dados', Icon: BarChart3, on: activeTab === 'historico' && !stationsOpen, onClick: () => onNavigate('historico') },
     { id: 'contato', label: 'Contato', Icon: Phone, on: false, onClick: () => onNavigate('contato') },
-    // Pedir ajuda: abre o painel com os números oficiais e o formulário para a equipe
+    // Pedir ajuda (SOS): botão redondo no canto direito do menu, longe do polegar, para evitar toque sem querer. Só abre a tela com a pergunta; nada é enviado ao tocar
     { id: 'ajuda', label: 'Ajuda', Icon: LifeBuoy, on: false, onClick: () => window.dispatchEvent(new Event(OPEN_HELP_PANEL_EVENT)) }
   ];
 
-  const renderBtn = ({ id, label, Icon, on, onClick }: (typeof items)[number]) => (
+  const renderBtn = ({ id, label, Icon, on, onClick }: (typeof items)[number]) =>
+    id === 'ajuda' ? (
+      // Mesma estrutura dos demais botões (área do ícone de 24 px + nome embaixo); só o desenho do ícone muda: um círculo azul escrito SOS
+      <button
+        key={id}
+        type="button"
+        aria-label="Pedir ajuda (SOS)"
+        onClick={() => {
+          window.dispatchEvent(new Event('close-overlay-menus'));
+          onClick();
+        }}
+        className="flex-1 min-w-0 px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer h-[62px] text-[var(--hm-text)] hover:bg-[var(--hm-hover)] active:scale-95"
+      >
+        <span className="relative flex h-7 w-7 shrink-0 items-center justify-center">
+          {/* anel que pulsa devagar (some para quem pediu menos animação) */}
+          <span aria-hidden className="pointer-events-none absolute h-[38px] w-[38px] min-h-[38px] min-w-[38px] shrink-0 animate-pulse rounded-full bg-[#3B9BF0]/40 [animation-duration:2.2s] motion-reduce:hidden" />
+          <span
+            className="relative flex h-[34px] w-[34px] min-h-[34px] min-w-[34px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_2px_6px_rgba(31,78,122,0.6)] ring-[1.5px] ring-[#7CC3E6]/80"
+            style={{ background: 'linear-gradient(135deg, color-mix(in srgb, #1F4E7A 88%, #fff) 0%, color-mix(in srgb, #1F4E7A 78%, #000) 100%)' }}
+          >
+            <span className="text-[12px] font-black leading-none tracking-[0.03em] [text-shadow:0_1px_2px_rgba(0,0,0,0.35)]">SOS</span>
+          </span>
+        </span>
+        <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">{label}</span>
+      </button>
+    ) : (
     <button
       key={id}
       type="button"
@@ -62,7 +87,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({ activeTab, onNavig
       style={on ? { backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
       className={`flex-1 min-w-0 px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer h-[62px] ${on ? '' : id === 'ajuda' ? 'text-[#FF7A6B] hover:bg-[var(--hm-hover)]' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'}`}
     >
-      <Icon className="w-6 h-6 shrink-0" />
+      <Icon className="w-7 h-7 shrink-0" />
       <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">{label}</span>
     </button>
   );
