@@ -15,6 +15,8 @@ self.addEventListener('push', (event) => {
     icon: typeof data.icon === 'string' && data.icon.indexOf('/push/') === 0 ? data.icon : '/icon-192.png',
     tag: String(data.tag || 'nivel-taquari').slice(0, 64),
     renotify: true,
+    requireInteraction: data.urgent === true,
+    vibrate: data.urgent === true ? [400, 150, 400, 150, 800] : [200, 100, 200],
     data: { url: typeof data.url === 'string' && data.url.charAt(0) === '/' ? data.url : '/' }
   }));
 });

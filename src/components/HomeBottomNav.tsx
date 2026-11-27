@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { BarChart3, Home, MapPin, Phone } from 'lucide-react';
+import { BarChart3, Home, LifeBuoy, MapPin, Phone } from 'lucide-react';
+import { OPEN_HELP_PANEL_EVENT } from './HelpRequestPanel';
 
 interface HomeBottomNavProps {
   activeTab: string;
@@ -42,7 +43,9 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({ activeTab, onNavig
       }
     },
     { id: 'dados', label: 'Dados', Icon: BarChart3, on: activeTab === 'historico' && !stationsOpen, onClick: () => onNavigate('historico') },
-    { id: 'contato', label: 'Contato', Icon: Phone, on: false, onClick: () => onNavigate('contato') }
+    { id: 'contato', label: 'Contato', Icon: Phone, on: false, onClick: () => onNavigate('contato') },
+    // Pedir ajuda: abre o painel com os números oficiais e o formulário para a equipe
+    { id: 'ajuda', label: 'Ajuda', Icon: LifeBuoy, on: false, onClick: () => window.dispatchEvent(new Event(OPEN_HELP_PANEL_EVENT)) }
   ];
 
   const renderBtn = ({ id, label, Icon, on, onClick }: (typeof items)[number]) => (
@@ -57,7 +60,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({ activeTab, onNavig
         onClick();
       }}
       style={on ? { backgroundColor: 'var(--hm-sel-bg)', color: 'var(--hm-sel-text)' } : undefined}
-      className={`flex-1 min-w-0 px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer h-[62px] ${on ? '' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'}`}
+      className={`flex-1 min-w-0 px-1.5 sm:px-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer h-[62px] ${on ? '' : id === 'ajuda' ? 'text-[#FF7A6B] hover:bg-[var(--hm-hover)]' : 'text-[var(--hm-text)] hover:bg-[var(--hm-hover)]'}`}
     >
       <Icon className="w-6 h-6 shrink-0" />
       <span className="text-[clamp(9.5px,2.6vw,11px)] font-extrabold whitespace-nowrap leading-none">{label}</span>

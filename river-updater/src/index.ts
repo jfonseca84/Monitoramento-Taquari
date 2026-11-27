@@ -17,6 +17,7 @@ import { RainGridService } from './services/rain-grid.service.js';
 import { RainRadarService } from './services/rain-radar.service.js';
 import { AlertService } from './services/alert.service.js';
 import { PushService } from './services/push.service.js';
+import { HelpService } from './services/help.service.js';
 import { MonitorService } from './services/monitor.service.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
 import { CacheService } from './services/cache.service.js';
@@ -82,6 +83,31 @@ async function isAdminRequest(req: http.IncomingMessage): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// Lê o corpo JSON de um POST (limite de tamanho). Devolve null se grande demais ou inválido (a resposta de erro já foi enviada).
+function readJsonBody(req: http.IncomingMessage, res: http.ServerResponse, maxBytes: number): Promise<any | null> {
+  return new Promise((resolve) => {
+    let body = '';
+    let tooBig = false;
+    const fail = (status: number, error: string) => {
+      if (!res.headersSent) {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' });
+        res.end(JSON.stringify({ error }));
+      }
+      resolve(null);
+    };
+    req.on('data', (chunk) => {
+      if (tooBig) return;
+      body += chunk;
+      if (body.length > maxBytes) { tooBig = true; fail(413, 'Pedido grande demais'); req.destroy(); }
+    });
+    req.on('end', () => {
+      if (tooBig) return;
+      try { resolve(JSON.parse(body || '{}')); } catch { fail(400, 'Pedido inválido'); }
+    });
+    req.on('error', () => resolve(null));
+  });
 }
 
 // Contadores de requisições (aparecem em /health): quantas por segundo, por status (200, 304, 429...) e por rota.
@@ -208,7 +234,7 @@ function startHttpServer() {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe'))) {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe' || pathname === '/api/help/request' || pathname === '/api/admin/help/update' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe'))) {
       res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Allow: 'GET, HEAD, OPTIONS' });
       res.end(JSON.stringify({ error: 'Método não permitido' }));
       return;
@@ -359,6 +385,44 @@ function startHttpServer() {
           send(400, { error: 'Pedido inválido' });
         }
       });
+      return;
+    }
+
+    // Pedir ajuda (público) e painel de pedidos (só administradores logados). Respostas nunca ficam em cache.
+    if (pathname === '/api/help/request' && req.method === 'POST') {
+      void (async () => {
+        const input = await readJsonBody(req, res, 4096);
+        if (input === null) return;
+        const who = resolveClientIpMemo(req.socket.remoteAddress, req.headers as any, CLIENT_IP_CONFIG);
+        const r = await HelpService.create(input, who.ip || 'sem-ip', String(req.headers['user-agent'] || ''));
+        const failed = 'error' in r ? r : null;
+        res.writeHead(failed ? failed.status : 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(failed ? { error: failed.error } : { ok: true, protocol: (r as { protocol: string }).protocol }));
+      })();
+      return;
+    }
+    if (pathname.startsWith('/api/admin/') && (pathname === '/api/admin/help' || pathname === '/api/admin/help/update' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe')) {
+      void (async () => {
+        const noStore = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+        const send = (status: number, data: unknown) => { res.writeHead(status, noStore); res.end(JSON.stringify(data)); };
+        if (!(await isAdminRequest(req))) { send(401, { error: 'Não autorizado' }); return; }
+        try {
+          if (pathname === '/api/admin/help' && req.method === 'GET') {
+            send(200, { requests: await HelpService.list(parsedUrl.searchParams.get('status') || undefined), push: PushService.isEnabled() });
+            return;
+          }
+          if (req.method !== 'POST') { send(405, { error: 'Método não permitido' }); return; }
+          const input = await readJsonBody(req, res, 4096);
+          if (input === null) return;
+          if (pathname === '/api/admin/help/update') send(200, { ok: await HelpService.update(input?.id, { status: input?.status, notes: input?.notes }) });
+          else if (pathname === '/api/admin/push/subscribe') {
+            const r = await PushService.subscribe(input, true);
+            if ('error' in r) send(r.status, { error: r.error }); else send(200, { ok: true });
+          } else send(200, { ok: await PushService.unsubscribeAdmin(input?.endpoint) });
+        } catch (e: any) {
+          send(500, { error: 'Erro ao processar' });
+        }
+      })();
       return;
     }
 
@@ -961,6 +1025,9 @@ async function bootstrapWorker() {
   CronService.startWeatherScheduler();
   CronService.startModelsScheduler();
   ProjectionLogService.start();
+  // Privacidade: pedidos de ajuda encerrados há mais de 90 dias são apagados (confere 1 vez por dia)
+  const purgeTimer = setInterval(() => { HelpService.purgeOld().catch(() => undefined); }, 24 * 3600_000);
+  purgeTimer.unref?.();
   CronService.startDamScheduler();
   CronService.startRainGridScheduler();
   CronService.startRainRadarScheduler();

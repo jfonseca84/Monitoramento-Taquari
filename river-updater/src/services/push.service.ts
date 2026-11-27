@@ -17,7 +17,7 @@ import { HEADWATER_SLUGS } from '../collectors/river.collector.js';
  */
 const PREFIX = 'PUSH';
 export const PUSH_TOPICS = ['rio', 'chuva'] as const;
-type Topic = (typeof PUSH_TOPICS)[number];
+type Topic = (typeof PUSH_TOPICS)[number] | 'ajuda'; // 'ajuda' = pedidos de ajuda, SÓ para aparelhos de administradores (o cadastro público nunca aceita esse tipo)
 
 // ---------- configuração ----------
 const cfg = () => {
@@ -62,7 +62,7 @@ const rainLevel = (mm: number | null | undefined, kind: keyof typeof RAIN_ALERT)
 };
 
 /** icon: arquivo colorido em /push/ (cada situação tem a sua cor e o seu símbolo). O título leva a bolinha colorida e a seta, que aparecem em qualquer aparelho (inclusive iPhone, que não mostra o ícone). */
-export interface PushMessage { topic: Topic; citySlug?: string; title: string; body: string; url: string; tag: string; icon: string }
+export interface PushMessage { topic: Topic; citySlug?: string; title: string; body: string; url: string; tag: string; icon: string; urgent?: boolean }
 const ICON = { atencao: '/push/push-atencao.png', alerta: '/push/push-alerta.png', inundacao: '/push/push-inundacao.png', baixou: '/push/push-baixou.png', chuva: '/push/push-chuva.png' } as const;
 const DOT: Record<'atencao' | 'alerta' | 'inundacao', string> = { atencao: '🟡', alerta: '🟠', inundacao: '🔴' };
 
@@ -166,7 +166,7 @@ export class PushService {
   }
 
   /** Cria ou atualiza a inscrição deste aparelho. Devolve null se válida, ou o motivo da recusa. */
-  static async subscribe(input: any): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  static async subscribe(input: any, admin = false): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
     if (!cfg().enabled) return { ok: false, status: 503, error: 'Avisos ainda não estão ativados no servidor' };
     const sub = input?.subscription;
     const endpoint = sub?.endpoint;
@@ -175,14 +175,27 @@ export class PushService {
     if (!isAllowedEndpoint(endpoint) || typeof p256dh !== 'string' || typeof auth !== 'string' || p256dh.length > 200 || auth.length > 100 || !B64URL.test(p256dh) || !B64URL.test(auth)) {
       return { ok: false, status: 400, error: 'Inscrição inválida' };
     }
-    const topics = Array.isArray(input?.topics) ? Array.from(new Set(input.topics.filter((t: any) => (PUSH_TOPICS as readonly string[]).includes(t)))) as Topic[] : [];
-    if (!topics.length) return { ok: false, status: 400, error: 'Escolha ao menos um tipo de aviso' };
-    const slug = String(input?.city || '');
-    const telemetry = await CacheService.getTelemetryData().catch(() => null);
-    const known = (telemetry?.cities || []).some((c: any) => c.slug === slug);
-    if (!/^[a-z0-9-]{1,60}$/.test(slug) || !known) return { ok: false, status: 400, error: 'Cidade inválida' };
     const ua = String(input?.userAgent || '').slice(0, 200);
-    const { error } = await SupabaseService.getClient().from('push_subscriptions').upsert(
+    const client = SupabaseService.getClient();
+    const { data: existing } = await client.from('push_subscriptions').select('topics, city_slug').eq('endpoint', endpoint).maybeSingle();
+    const hadHelp = Array.isArray(existing?.topics) && existing!.topics.includes('ajuda');
+    let topics: Topic[];
+    let slug: string;
+    if (admin) {
+      // Aparelho de administrador (rota protegida por login): recebe os pedidos de ajuda, sem perder os avisos públicos que já tinha
+      const keep = (Array.isArray(existing?.topics) ? existing!.topics : []).filter((t: string) => t !== 'ajuda') as Topic[];
+      topics = [...keep, 'ajuda'];
+      slug = existing?.city_slug || 'admin';
+    } else {
+      topics = Array.isArray(input?.topics) ? Array.from(new Set(input.topics.filter((t: any) => (PUSH_TOPICS as readonly string[]).includes(t)))) as Topic[] : [];
+      if (!topics.length) return { ok: false, status: 400, error: 'Escolha ao menos um tipo de aviso' };
+      slug = String(input?.city || '');
+      const telemetry = await CacheService.getTelemetryData().catch(() => null);
+      const known = (telemetry?.cities || []).some((c: any) => c.slug === slug);
+      if (!/^[a-z0-9-]{1,60}$/.test(slug) || !known) return { ok: false, status: 400, error: 'Cidade inválida' };
+      if (hadHelp) topics = [...topics, 'ajuda']; // quem já é administrador não perde o aviso de pedidos de ajuda ao mudar os avisos públicos
+    }
+    const { error } = await client.from('push_subscriptions').upsert(
       { endpoint, p256dh, auth, city_slug: slug, topics, user_agent: ua || null, active: true, fail_count: 0, updated_at: new Date().toISOString() },
       { onConflict: 'endpoint' }
     );
@@ -192,8 +205,34 @@ export class PushService {
 
   static async unsubscribe(endpoint: any): Promise<boolean> {
     if (!isAllowedEndpoint(endpoint)) return false;
-    const { error } = await SupabaseService.getClient().from('push_subscriptions').delete().eq('endpoint', endpoint);
+    const client = SupabaseService.getClient();
+    const { data } = await client.from('push_subscriptions').select('topics').eq('endpoint', endpoint).maybeSingle();
+    // Aparelho de administrador: cancelar os avisos públicos não tira o aviso de pedidos de ajuda
+    if (Array.isArray(data?.topics) && data!.topics.includes('ajuda')) {
+      const { error } = await client.from('push_subscriptions').update({ topics: ['ajuda'], updated_at: new Date().toISOString() }).eq('endpoint', endpoint);
+      return !error;
+    }
+    const { error } = await client.from('push_subscriptions').delete().eq('endpoint', endpoint);
     return !error;
+  }
+
+  /** Administrador deixa de receber pedidos de ajuda neste aparelho (mantém os avisos públicos, se tinha). */
+  static async unsubscribeAdmin(endpoint: any): Promise<boolean> {
+    if (!isAllowedEndpoint(endpoint)) return false;
+    const client = SupabaseService.getClient();
+    const { data } = await client.from('push_subscriptions').select('topics').eq('endpoint', endpoint).maybeSingle();
+    if (!data) return true;
+    const rest = (Array.isArray(data.topics) ? data.topics : []).filter((t: string) => t !== 'ajuda');
+    const { error } = rest.length
+      ? await client.from('push_subscriptions').update({ topics: rest, updated_at: new Date().toISOString() }).eq('endpoint', endpoint)
+      : await client.from('push_subscriptions').delete().eq('endpoint', endpoint);
+    return !error;
+  }
+
+  /** Avisa os aparelhos de administradores (som e vibração fortes; o aviso fica na tela até tocarem). */
+  static async notifyAdmins(m: { title: string; body: string; url: string; tag: string }): Promise<void> {
+    if (!cfg().enabled) return;
+    await this.send({ topic: 'ajuda', icon: ICON.inundacao, urgent: true, ...m });
   }
 
   private static async loadState(): Promise<Map<string, string>> {
@@ -247,7 +286,7 @@ export class PushService {
     const subs = data || [];
     if (!subs.length) return;
     if (!this.ensureConfigured() && !this._sender) return;
-    const payload = JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: m.tag, icon: m.icon });
+    const payload = JSON.stringify({ title: m.title, body: m.body, url: m.url, tag: m.tag, icon: m.icon, urgent: !!m.urgent });
     let ok = 0, gone = 0, failed = 0;
     for (let i = 0; i < subs.length; i += 25) {
       const lote = subs.slice(i, i + 25);
@@ -255,7 +294,7 @@ export class PushService {
         const target = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
         try {
           if (this._sender) await this._sender(target, payload);
-          else await webpush.sendNotification(target, payload, { TTL: 3 * 3600, urgency: 'high', topic: m.tag.slice(0, 32) });
+          else await webpush.sendNotification(target, payload, { TTL: m.urgent ? 24 * 3600 : 3 * 3600, urgency: 'high', topic: m.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'aviso' });
           ok++;
         } catch (e: any) {
           const code = e?.statusCode;

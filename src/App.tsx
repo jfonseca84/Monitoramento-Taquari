@@ -37,6 +37,7 @@ import { HomeBottomNav } from './components/HomeBottomNav';
 import { LocationPrompt } from './components/LocationPrompt';
 import { InstallPrompt } from './components/InstallPrompt';
 import { PushAlertsPanel, PushAutoPrompt } from './components/PushAlertsPanel';
+import { HelpRequestPanel } from './components/HelpRequestPanel';
 import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
 import { getCityThresholds } from './data/cityThresholds';
 const FloodMapView = React.lazy(() => import('./components/FloodMapView').then((m) => ({ default: m.FloodMapView })));
@@ -223,7 +224,8 @@ export default function App() {
   // Modals & Admin Route Handling
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      return isAdminPath(window.location.pathname);
+      // Aviso de pedido de ajuda (toque na notificação): abre o painel do administrador (pede login, se preciso) na lista de pedidos
+      return isAdminPath(window.location.pathname) || new URLSearchParams(window.location.search).has('ajuda');
     }
     return false;
   });
@@ -496,6 +498,9 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Pedir ajuda: painel aberto pelo botão do menu inferior */}
+      <HelpRequestPanel selectedCity={selectedCity} />
 
       {/* Avisos no celular: painel aberto pelo sino do cabeçalho */}
       <PushAlertsPanel cities={cities} selectedCity={selectedCity} />

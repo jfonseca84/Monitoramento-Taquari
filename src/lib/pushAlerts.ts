@@ -111,3 +111,14 @@ export const pushAskedRecently = (): boolean => {
 export const markPushAsked = () => {
   try { localStorage.setItem(ASKED_KEY, String(Date.now())); } catch { /* ignora */ }
 };
+
+// Versão do convite automático: ao subir este número, quem já tem o aplicativo instalado vê o painel de avisos mais uma vez
+// (uma única vez), mesmo que tenha dispensado antes ou já esteja com os avisos ligados (para conferir as opções).
+export const PUSH_PROMPT_VERSION = 2;
+const VERSION_KEY = 'nrt_push_prompt_v';
+export const pushPromptOutdated = (): boolean => {
+  try { return Number(localStorage.getItem(VERSION_KEY) || 0) < PUSH_PROMPT_VERSION; } catch { return false; }
+};
+export const markPushPromptSeen = () => {
+  try { localStorage.setItem(VERSION_KEY, String(PUSH_PROMPT_VERSION)); } catch { /* ignora */ }
+};

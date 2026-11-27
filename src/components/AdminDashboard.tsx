@@ -115,8 +115,10 @@ import {
   Sparkles,
   RotateCcw,
   AlertCircle,
-  Info
+  Info,
+  LifeBuoy
 } from 'lucide-react';
+import { HelpRequestsAdmin } from './HelpRequestsAdmin';
 
 interface AdminDashboardProps {
   isOpen: boolean;
@@ -144,7 +146,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     () => typeof window !== 'undefined' && /type=recovery/.test(window.location.hash)
   );
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  // Aviso de pedido de ajuda (/?ajuda=CODIGO): abre direto na lista de pedidos
+  const [activeTab, setActiveTab] = useState<string>(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('ajuda') ? 'pedidos_ajuda' : 'dashboard'));
   const { isEditMode, setEditMode, setIsAdmin, exportLayoutJSON, importLayoutJSON, resetToDefaultLayout, configs } = useVisualEditor();
 
   useEffect(() => {
@@ -1513,6 +1516,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <aside className="order-2 lg:order-3 w-full lg:h-full bg-[#0B132B] border-t lg:border-t-0 lg:border-l border-slate-800 p-3 flex flex-row lg:flex-col gap-1 overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto no-scrollbar shrink-0">
               {[
                 { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+                { id: 'pedidos_ajuda', label: 'Pedidos de Ajuda', icon: LifeBuoy },
                 { id: 'centro_analises', label: 'Centro de Análises', icon: BarChart3 },
                 { id: 'sobre', label: 'Página Sobre Nós', icon: Info },
                 { id: 'moradores', label: 'Moradores Cadastrados', icon: Home },
@@ -1553,6 +1557,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {/* CONFIGURAÇÕES: no card central */}
             <main data-main-scroll className="order-3 lg:order-2 min-w-0 lg:h-full bg-[#070F22] p-6 lg:overflow-y-auto no-scrollbar">
               
+              {/* Pedidos de ajuda recebidos pelo botão "Pedir ajuda" */}
+              {activeTab === 'pedidos_ajuda' && <HelpRequestsAdmin />}
+
               {/* TAB 1: DASHBOARD */}
               {activeTab === 'dashboard' && (
                 <div className="space-y-6">

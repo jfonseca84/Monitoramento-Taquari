@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, BellOff, CheckCircle2, Loader2, X } from 'lucide-react';
 import { City } from '../types';
 import { BASIN_STATIONS } from './homeTheme';
-import { disablePush, enablePush, getPushStatus, isStandalone, markPushAsked, OPEN_PUSH_PANEL_EVENT, pushAskedRecently, PushPrefs, PushStatus, PushTopic, readPrefs } from '../lib/pushAlerts';
+import { disablePush, enablePush, getPushStatus, isStandalone, markPushAsked, markPushPromptSeen, OPEN_PUSH_PANEL_EVENT, pushAskedRecently, pushPromptOutdated, PushPrefs, PushStatus, PushTopic, readPrefs } from '../lib/pushAlerts';
 
 // Mesmo degradê "vivo" dos cartões do Centro de Análises (ui.tsx VIVID), em azul escuro, com texto branco
 const PANEL_BLUE = '#1F4E7A';
@@ -24,6 +24,7 @@ export const PushAlertsPanel: React.FC<PushAlertsPanelProps> = ({ cities, select
   const [message, setMessage] = useState<string | null>(null);
   const [doneMsg, setDoneMsg] = useState<string | null>(null); // confirmação curta antes de fechar sozinho
   const [auto, setAuto] = useState(false); // aberto sozinho (convite dentro do aplicativo instalado)
+  const [review, setReview] = useState(false); // aberto sozinho para quem já tem os avisos ligados conferir as opções
   const [city, setCity] = useState('lajeado');
   const [topics, setTopics] = useState<PushTopic[]>(['rio', 'chuva']);
 
@@ -40,6 +41,7 @@ export const PushAlertsPanel: React.FC<PushAlertsPanelProps> = ({ cities, select
   useEffect(() => {
     const onOpen = (e: Event) => {
       setAuto(!!(e as CustomEvent).detail?.auto);
+      setReview(!!(e as CustomEvent).detail?.review);
       const saved = readPrefs();
       const initial = saved?.city || (selectedCity && options.some((c) => c.slug === selectedCity.slug) ? selectedCity.slug : 'lajeado');
       setCity(initial);
@@ -136,7 +138,7 @@ export const PushAlertsPanel: React.FC<PushAlertsPanelProps> = ({ cities, select
         {!doneMsg && !blocked && (
           <>
             <p className="m-0 mt-4 text-[13.5px] leading-relaxed text-[#E3F0FA]">
-              {on ? <>Avisos ativos para <b className="notranslate" translate="no">{cityName}</b>. Você pode trocar a cidade ou os tipos abaixo.</> : auto ? 'Quer receber um aviso no celular quando o rio subir ou a chuva apertar? Não pedimos nome, e-mail nem WhatsApp.' : 'Receba uma notificação quando o rio subir ou a chuva apertar. Não pedimos nome, e-mail nem WhatsApp.'}
+              {on && review ? <>Atualizamos os avisos. Confira o que você quer receber em <b className="notranslate" translate="no">{cityName}</b> e toque em “Salvar alterações”.</> : on ? <>Avisos ativos para <b className="notranslate" translate="no">{cityName}</b>. Você pode trocar a cidade ou os tipos abaixo.</> : auto ? 'Quer receber um aviso no celular quando o rio subir ou a chuva apertar? Não pedimos nome, e-mail nem WhatsApp.' : 'Receba uma notificação quando o rio subir ou a chuva apertar. Não pedimos nome, e-mail nem WhatsApp.'}
             </p>
 
             <label className="mt-4 block text-[12px] font-bold uppercase tracking-[0.05em] text-[#C9E0F2]" htmlFor="push-city">Cidade</label>
@@ -151,19 +153,35 @@ export const PushAlertsPanel: React.FC<PushAlertsPanelProps> = ({ cities, select
               ))}
             </select>
 
-            <div className="mt-4 flex flex-col gap-2.5">
+            <div role="group" aria-label="Tipos de aviso" className="mt-4 flex flex-col gap-2">
               {([
                 ['rio', 'Rio passou de uma cota', 'Atenção, alerta ou inundação na cidade escolhida'],
                 ['chuva', 'Chuva forte nas cabeceiras', 'Quando chover muito nas nascentes e afluentes da bacia']
-              ] as [PushTopic, string, string][]).map(([t, title, sub]) => (
-                <label key={t} className="flex cursor-pointer items-start gap-2.5">
-                  <input type="checkbox" checked={topics.includes(t)} onChange={() => toggle(t)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-white" />
-                  <span className="min-w-0">
-                    <span className="block text-[14.5px] font-bold leading-tight">{title}</span>
-                    <span className="block text-[12.5px] leading-snug text-[#C9E0F2]">{sub}</span>
-                  </span>
-                </label>
-              ))}
+              ] as [PushTopic, string, string][]).map(([t, title, sub]) => {
+                const isOn = topics.includes(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    role="switch"
+                    aria-checked={isOn}
+                    onClick={() => toggle(t)}
+                    className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-left ${isOn ? 'border-white/60 bg-white/15' : 'border-white/20 bg-black/20'}`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14.5px] font-bold leading-tight">{title}</span>
+                      <span className="block text-[12.5px] leading-snug text-[#C9E0F2]">{sub}</span>
+                    </span>
+                    <span className="flex shrink-0 flex-col items-center gap-0.5">
+                      <span className={`relative h-7 w-12 rounded-full transition-colors ${isOn ? 'bg-[#3F9D63]' : 'bg-white/25'}`}>
+                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${isOn ? 'left-6' : 'left-1'}`} />
+                      </span>
+                      <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#E3F0FA]">{isOn ? 'Ligado' : 'Desligado'}</span>
+                    </span>
+                  </button>
+                );
+              })}
+              <p className="m-0 text-[12px] leading-snug text-[#C9E0F2]">{on ? 'Toque para ligar ou desligar cada aviso e depois em "Salvar alterações".' : 'Os dois avisos já vêm ligados: toque em "Ativar avisos". Desligue o que você não quiser.'}</p>
             </div>
 
             {message && <p role="alert" className="m-0 mt-3 text-[12.5px] leading-snug text-[#FFE08A]">{message}</p>}
@@ -199,13 +217,17 @@ export const PushAutoPrompt: React.FC<{ enabled: boolean }> = ({ enabled }) => {
     if (!enabled || !isStandalone()) return;
     let tried = false;
     try { tried = sessionStorage.getItem(AUTO_KEY) === '1'; } catch { /* ignora */ }
-    if (tried || pushAskedRecently()) return;
+    // Convite renovado (versão nova): vale mesmo para quem dispensou antes ou já tem os avisos ligados, uma única vez
+    const forced = pushPromptOutdated();
+    if (tried || (!forced && pushAskedRecently())) return;
     const t = window.setTimeout(async () => {
       // Não aparece por cima do aviso "Abrir na sua cidade?" nem do convite de instalação
       if (document.querySelector('[aria-label="Abrir na sua cidade"], [aria-label="Instalar o aplicativo Nível Taquari"]')) return;
-      if ((await getPushStatus()) !== 'off') return;
+      const status = await getPushStatus();
+      if (status !== 'off' && !(forced && status === 'on')) return;
       try { sessionStorage.setItem(AUTO_KEY, '1'); } catch { /* ignora */ }
-      window.dispatchEvent(new CustomEvent(OPEN_PUSH_PANEL_EVENT, { detail: { auto: true } }));
+      markPushPromptSeen();
+      window.dispatchEvent(new CustomEvent(OPEN_PUSH_PANEL_EVENT, { detail: { auto: true, review: status === 'on' } }));
     }, 5000);
     return () => window.clearTimeout(t);
   }, [enabled]);
