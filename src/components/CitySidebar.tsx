@@ -215,7 +215,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
     .filter((c) => slugs.includes(c.slug))
     .sort((a, b) => slugs.indexOf(a.slug) - slugs.indexOf(b.slug));
 
-  // Altura das linhas no computador: a lista é ajustada à altura da tela para que Lajeado seja a última cidade visível (as de baixo rolam).
+  // Altura das linhas no computador: a lista é ajustada à altura da tela. Cabendo todas, aparecem todas; senão, Lajeado é a última visível (as de baixo rolam).
   // Sem Lajeado na lista (outra bacia), ajusta para caber todas. Fica entre 38 e 56 px.
   const fitCount = (() => { const i = stations.findIndex((c) => c.slug === 'lajeado'); return i >= 0 ? i + 1 : stations.length; })();
   useLayoutEffect(() => {
@@ -226,7 +226,12 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
       const first = nav.querySelector('[data-city-item]') as HTMLElement | null;
       if (!first || !fitCount) return;
       const top = first.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
-      const h = Math.max(38, Math.min(56, Math.floor((nav.clientHeight - top) / fitCount)));
+      // Cabendo todas as estações com pelo menos 44 px por linha (telas grandes, como 1920x1080), mostra todas sem rolar.
+      // Senão (telas baixas), ajusta para Lajeado ser a última visível e as de baixo rolam.
+      const avail = nav.clientHeight - top;
+      const total = nav.querySelectorAll('[data-city-item]').length || fitCount;
+      const hAll = Math.floor(avail / total);
+      const h = hAll >= 44 ? Math.min(60, hAll) : Math.max(38, Math.min(56, Math.floor(avail / fitCount)));
       if (nav.style.getPropertyValue('--row-h') !== `${h}px`) {
         nav.style.setProperty('--row-h', `${h}px`);
         window.dispatchEvent(new Event('resize'));
@@ -640,7 +645,7 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
               }}
               aria-current={on ? 'true' : undefined}
               style={on ? ({ clipPath: SELECTED_CLIP, backgroundColor: selectedBg, color: selectedInk, '--sel-bg': selectedBg } as React.CSSProperties) : undefined}
-              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] lg:h-[var(--row-h,50px)] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow min-[1800px]:h-auto min-[1800px]:min-h-[50px] min-[1800px]:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
+              className={`${on ? 'hm-sel-pop ' : ''}relative shrink-0 h-[50px] lg:h-[var(--row-h,50px)] max-lg:h-auto max-lg:min-h-[50px] max-lg:grow pr-3 max-lg:pr-2 flex flex-col justify-center items-start gap-px text-left cursor-pointer ${
                 on ? 'pl-3.5 max-lg:pl-3' : 'text-[var(--hm-text)] pl-3.5 max-lg:pl-3 hover:bg-[var(--hm-hover)]'
               }${idx < stations.length - 1 ? " after:content-[''] after:absolute after:bottom-0 after:left-3.5 max-lg:after:left-3 after:w-6 after:h-px after:bg-[var(--hm-line)]" : ''}`}
             >

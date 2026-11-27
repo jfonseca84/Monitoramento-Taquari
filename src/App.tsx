@@ -49,6 +49,8 @@ import { AboutPage } from './components/AboutPage';
 import { ContactPage } from './components/ContactPage';
 import { CentroAnalisesView } from './components/CentroAnalisesView';
 import { CentroAnalises } from './centro-analises/CentroAnalises';
+import { CentroForaDoAr } from './components/CentroForaDoAr';
+import { useVisualEditor } from './context/VisualEditorContext';
 import { RiverLevelDetailModal } from './components/RiverLevelDetailModal';
 import { LiveCamerasView } from './components/LiveCamerasView';
 import { RiskAlertSignup } from './components/RiskAlertSignup';
@@ -74,6 +76,8 @@ import { getBrasiliaFullDateTimeString } from './lib/dateUtils';
 import { X, Radio, Video, ChevronRight } from 'lucide-react';
 
 export default function App() {
+  // O Centro de Análises só abre para o administrador logado; o público vê "fora do ar"
+  const { isAdmin: centroLiberado } = useVisualEditor();
   // Por enquanto só a página Início está ativa (as demais aguardam o novo design)
   const [activeTab, setActiveTab] = useState<string>('inicio');
   const ENABLED_TABS = ['inicio', ...(CENTRO_ANALISES_ENABLED ? ['centro-analises'] : []), 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];
@@ -451,7 +455,7 @@ export default function App() {
   // Início e Histórico usam o mesmo layout: mapa | conteúdo central | lista de estações
   const isHomeLayout = !notFound && (activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre' || activeTab === 'prefeituras' || activeTab === 'defesa-civil');
   // A aba Centro de Análises usa a mesma estrutura de colunas da página inicial (rodapé dentro da coluna central no computador)
-  const centroNovo = activeTab === 'centro-analises' && CENTRO_ANALISES_ENABLED;
+  const centroNovo = activeTab === 'centro-analises' && CENTRO_ANALISES_ENABLED && centroLiberado;
 
   // Catálogo oficial de cheias + cheias reais detectadas depois pelo próprio monitoramento.
   const floodEvents = useFloodEvents(selectedCity);
@@ -642,6 +646,8 @@ export default function App() {
             )}
 
           </div>
+        ) : activeTab === 'centro-analises' && !centroLiberado ? (
+          <CentroForaDoAr />
         ) : activeTab === 'centro-analises' && CENTRO_ANALISES_ENABLED ? (
           <CentroAnalises
             theme={theme}
@@ -688,7 +694,7 @@ export default function App() {
       </main>
 
       {/* FOOTER (na página Início, no desktop, ele fica dentro da coluna central) */}
-      <Footer className={isHomeLayout || centroNovo ? 'lg:hidden' : ''} />
+      <Footer className={isHomeLayout || centroNovo || (activeTab === 'centro-analises' && !centroLiberado) ? 'lg:hidden' : ''} />
       {/* Celular: espaço para a barra fixa de ícones das abas Sobre e Contato não cobrir o fim da página */}
       {(activeTab === 'sobre' || activeTab === 'contato' || activeTab === 'inicio' || activeTab === 'historico') && <div aria-hidden className="lg:hidden h-[92px] bg-[var(--hm-b)]" />}
       {/* Celular e tablet: menu inferior da Início e do Histórico (Início, Estações, Dados, Contato) */}
