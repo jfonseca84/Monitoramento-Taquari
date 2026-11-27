@@ -71,7 +71,7 @@ import { REFRESH_MS, firstRefreshDelay, nextRefreshDelay, wakeDelay } from './li
 import { emitRefresh, useRefreshTick } from './lib/refreshBus';
 import { relabelCities } from './lib/checkTime';
 import { getBrasiliaFullDateTimeString } from './lib/dateUtils';
-import { AlertTriangle, X, Radio, Video, ChevronRight } from 'lucide-react';
+import { X, Radio, Video, ChevronRight } from 'lucide-react';
 
 export default function App() {
   // Por enquanto só a página Início está ativa (as demais aguardam o novo design)
@@ -221,16 +221,6 @@ export default function App() {
     }
     return false;
   });
-  // Aviso exibido ao abrir o site: fase de desenvolvimento / não substitui órgãos oficiais
-  const [isDevNoticeOpen, setIsDevNoticeOpen] = useState<boolean>(true);
-  useEffect(() => {
-    if (!isDevNoticeOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsDevNoticeOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDevNoticeOpen]);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState<boolean>(false);
   const [isInfoModalOpen, setIsInfoModalOpen] = useState<boolean>(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
@@ -491,7 +481,7 @@ export default function App() {
       {/* Celular/tablet: oferece abrir o site na cidade do usuário (posição usada só no aparelho) */}
       {activeTab === 'inicio' && !notFound && (
         <LocationPrompt
-          enabled={!isDevNoticeOpen}
+          enabled
           cities={cities}
           onLocated={(city) => {
             const b = basinOfCity(city.slug);
@@ -727,51 +717,6 @@ export default function App() {
       )}
 
       {/* AVISO DE SITE EM DESENVOLVIMENTO */}
-      {isDevNoticeOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="dev-notice-title"
-            className="bg-[#2B333D] border border-[#3A434E] rounded-[10px] max-w-md w-full p-6 shadow-2xl relative animate-fade-in text-white font-[family-name:Figtree,system-ui,sans-serif]"
-          >
-            <button
-              onClick={() => setIsDevNoticeOpen(false)}
-              aria-label="Fechar aviso"
-              className="absolute top-4 right-4 p-2 text-[#B4B9BF] hover:text-white bg-[#353E49] rounded-md cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <div className="flex items-center gap-2.5 mb-3 pr-10">
-              <AlertTriangle className="w-5 h-5 text-[#E9C145] shrink-0" />
-              <h3 id="dev-notice-title" className="text-base font-extrabold">
-                Site em fase de desenvolvimento
-              </h3>
-            </div>
-
-            <div className="space-y-3 text-sm text-[#CDD1D6]">
-              <p>
-                Este site ainda está em desenvolvimento e algumas funcionalidades e informações
-                podem estar incompletas ou sujeitas a ajustes.
-              </p>
-              <p className="p-3 rounded-md bg-[#353E49] border-l-[3px] border-[#E9C145] font-semibold text-white">
-                As informações exibidas aqui não substituem as informações e os alertas emitidos
-                pelos órgãos oficiais, como a Defesa Civil e o Serviço Geológico do Brasil (SGB).
-                Em caso de risco, siga sempre as orientações oficiais.
-              </p>
-            </div>
-
-            <button
-              onClick={() => setIsDevNoticeOpen(false)}
-              autoFocus
-              className="mt-5 w-full py-2.5 rounded-md bg-[#35566B] hover:bg-[#42708C] text-white text-sm font-bold transition-colors cursor-pointer"
-            >
-              Entendi
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* LIVE CAMERA STREAM MODAL */}
       {isCameraModalOpen && (

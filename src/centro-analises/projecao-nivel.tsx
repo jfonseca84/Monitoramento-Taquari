@@ -1,3 +1,4 @@
+import { getCotaNormal } from '../data/cityThresholds';
 import React, { useMemo, useState } from 'react';
 import { Layers, Timer, TrendingDown, TrendingUp } from 'lucide-react';
 import { Area, ComposedChart, CartesianGrid, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -58,7 +59,7 @@ export function ProjecaoNivel({ ctx, fillH }: { ctx: ViewCtx; fillH: number }) {
     if (city && city.slug !== 'lajeado') return <Empty height={200}>A projeção do nível está disponível para Lajeado. Escolha Lajeado em "Cidade selecionada".</Empty>;
     if (series === undefined || res === null) return <Empty loading height={200}>Comparando com as situações guardadas…</Empty>;
     if (!res.ok) return <Empty height={200}>{res.reason}</Empty>;
-    return <Fan d={res.data} th={{ attention: lajCity?.attention_level, alert: lajCity?.alert_level, flood: lajCity?.flood_level }} past={series.lajeado!.levels} compact={fillH < 560} cases={cases} />;
+    return <Fan d={res.data} th={{ attention: lajCity?.attention_level, alert: lajCity?.alert_level, flood: lajCity?.flood_level, normal: lajCity ? getCotaNormal(lajCity) : null }} past={series.lajeado!.levels} compact={fillH < 560} cases={cases} />;
   };
 
   // Cor do painel = a pior situação projetada para 3, 6 e 9 h (verde normal, amarelo atenção, laranja alerta, vermelho inundação)
@@ -109,7 +110,7 @@ function RulerTick({ x, y, payload }: any) {
   );
 }
 
-function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProjection; th: { attention?: number | null; alert?: number | null; flood?: number | null }; past: { t: number; level: number }[]; compact: boolean }) {
+function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProjection; th: { normal?: number | null; attention?: number | null; alert?: number | null; flood?: number | null }; past: { t: number; level: number }[]; compact: boolean }) {
   const rows = useMemo(() => {
     const out: Record<string, number | null>[] = [];
     // últimas 12 h observadas (nível médio por hora)
@@ -139,7 +140,7 @@ function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProject
   for (const [v] of marks) if (near(v)) { lo = Math.min(lo, (v as number) - 0.3); hi = Math.max(hi, (v as number) + 0.3); }
   // Régua ao lado dos números: a escala começa em 12 m, com uma marca a cada 1 m e o número a cada 2 m (12, 14, 16...)
   lo = RULER_MIN;
-  hi = Math.max(Math.ceil(hi / 2) * 2, RULER_MIN + 4);
+  hi = Math.max(Math.ceil(hi / 2) * 2 + 2, RULER_MIN + 8); // sempre até 20 m ou mais, para a curva não ficar colada no alto
   const rulerTicks = Array.from({ length: Math.round(hi - lo) + 1 }, (_, i) => lo + i);
   // Cor do cartão = situação do rio naquele horário (normal verde, atenção amarelo, alerta laranja, inundação vermelho)
   const statusColor = (m: number) => (th.flood != null && m >= th.flood ? STATUS_COLORS.inundacao : th.alert != null && m >= th.alert ? STATUS_COLORS.alerta : th.attention != null && m >= th.attention ? STATUS_COLORS.atencao : STATUS_COLORS.normal);
@@ -193,7 +194,7 @@ function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProject
       </div>
       </div>
       <div className={`shrink-0 flex flex-wrap items-center justify-center gap-2 text-[11px] font-semibold text-[var(--hm-soft)] ${compact ? 'mt-1' : 'mt-1.5'}`}>
-        {[['Normal', STATUS_COLORS.normal, th.attention != null ? `abaixo de ${fmt(th.attention, 1)} m` : null, false], ...marks.map(([v, c, l]) => [l, c, v != null ? `${fmt(v as number, 1)} m` : null, true] as const)]
+        {[['Normal', STATUS_COLORS.normal, th.normal != null ? `${fmt(th.normal, 1)} m` : null, false], ...marks.map(([v, c, l]) => [l, c, v != null ? `${fmt(v as number, 1)} m` : null, true] as const)]
           .filter(([, , txt]) => txt)
           .map(([l, c, txt, dashed]) => <span key={l as string} className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--hm-line)] bg-[var(--hm-chip)] px-2.5 ${compact ? 'py-0.5' : 'py-1'}`}>{dashed ? <span className="h-0 w-5 border-t-2 border-dashed" style={{ borderColor: c as string }} /> : <span className="h-2.5 w-2.5 rounded-full" style={{ background: c as string }} />}{l} {txt}</span>)}
       </div>
