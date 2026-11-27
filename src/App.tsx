@@ -647,7 +647,7 @@ export default function App() {
 
           </div>
         ) : activeTab === 'centro-analises' && !centroLiberado ? (
-          <CentroForaDoAr />
+          <CentroForaDoAr cities={cities} damFlows={damFlows} />
         ) : activeTab === 'centro-analises' && CENTRO_ANALISES_ENABLED ? (
           <CentroAnalises
             theme={theme}

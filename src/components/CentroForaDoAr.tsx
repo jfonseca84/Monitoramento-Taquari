@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HardDriveDownload } from 'lucide-react';
 import { fetchCoverage, type CoverageRow } from '../centro-analises/api';
+import { fetchRiverFlow, type RiverFlowReading } from '../data/riverFlowData';
+import type { DamFlow } from '../data/damsData';
 
 /**
  * Tela que o público vê no lugar do Centro de Análises enquanto ele é restrito ao administrador.
@@ -53,7 +55,7 @@ function Counter({ value, className }: { value: number | null; className?: strin
 
 const CSS = `
 @keyframes cfa-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-@keyframes cfa-flow{0%{left:-6%;opacity:0}12%{opacity:1}88%{opacity:1}100%{left:100%;opacity:0}}
+@keyframes cfa-flow{0%{left:-45%;opacity:0}10%{opacity:1}85%{opacity:1}100%{left:100%;opacity:0}}
 @keyframes cfa-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
 @keyframes cfa-ring{0%{transform:scale(.6);opacity:.55}100%{transform:scale(1.9);opacity:0}}
 @keyframes cfa-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -84,7 +86,40 @@ function Database({ color }: { color: string }) {
   );
 }
 
-export const CentroForaDoAr: React.FC = () => {
+/** Leituras reais que passam pelas linhas: níveis (lista de cidades), chuva e vazão (ANA) e barragens. Sem dado, a linha usa um texto fixo e verdadeiro. */
+function buildChips(cities: any[], flows: RiverFlowReading[], dams: DamFlow[]): Record<string, string[]> {
+  const fmt = (v: number, d = 2) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const lv = cities.filter((c) => typeof c?.current_level === 'number' && c.status_level !== undefined).map((c) => `${c.name} ${fmt(c.current_level)} m`);
+  const rain = flows.filter((f) => typeof f.chuvaMm === 'number').map((f) => `${f.cityName} ${fmt(f.chuvaMm as number, 1)} mm`);
+  const flow = flows.filter((f) => typeof f.vazaoM3s === 'number').map((f) => `${f.cityName} ${Math.round(f.vazaoM3s as number).toLocaleString('pt-BR')} m³/s`);
+  const dam = dams.filter((d) => typeof d.vazaoM3s === 'number').map((d) => `${d.name} ${fmt(d.vazaoM3s as number, 0)} m³/s`);
+  return {
+    niveis: lv, chuva: rain, vazao: flow, barragens: dam,
+    horaria: ['ECMWF · 72 h', 'ICON · 72 h', 'GFS · 72 h'],
+    diaria: ['Rodada de 6 em 6 h', 'Total do dia por modelo', 'Guardada sem apagar'],
+  };
+}
+
+/** Uma leitura que atravessa a linha; a cada travessia troca para a próxima da lista (nunca troca com o texto à vista) */
+function Chip({ list, color, seed, delay }: { key?: React.Key; list: string[]; color: string; seed: number; delay: number }) {
+  const [n, setN] = useState(0);
+  if (!list.length) return null;
+  return (
+    <span aria-hidden onAnimationIteration={() => setN((v) => v + 1)} className="absolute top-1/2 -translate-y-1/2 whitespace-nowrap rounded-full px-2.5 py-[3px] text-[11px] font-semibold tabular-nums sm:text-[12px]"
+      style={{ background: `color-mix(in srgb, ${color} 22%, transparent)`, color: `color-mix(in srgb, ${color} 55%, #fff)`, animation: `cfa-flow 5.4s linear ${delay.toFixed(1)}s infinite` }}>
+      {list[(seed + n) % list.length]}
+    </span>
+  );
+}
+
+export const CentroForaDoAr: React.FC<{ cities?: any[]; damFlows?: DamFlow[] }> = ({ cities = [], damFlows = [] }) => {
+  const [flows, setFlows] = useState<RiverFlowReading[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetchRiverFlow().then((r) => alive && setFlows(Array.isArray(r) ? r : [])).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const chips = buildChips(cities, flows, damFlows);
   const [rows, setRows] = useState<CoverageRow[] | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
@@ -137,10 +172,9 @@ export const CentroForaDoAr: React.FC = () => {
                       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color, boxShadow: `0 0 10px ${s.color}` }} />
                       <span className="truncate">{s.label}</span>
                     </div>
-                    <div className="relative h-[2px] min-w-0 flex-1 overflow-visible rounded-full bg-white/10">
-                      {[0, 1, 2].map((k) => (
-                        <span key={k} aria-hidden className="absolute top-1/2 h-2 w-2 -translate-y-1/2 rounded-full" style={{ background: s.color, boxShadow: `0 0 10px ${s.color}`, animation: `cfa-flow 3.6s linear ${(i * 0.37 + k * 1.2).toFixed(2)}s infinite` }} />
-                      ))}
+                    <div className="relative h-[26px] min-w-0 flex-1 overflow-hidden">
+                      <span aria-hidden className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-white/10" />
+                      {[0, 1].map((k) => <Chip key={k} list={chips[s.key] ?? []} color={s.color} seed={i * 3 + k * 5} delay={i * 0.6 + k * 2.7} />)}
                     </div>
                   </div>
                 ))}
