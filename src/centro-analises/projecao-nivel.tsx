@@ -77,17 +77,17 @@ export function ProjecaoNivel({ ctx, fillH }: { ctx: ViewCtx; fillH: number }) {
       {body()}
     </Panel>
     <Panel accent={COLOR.level} className="flex min-h-0 flex-col" title="Como funciona o cálculo">
-      <div className="space-y-2 text-[12.5px] leading-snug text-[var(--hm-muted)]">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1 text-[12.5px] leading-snug text-[var(--hm-muted)]">
         <p>O site compara o retrato de agora (nível e variação de Lajeado, Muçum e Encantado) com todas as horas guardadas em que o rio estava parecido, e mostra o que aconteceu em Lajeado nas horas seguintes.</p>
         <p className="font-bold text-[var(--hm-text)]">Não é uma equação nem uma previsão.</p>
         <p>{NOTA_COMPLETA}</p>
       </div>
-      <ul className="mt-3 space-y-1.5 border-t border-[var(--hm-line)] pt-3 text-left text-[14px] font-bold leading-tight text-[var(--hm-text)]">
+      <ul className="mt-2 shrink-0 space-y-1 border-t border-[var(--hm-line)] pt-2 text-left text-[13px] font-bold leading-tight text-[var(--hm-text)]">
         {([
           [<span key="a" className="h-1 w-7 shrink-0 rounded" style={{ background: MEAS }} />, 'Nível medido'],
-          [<span key="b" className="h-0 w-7 shrink-0 border-t-4 border-dashed" style={{ borderColor: PROJ }} />, 'Mais provável (mediana dos casos)'],
-          [<span key="c" className="h-4 w-7 shrink-0 rounded-sm" style={{ background: PROJ, opacity: 0.35 }} />, 'Faixa: erro em 9 de cada 10 casos'],
-        ] as [React.ReactNode, string][]).map(([ic, t]) => <li key={t} className="flex items-center gap-3 rounded-lg bg-[var(--hm-chip)] px-3 py-1.5"><span className="flex w-9 shrink-0 justify-center">{ic}</span>{t}</li>)}
+          [<span key="b" className="h-0 w-7 shrink-0 border-t-4 border-dashed" style={{ borderColor: PROJ }} />, 'Mais provável (mediana)'],
+          [<span key="c" className="h-4 w-7 shrink-0 rounded-sm" style={{ background: PROJ, opacity: 0.35 }} />, 'Faixa de erro (9 em 10 casos)'],
+        ] as [React.ReactNode, string][]).map(([ic, t]) => <li key={t} className="flex items-center gap-2.5 rounded-lg bg-[var(--hm-chip)] px-2.5 py-1"><span className="flex w-9 shrink-0 justify-center">{ic}</span>{t}</li>)}
       </ul>
     </Panel>
     </div>
@@ -97,10 +97,10 @@ export function ProjecaoNivel({ ctx, fillH }: { ctx: ViewCtx; fillH: number }) {
 /** A escala começa em 12 m */
 const RULER_MIN = 12;
 
-/** Marca de régua no eixo do nível: traço longo com número a cada 1 m, traço curto a cada 0,5 m */
+/** Marca de régua no eixo do nível: traço longo com número a cada 2 m, traço curto a cada 1 m */
 function RulerTick({ x, y, payload }: any) {
   const v = Number(payload?.value);
-  const major = Math.abs(v - Math.round(v)) < 1e-6;
+  const major = Math.abs(v / 2 - Math.round(v / 2)) < 1e-6;
   return (
     <g>
       <line x1={x - (major ? 10 : 5)} x2={x} y1={y} y2={y} stroke={MEAS} strokeWidth={major ? 1.6 : 1} />
@@ -137,10 +137,10 @@ function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProject
   const near = (v?: number | null) => v != null && v >= lo - 0.5 && v <= hi + 0.5;
   const marks = [[th.attention, COLOR.attention, 'Atenção'], [th.alert, COLOR.alert, 'Alerta'], [th.flood, COLOR.flood, 'Inundação']] as const;
   for (const [v] of marks) if (near(v)) { lo = Math.min(lo, (v as number) - 0.3); hi = Math.max(hi, (v as number) + 0.3); }
-  // Régua ao lado dos números: a escala começa em 12 m, com uma marca a cada 0,5 m e o número a cada 1 m
+  // Régua ao lado dos números: a escala começa em 12 m, com uma marca a cada 1 m e o número a cada 2 m (12, 14, 16...)
   lo = RULER_MIN;
-  hi = Math.max(Math.ceil(hi), RULER_MIN + 4);
-  const rulerTicks = Array.from({ length: Math.round((hi - lo) * 2) + 1 }, (_, i) => lo + i * 0.5);
+  hi = Math.max(Math.ceil(hi / 2) * 2, RULER_MIN + 4);
+  const rulerTicks = Array.from({ length: Math.round(hi - lo) + 1 }, (_, i) => lo + i);
   // Cor do cartão = situação do rio naquele horário (normal verde, atenção amarelo, alerta laranja, inundação vermelho)
   const statusColor = (m: number) => (th.flood != null && m >= th.flood ? STATUS_COLORS.inundacao : th.alert != null && m >= th.alert ? STATUS_COLORS.alerta : th.attention != null && m >= th.attention ? STATUS_COLORS.atencao : STATUS_COLORS.normal);
   const at = (h: number) => ({ m: d.base + d.median[h - 1], e: errorAt(h) });
@@ -193,7 +193,9 @@ function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProject
       </div>
       </div>
       <div className={`shrink-0 flex flex-wrap items-center justify-center gap-2 text-[11px] font-semibold text-[var(--hm-soft)] ${compact ? 'mt-1' : 'mt-1.5'}`}>
-        {marks.filter(([v]) => near(v)).map(([v, c, l]) => <span key={l} className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--hm-line)] bg-[var(--hm-chip)] px-2.5 ${compact ? 'py-0.5' : 'py-1'}`}><span className="h-0 w-5 border-t-2 border-dashed" style={{ borderColor: c }} />{l} {fmt(v as number, 1)} m</span>)}
+        {[['Normal', STATUS_COLORS.normal, th.attention != null ? `abaixo de ${fmt(th.attention, 1)} m` : null, false], ...marks.map(([v, c, l]) => [l, c, v != null ? `${fmt(v as number, 1)} m` : null, true] as const)]
+          .filter(([, , txt]) => txt)
+          .map(([l, c, txt, dashed]) => <span key={l as string} className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--hm-line)] bg-[var(--hm-chip)] px-2.5 ${compact ? 'py-0.5' : 'py-1'}`}>{dashed ? <span className="h-0 w-5 border-t-2 border-dashed" style={{ borderColor: c as string }} /> : <span className="h-2.5 w-2.5 rounded-full" style={{ background: c as string }} />}{l} {txt}</span>)}
       </div>
     </div>
   );
