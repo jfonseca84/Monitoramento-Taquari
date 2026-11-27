@@ -170,7 +170,7 @@ function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProject
       <div className="relative min-h-[260px] flex-1">
       <div className="pn-glow absolute inset-0 rounded-lg">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={rows} margin={{ top: 10, right: 62, bottom: 0, left: 0 }}>
+          <ComposedChart data={rows} margin={{ top: 10, right: 6, bottom: 0, left: 0 }}>
             <defs>
               <style>{`.pn-glow .recharts-line-curve{filter:drop-shadow(0 0 5px #2f7de1)}`}</style>
               <linearGradient id="pn-obs" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={MEAS} stopOpacity={0.38} /><stop offset="100%" stopColor={MEAS} stopOpacity={0} /></linearGradient>
@@ -179,6 +179,8 @@ function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProject
             <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
             <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={{ stroke: GRID }} tickLine={false} tickFormatter={hh} ticks={rows.filter((_, i) => i % 3 === 0).map((r) => r.t as number)} />
             <YAxis width={54} domain={[lo, hi]} ticks={rulerTicks} allowDataOverflow tick={<RulerTick />} axisLine={{ stroke: MEAS, strokeWidth: 1.6 }} tickLine={false} tickSize={0} tickMargin={0} interval={0} />
+            {/* Régua do lado direito, só com as marcas (sem números): fecha o gráfico e não deixa espaço vazio na borda do cartão */}
+            <YAxis yAxisId="fecha" orientation="right" width={12} domain={[lo, hi]} ticks={rulerTicks} allowDataOverflow tick={false} axisLine={{ stroke: MEAS, strokeWidth: 1.6 }} tickLine={{ stroke: MEAS, strokeWidth: 1 }} tickSize={5} interval={0} />
             {marks.map(([v, c, l]) => near(v) && <ReferenceLine key={l} y={v as number} stroke={c} strokeWidth={1.4} strokeDasharray="5 4" />)}
             <ReferenceLine x={d.nowT} stroke="var(--hm-text)" strokeOpacity={0.45} strokeDasharray="3 4" label={{ value: 'AGORA', position: 'insideTopLeft', fill: 'var(--hm-text)', fontSize: 10, fontWeight: 800 }} />
             <Tooltip content={tip} />
