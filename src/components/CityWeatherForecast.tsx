@@ -9,6 +9,8 @@ import { buildForecastOutlook, trendOfRate, ModelsInput } from '../lib/forecastO
 interface CityWeatherForecastProps {
   selectedCity: City;
   cities?: City[];
+  /** Versão pequena (só os 3 primeiros dias, em cartão), para o cabeçalho da página inicial. Usa os mesmos dados da previsão completa. */
+  compact?: boolean;
 }
 
 interface DayForecast {
@@ -125,7 +127,7 @@ const MIN_HOURS_FOR_FULL_DAY = 20;
 
 const fmtMm = (v: number) => v.toFixed(1).replace('.', ',');
 
-export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ selectedCity, cities = [] }) => {
+export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ selectedCity, cities = [], compact = false }) => {
   const [rows, setRows] = useState<WeatherForecastRow[]>([]);
   const [reading, setReading] = useState<WeatherReadingRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -445,6 +447,29 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     else return;
     e.preventDefault();
   };
+
+  if (compact) {
+    if (loading || !days.length) return null;
+    const few = days.slice(0, 3);
+    return (
+      <div role="group" aria-label="Previsão dos próximos dias" className="grid w-[196px] overflow-hidden rounded-md border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]" style={{ gridTemplateColumns: `repeat(${few.length}, minmax(0, 1fr))` }}>
+        {few.map((d, i) => {
+          const c = dayCondition(d);
+          const active = i === 0;
+          return (
+            <div key={d.dateKey} className={`flex flex-col items-center gap-px px-0.5 pb-1.5 pt-1.5 ${active ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]' : ''}`}>
+              <span className="text-[9px] font-extrabold uppercase tracking-wide">{dayName(d, i)}</span>
+              <span className={`text-[8px] ${active ? 'text-[color-mix(in_srgb,var(--hm-sel-text)_65%,transparent)]' : 'text-[var(--hm-muted)]'}`}>{d.dateLabel}</span>
+              <c.Icon className={`my-0.5 h-5 w-5 ${active ? 'text-[var(--hm-sel-text)]' : 'text-[var(--hm-muted)]'}`} strokeWidth={1.4} />
+              <span className="text-[10px] font-extrabold">
+                {fmtTemp(d.maxTemp)} <span className={`font-normal ${active ? 'text-[color-mix(in_srgb,var(--hm-sel-text)_65%,transparent)]' : 'text-[var(--hm-muted)]'}`}>/ {fmtTemp(d.minTemp)}</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <section

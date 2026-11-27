@@ -14,6 +14,7 @@ import { UPSTREAM_STATIONS } from '../data/upstreamStations';
 import { useHourChanges } from '../lib/useHourChanges';
 import { fetchHourlyReadings, hourlyRows, hourlyTable, lastMeasuredChange, LastChange, typicalGapMs, noRecentThresholdMs } from '../lib/hourlyLevels';
 import { CitySearchHeader } from './CitySearchHeader';
+import { CityWeatherForecast } from './CityWeatherForecast';
 import {
   STATUS_COLORS,
   STATUS_INK,
@@ -302,7 +303,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
   return (
     <div className="flex flex-col">
       {/* a) CABEÇALHO DA CIDADE */}
-      <CitySearchHeader selectedCity={selectedCity} cities={cities} onSelectCity={onSelectCity} />
+      <CitySearchHeader selectedCity={selectedCity} cities={cities} onSelectCity={onSelectCity} right={<CityWeatherForecast compact selectedCity={selectedCity} cities={cities} />} />
 
       {/* b) NÍVEL ATUAL (HERO) */}
       <section className={`relative overflow-hidden [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-3 sm:pt-3.5 pb-6 [@media(min-width:640px)_and_(min-height:821px)]:pb-6 [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-5 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
@@ -407,7 +408,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       </section>
 
       {/* c) COTAS DE REFERÊNCIA */}
-      <section className={`bg-[rgb(var(--hero-bot))] text-[var(--hm-text)] [.light_&]:!bg-white [.light_&]:border-b [.light_&]:border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
+      <section className={`bg-[rgb(var(--hero-bot))] text-[var(--hm-text)] [.light_&]:!bg-white border-b border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
         {/* Título + régua das cotas (compacta, na mesma linha do resumo); sem régua (estação sem cotas), só o título */}
         {(() => {
           const titulo = (

@@ -7,6 +7,8 @@ interface CitySearchHeaderProps {
   selectedCity: City;
   cities: City[];
   onSelectCity?: (city: City) => void;
+  /** Conteúdo à direita do cabeçalho (ex.: previsão do tempo pequena) */
+  right?: React.ReactNode;
 }
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -20,7 +22,7 @@ const SearchGlyph: React.FC = () => (
 
 // Cabeçalho da cidade com busca: a lupa abre um campo; as sugestões (estações das duas bacias)
 // só aparecem depois que a pessoa digita
-export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity, cities, onSelectCity }) => {
+export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity, cities, onSelectCity, right }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -135,6 +137,8 @@ export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity
           {selectedCity.name}, RS
         </h1>
       )}
+
+      {!open && right && <div className="absolute right-5 top-1/2 hidden -translate-y-1/2 md:block sm:right-9">{right}</div>}
 
       {open && norm(query) !== '' && (
         <ul

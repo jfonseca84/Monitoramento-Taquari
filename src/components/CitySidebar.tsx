@@ -230,8 +230,9 @@ export const CitySidebar: React.FC<CitySidebarProps> = ({
       // Senão (telas baixas), ajusta para Lajeado ser a última visível e as de baixo rolam.
       const avail = nav.clientHeight - top;
       const total = nav.querySelectorAll('[data-city-item]').length || fitCount;
-      const hAll = Math.floor(avail / total);
-      const h = hAll >= 44 ? Math.min(60, hAll) : Math.max(38, Math.min(56, Math.floor(avail / fitCount)));
+      const cut = (v: number) => Math.floor(v * 100) / 100; // fração de pixel: a lista chega rente à base, sem sobra
+      const hAll = cut(avail / total);
+      const h = hAll >= 44 ? Math.min(66, hAll) : Math.max(38, Math.min(56, cut(avail / fitCount)));
       if (nav.style.getPropertyValue('--row-h') !== `${h}px`) {
         nav.style.setProperty('--row-h', `${h}px`);
         window.dispatchEvent(new Event('resize'));
