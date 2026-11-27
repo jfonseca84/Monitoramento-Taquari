@@ -250,20 +250,34 @@ export function Spinner({ size = 18 }: { size?: number }) {
       width: size, height: size,
       animation: 'ca-ring-spin 1.6s linear infinite',
       background: 'conic-gradient(from 0deg, transparent 0 25%, color-mix(in srgb, #3b9bf0 45%, transparent) 60%, #3b9bf0 100%)',
-      WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px))',
-      mask: 'radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px))',
+      WebkitMask: `radial-gradient(farthest-side, transparent calc(100% - ${size > 24 ? 4 : 3}px), #000 calc(100% - ${size > 24 ? 3.5 : 2.5}px))`,
+      mask: `radial-gradient(farthest-side, transparent calc(100% - ${size > 24 ? 4 : 3}px), #000 calc(100% - ${size > 24 ? 3.5 : 2.5}px))`,
     }} />
   );
 }
 
 /**
- * `loading`: o texto é um aviso de carregamento/cálculo e ganha o círculo girando ao lado.
- * A mensagem fica no alto e à esquerda do quadro (não no meio da tela) e o quadro não ganha altura extra enquanto carrega.
+ * `loading`: o texto é um aviso de carregamento/cálculo. Aparece no MEIO do quadro: o círculo girando em cima, maior, e o texto embaixo.
  */
-export function Empty({ children, height = 120, loading = false }: { children: React.ReactNode; height?: number; loading?: boolean }) {
+function LoadingBlock({ children, minHeight, size, status }: { children: React.ReactNode; minHeight?: number | string; size: number; status?: boolean }) {
   return (
-    <div role={loading ? 'status' : undefined} className={`flex rounded-lg border border-dashed border-[var(--hm-line)] px-4 text-[13px] leading-snug text-[var(--hm-muted)] ${loading ? 'items-center justify-start gap-2.5 py-3' : 'items-start justify-start py-4'}`} style={loading ? undefined : { minHeight: Math.min(height, 72) }}>
-      {loading && <Spinner />}
+    <div role={status ? 'status' : undefined} className="flex flex-col items-center justify-center gap-3 text-center" style={{ minHeight }}>
+      <Spinner size={size} />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+export function Empty({ children, height = 120, loading = false }: { children: React.ReactNode; height?: number; loading?: boolean }) {
+  if (loading) {
+    return (
+      <div className="rounded-lg border border-dashed border-[var(--hm-line)] px-4 py-6 text-[13.5px] font-semibold leading-snug text-[var(--hm-soft)]">
+        <LoadingBlock size={38} minHeight={Math.max(height, 140)} status>{children}</LoadingBlock>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-start justify-start rounded-lg border border-dashed border-[var(--hm-line)] px-4 py-4 text-[13px] leading-snug text-[var(--hm-muted)]" style={{ minHeight: Math.min(height, 72) }}>
       <span>{children}</span>
     </div>
   );
@@ -271,17 +285,20 @@ export function Empty({ children, height = 120, loading = false }: { children: R
 
 /**
  * Tela inteira de uma seção sem dados ainda (carregando ou vazia). Reserva a mesma altura das telas com dados, então o menu
- * e o rodapé não sobem, e deixa a mensagem no alto do quadro, não no meio da tela.
+ * e o rodapé não sobem. Carregando: círculo grande girando no meio do quadro e o texto embaixo. Vazia: mensagem no alto.
  */
 export function ScreenState({ loading = false, children }: { loading?: boolean; children: React.ReactNode }) {
   const [ref, fillH] = useFillHeight<HTMLDivElement>(260);
   return (
     <div ref={ref} className="ca-stack content-start lg:min-h-[var(--fh)]" style={{ ['--fh' as string]: `${fillH}px` }}>
       <Panel>
-        <div role={loading ? 'status' : undefined} className={`flex items-center gap-2.5 text-[13.5px] font-semibold leading-snug ${loading ? 'text-[var(--hm-soft)]' : 'text-[var(--hm-muted)]'}`}>
-          {loading && <Spinner size={20} />}
-          <span>{children}</span>
-        </div>
+        {loading ? (
+          <div className="text-[14px] font-semibold leading-snug text-[var(--hm-soft)]">
+            <LoadingBlock size={44} minHeight={Math.max(fillH - 110, 220)} status>{children}</LoadingBlock>
+          </div>
+        ) : (
+          <div className="text-[13.5px] font-semibold leading-snug text-[var(--hm-muted)]"><span>{children}</span></div>
+        )}
       </Panel>
     </div>
   );

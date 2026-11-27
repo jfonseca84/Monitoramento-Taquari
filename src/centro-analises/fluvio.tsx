@@ -495,7 +495,7 @@ function WavePanel({ ctx, part, fillH }: { ctx: ViewCtx; part: 'onda' | 'lado'; 
       <>
         <Panel accent={COLOR.flow} className="ca-c9 flex min-h-0 flex-col [&>header_h2]:!text-[clamp(18px,2.8vh,28px)]" kicker="Ondas" title="lado a lado" subtitle={`Quanto o nível de cada ponto variou desde o início da janela, na mesma escala. A onda aparece primeiro nos pontos de montante e chega depois em ${destLabel}.`}
           right={<div className="flex flex-wrap items-center justify-end gap-3">{compare && <span className="xl:hidden"><Legend items={compare.list.map((s) => ({ label: s.label, color: STATION_COLORS[s.slug] }))} /></span>}<span className="hidden xl:inline-block">{ctx.periodControl}</span></div>}>
-          {waiting ? <Empty loading>Calculando com os dados guardados…</Empty>
+          {waiting ? <Empty loading height={320}>Calculando com os dados guardados…</Empty>
             : failed ? <Empty>Não foi possível ler os dados guardados agora. Tente de novo em instantes.</Empty>
             : !compare ?<Empty>Poucas leituras guardadas nos pontos rio acima para comparar as ondas.</Empty>
             : <CompareChart rows={compare.grid} series={compare.list} height={Math.max(230, fillH - 170)} onHover={setHoverRow} />}
@@ -529,7 +529,7 @@ function WavePanel({ ctx, part, fillH }: { ctx: ViewCtx; part: 'onda' | 'lado'; 
     <>
       <Panel date accent="var(--ops-summary)" className={`ca-ops flex min-h-0 flex-col [&>header_h2]:!text-[clamp(18px,2.8vh,28px)] ${compact ? '!px-3 !py-2 [&>header]:!mb-1.5' : '!px-4'}`} kicker="Onda de cheia para" title={destLabel}
         right={<div className="flex items-center gap-2">{SHOW_ESTIMATE && dest === 'lajeado' && <button type="button" onClick={() => setSimOpen(true)} className="rounded-md px-3 py-1 text-[11.5px] font-extrabold text-white shadow" style={{ background: 'linear-gradient(160deg, var(--c-level), color-mix(in srgb, var(--c-level) 70%, #000))' }}>Simular cheia</button>}<span title="Chegada = tempo de viagem somado à hora da última leitura: é uma referência, não uma previsão. Passe o mouse em Chega em para ver a base."><Pill>{kmMode ? 'Distância pelo rio · sem tempo publicado' : 'Tempos: SGB/CPRM, Tabela 5.9'}</Pill></span></div>}>
-        {waiting && <Empty loading>Calculando com os dados guardados…</Empty>}
+        {waiting && <Empty loading height={320}>Calculando com os dados guardados…</Empty>}
         {failed && <Empty>Não foi possível ler os dados guardados agora. Tente de novo em instantes.</Empty>}
         {series && stationCards.length === 0 && <Empty>Esta estação não tem pontos a montante cadastrados.</Empty>}
         {series && kpi && (
