@@ -39,6 +39,9 @@ export const ProjecaoNivelCard: React.FC<{ selectedCity: City; cities?: City[] }
 
   if (!eligible || !res || !res.ok) return null;
   const d = res.data;
+  // A variação é sempre a partir do nível que a página mostra agora (última leitura), não da média da hora que o cálculo usa por dentro:
+  // assim o que está no cartão fecha com a conta de quem lê (nível de agora + variação = nível previsto).
+  const ref = typeof level === 'number' ? level : d.base;
 
   return (
     <div role="group" aria-label="Nível projetado de Lajeado, em teste" className="w-[196px] overflow-hidden rounded-md border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)] min-[1700px]:w-[226px] min-[1700px]:rounded-lg">
@@ -48,14 +51,14 @@ export const ProjecaoNivelCard: React.FC<{ selectedCity: City; cities?: City[] }
       </div>
       <div className="grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
       {HOURS.map((h) => {
-        const m = d.base + d.median[h - 1];
-        const delta = m - d.base;
+        const delta = d.median[h - 1];
+        const m = ref + delta;
         const up = delta > 0.02, down = delta < -0.02;
         const Icon = up ? TrendingUp : down ? TrendingDown : Minus;
         const tone = up ? '#C4600B' : down ? '#217A4A' : 'var(--hm-muted)';
         const sign = up ? '+' : down ? '−' : '';
         return (
-          <div key={h} title={`Erro típico de até ${fmt(errorAt(h))} m (9 em cada 10 casos)`} className="flex flex-col items-center gap-px border-l border-[var(--hm-line)] px-0.5 pb-1.5 pt-1.5 first:border-l-0">
+          <div key={h} title={`Mudança a partir de agora (${fmt(ref)} m), não entre uma coluna e outra. Erro típico de até ${fmt(errorAt(h))} m (9 em cada 10 casos).`} className="flex flex-col items-center gap-px border-l border-[var(--hm-line)] px-0.5 pb-1.5 pt-1.5 first:border-l-0">
             <span className="text-[9px] font-extrabold uppercase tracking-wide min-[1700px]:text-[10px]">em {h} h</span>
             <Icon className="mt-0.5 h-4 w-4 min-[1700px]:h-5 min-[1700px]:w-5" style={{ color: tone }} strokeWidth={2} aria-hidden />
             <span className="text-[14px] font-extrabold leading-tight tabular-nums min-[1700px]:text-[16px]" style={{ color: tone }}>{sign}{fmt(Math.abs(delta))}</span>
