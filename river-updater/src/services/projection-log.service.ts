@@ -20,6 +20,12 @@ const LOGGED_HORIZONS = [1, 2, 3, 6, 9, 12];
 const ERR_ANCHORS: [number, number][] = [[0, 0], [3, 0.33], [6, 0.64], [9, 0.95], [12, 1.36]];
 const WINDOW_DAYS = 60;
 const METHOD = 'analogos';
+// Duas linhas de comparação, gravadas na mesma hora para podermos ver depois qual errou menos:
+//  'analogos-leitura'  = o que o cartão da página inicial mostra: parte da ÚLTIMA leitura (não da média da hora) e nunca fica abaixo da mínima registrada.
+//  'historico-simples' = referência sem cálculo elaborado: o que costumou acontecer no passado quando o rio estava no mesmo nível e caindo/subindo na mesma velocidade.
+const METHOD_CARD = 'analogos-leitura';
+const METHOD_BASE = 'historico-simples';
+const FLOOR_LEVEL = 12.0; // a mínima já registrada em Lajeado é 12,01 m (29/08/2026): o rio não projeta abaixo disso
 
 const errorAt = (h: number): number => {
   for (let i = 1; i < ERR_ANCHORS.length; i++) {
@@ -82,6 +88,41 @@ export function analogProjectionWorker(lajL: Lvl[], mucL: Lvl[], encL: Lvl[]): {
     return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
   });
   return { nowK, base: now.laj, median };
+}
+
+/** Referência simples: mediana do que aconteceu depois, em horas passadas com nível e velocidade de variação parecidos */
+export function historicoSimplesWorker(lajL: Lvl[]): { nowK: number; base: number; median: number[]; n: number } | null {
+  const L = hourly(lajL);
+  if (!L.size) return null;
+  const lastK = Math.max(...L.keys());
+  let nowK = lastK;
+  const feat = (k: number) => {
+    const a = L.get(k), p1 = L.get(k - 1), p3 = L.get(k - 3);
+    return a === undefined || p1 === undefined || p3 === undefined ? null : { l: a, past1: a - p1, past3: a - p3 };
+  };
+  let now = feat(nowK);
+  while (!now && lastK - nowK < 3) { nowK--; now = feat(nowK); }
+  if (!now || now.l < MIN_LEVEL) return null;
+  for (const tol of [{ lv: 1.0, p3: 0.13, p1: 0.05 }, { lv: 1.5, p3: 0.2, p1: 0.08 }]) {
+    const paths: number[][] = [];
+    for (const k of L.keys()) {
+      if (k > nowK - HORIZON_H) continue;
+      const f = feat(k);
+      if (!f || Math.abs(f.l - now.l) > tol.lv || Math.abs(f.past3 - now.past3) > tol.p3 || Math.abs(f.past1 - now.past1) > tol.p1) continue;
+      const path: number[] = [];
+      for (let h = 1; h <= HORIZON_H; h++) { const v = L.get(k + h); if (v === undefined) break; path.push(v - f.l); }
+      if (path.length === HORIZON_H) paths.push(path);
+    }
+    if (paths.length >= 10) {
+      const median = Array.from({ length: HORIZON_H }, (_, i) => {
+        const v = paths.map((p) => p[i]).sort((a, b) => a - b);
+        const m = Math.floor(v.length / 2);
+        return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+      });
+      return { nowK, base: now.l, median, n: paths.length };
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -263,13 +304,25 @@ export class ProjectionLogService {
   }
 
   private static async log(cityId: string, lajL: Lvl[], mucL: Lvl[], encL: Lvl[]): Promise<number> {
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const rows: any[] = [];
+    const push = (method: string, nowK: number, base: number, level: (h: number) => number, band: boolean) => {
+      const madeAt = nowK * HOUR;
+      for (const h of LOGGED_HORIZONS) {
+        rows.push({ city_id: cityId, method, made_at: new Date(madeAt).toISOString(), horizon_h: h, target_at: new Date(madeAt + h * HOUR).toISOString(),
+          base_level: r2(base), predicted: r2(level(h)), band: band ? r2(errorAt(h)) : null });
+      }
+    };
     const res = analogProjectionWorker(lajL, mucL, encL);
-    if (!res) return 0;
-    const madeAt = res.nowK * HOUR;
-    const rows = LOGGED_HORIZONS.map((h) => ({
-      city_id: cityId, method: METHOD, made_at: new Date(madeAt).toISOString(), horizon_h: h, target_at: new Date(madeAt + h * HOUR).toISOString(),
-      base_level: Math.round(res.base * 100) / 100, predicted: Math.round((res.base + res.median[h - 1]) * 100) / 100, band: Math.round(errorAt(h) * 100) / 100,
-    }));
+    if (res) {
+      push(METHOD, res.nowK, res.base, (h) => res.base + res.median[h - 1], true);
+      // O mesmo cálculo, mas como o cartão mostra: parte da última leitura e respeita a mínima registrada
+      const last = lajL.reduce<Lvl | null>((b, p) => (p.level < 40 && (!b || p.t > b.t) ? p : b), null);
+      if (last && Date.now() - last.t < 3 * HOUR) push(METHOD_CARD, res.nowK, last.level, (h) => Math.max(FLOOR_LEVEL, last.level + res.median[h - 1]), true);
+    }
+    const base = historicoSimplesWorker(lajL);
+    if (base) push(METHOD_BASE, base.nowK, base.base, (h) => Math.max(FLOOR_LEVEL, base.base + base.median[h - 1]), false);
+    if (!rows.length) return 0;
     const { error } = await SupabaseService.getClient().from('level_projection_log').upsert(rows, { onConflict: 'city_id,method,made_at,horizon_h', ignoreDuplicates: true });
     if (error) throw new Error(error.message);
     return rows.length;

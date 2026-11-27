@@ -2,18 +2,24 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import { City } from '../types';
 import { fetchStation, type StationData } from '../centro-analises/api';
+import { useVisualEditor } from '../context/VisualEditorContext';
 import { analogProjection, errorAt, MIN_LEVEL } from '../centro-analises/analogos';
 
 /**
  * Nível projetado de Lajeado para daqui a 3, 6 e 9 horas, na página inicial (teste).
  * É o mesmo cálculo da aba Projeção do nível do Centro de Análises (situações parecidas do passado) e só aparece
  * com Lajeado acima de 13,6 m, que é onde o método foi testado. Fora disso, ou sem dados, o cartão não aparece.
+ * No momento só o administrador logado o vê (o worker grava a cada hora o que ele prevê e o que de fato aconteceu).
  */
 const HOURS = [3, 6, 9];
+// A mínima já registrada em Lajeado é 12,01 m (29/08/2026): a projeção nunca fica abaixo disso
+const FLOOR_LEVEL = 12.0;
 const fmt = (v: number, d = 2) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 export const ProjecaoNivelCard: React.FC<{ selectedCity: City; cities?: City[] }> = ({ selectedCity, cities = [] }) => {
-  const isLajeado = selectedCity.slug === 'lajeado';
+  // Em teste: só o administrador logado vê o cartão. Enquanto o erro dele não é conferido com dados novos, o público não o vê.
+  const { isAdmin } = useVisualEditor();
+  const isLajeado = isAdmin && selectedCity.slug === 'lajeado';
   const level = selectedCity.current_level;
   const eligible = isLajeado && typeof level === 'number' && level >= MIN_LEVEL;
   const [series, setSeries] = useState<Record<string, StationData | null> | null>(null);
@@ -51,8 +57,8 @@ export const ProjecaoNivelCard: React.FC<{ selectedCity: City; cities?: City[] }
       </div>
       <div className="grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
       {HOURS.map((h) => {
-        const delta = d.median[h - 1];
-        const m = ref + delta;
+        const m = Math.max(FLOOR_LEVEL, ref + d.median[h - 1]);
+        const delta = m - ref;
         const up = delta > 0.02, down = delta < -0.02;
         const Icon = up ? TrendingUp : down ? TrendingDown : Minus;
         const tone = up ? '#C4600B' : down ? '#217A4A' : 'var(--hm-muted)';
