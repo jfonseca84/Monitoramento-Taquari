@@ -213,7 +213,7 @@ function WeatherNowTile({ cityId, cityName, large = false }: { cityId: string | 
     .filter((p) => p.t >= now - HOUR && p.t <= now + 12 * HOUR);
 
   return (
-    <div className="ca-tile relative flex min-w-0 flex-col border-l-[3px] py-2.5 pl-3 pr-3 lg:py-1.5" style={{ borderLeftColor: raining ? COLOR.level : COLOR.soil, background: '#FFFFFF', boxShadow: `0 0 0 1px color-mix(in srgb, ${raining ? COLOR.level : COLOR.soil} 55%, transparent), 0 0 14px 1px color-mix(in srgb, ${raining ? COLOR.level : COLOR.soil} 45%, transparent), 0 0 30px 2px color-mix(in srgb, ${raining ? COLOR.level : COLOR.soil} 22%, transparent)`, borderTopColor: '#D3DBE5', borderRightColor: '#D3DBE5', borderBottomColor: '#D3DBE5', ['--hm-text' as string]: '#0B2545', ['--hm-muted' as string]: '#5A6B80', ['--hm-soft' as string]: '#27405F' }}>
+    <div className="ca-tile relative flex min-w-0 flex-col border-l-[3px] py-2.5 pl-3 pr-3 lg:py-1.5" style={{ borderLeftColor: raining ? COLOR.level : COLOR.soil, background: '#FFFFFF', boxShadow: `0 0 0 1px color-mix(in srgb, ${raining ? COLOR.level : COLOR.soil} 55%, transparent)`, borderTopColor: '#D3DBE5', borderRightColor: '#D3DBE5', borderBottomColor: '#D3DBE5', ['--hm-text' as string]: '#0B2545', ['--hm-muted' as string]: '#5A6B80', ['--hm-soft' as string]: '#27405F' }}>
       {bundle === undefined ? <span className="my-auto text-[11px] text-[var(--hm-muted)]">Carregando o tempo…</span> : !bundle ? (
         <span className="my-auto text-[11px] leading-snug text-[var(--hm-muted)]">Tempo agora indisponível</span>
       ) : (

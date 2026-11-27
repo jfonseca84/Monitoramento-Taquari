@@ -199,7 +199,7 @@ export function Strip({ children }: { children: React.ReactNode }) {
 /** Cartão de indicador "vivo": cor cheia em degradê, texto branco (paleta do exemplo de painel escuro do João) */
 export const VIVID = (color: string): React.CSSProperties => ({
   background: `linear-gradient(135deg, color-mix(in srgb, ${color} 88%, #fff) 0%, color-mix(in srgb, ${color} 78%, #000) 100%)`,
-  borderTopColor: `color-mix(in srgb, ${color} 70%, #fff)`, borderRightColor: `color-mix(in srgb, ${color} 70%, #fff)`, borderBottomColor: `color-mix(in srgb, ${color} 70%, #fff)`, boxShadow: `0 4px 14px -6px color-mix(in srgb, ${color} 70%, transparent)`,
+  borderTopColor: `color-mix(in srgb, ${color} 70%, #fff)`, borderRightColor: `color-mix(in srgb, ${color} 70%, #fff)`, borderBottomColor: `color-mix(in srgb, ${color} 70%, #fff)`,
 });
 
 /** Indicador. `tile` = bloco com fundo (para grades de KPIs); sem `tile` = barra colorida à esquerda. */
