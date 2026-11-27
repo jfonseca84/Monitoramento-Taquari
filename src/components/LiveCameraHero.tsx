@@ -15,6 +15,7 @@ import { useHourChanges } from '../lib/useHourChanges';
 import { fetchHourlyReadings, hourlyRows, hourlyTable, lastMeasuredChange, LastChange, typicalGapMs, noRecentThresholdMs } from '../lib/hourlyLevels';
 import { CitySearchHeader } from './CitySearchHeader';
 import { CityWeatherForecast } from './CityWeatherForecast';
+import { ProjecaoNivelCard } from './ProjecaoNivelCard';
 import {
   STATUS_COLORS,
   STATUS_INK,
@@ -311,17 +312,23 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
         {stationPhoto && <HeroPhoto src={stationPhoto.src} />}
         {stationPhoto && <PhotoCredit photo={stationPhoto} />}
 
-        {onOpenCotas && hasFloodMaps(selectedCity.slug) && (
-          <button
-            type="button"
-            onClick={onOpenCotas}
-            aria-label="Abrir cotas e mapa da mancha de inundação"
-            className="!absolute top-4 right-5 sm:top-6 sm:right-9 z-[2] inline-flex items-center gap-2 rounded-lg border border-white/35 bg-white/10 backdrop-blur-sm px-3.5 py-2 text-xs font-extrabold uppercase tracking-[0.06em] text-white cursor-pointer hover:bg-white/20 transition-colors"
-          >
-            <Layers className="w-4 h-4" strokeWidth={2} />
-            Cotas
-          </button>
-        )}
+        {/* Canto superior direito: o nível projetado de Lajeado (só com o rio acima de 13,6 m) e, logo abaixo, o botão Cotas */}
+        <div className="!absolute right-5 top-0 z-[2] flex flex-col items-end gap-2 sm:right-9 sm:top-0">
+          <div className="hidden md:block">
+            <ProjecaoNivelCard selectedCity={selectedCity} cities={cities} />
+          </div>
+          {onOpenCotas && hasFloodMaps(selectedCity.slug) && (
+            <button
+              type="button"
+              onClick={onOpenCotas}
+              aria-label="Abrir cotas e mapa da mancha de inundação"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/35 bg-white/10 backdrop-blur-sm px-3.5 py-2 text-xs font-extrabold uppercase tracking-[0.06em] text-white cursor-pointer hover:bg-white/20 transition-colors"
+            >
+              <Layers className="w-4 h-4" strokeWidth={2} />
+              Cotas
+            </button>
+          )}
+        </div>
 
         <div className="text-lg font-light text-[var(--hm-soft)]">
           Nível do <strong className="font-extrabold text-[var(--hm-text)] notranslate" translate="no">{riverName}</strong>
