@@ -83,7 +83,7 @@ function seed() {
     city_id: c.id, forecast_for: iso(now - 6 * 3600000 + k * 3600000), issued_at: iso(now), precipitation_mm: k % 9 === 0 ? 1.2 : 0, precipitation_probability: 20, temperature_2m: 20
   })));
   for (const t of ['weather_model_forecasts', 'dams', 'dam_readings', 'dam_levels', 'river_flow_readings', 'sync_logs', 'audit_logs',
-    'settings', 'admin_users', 'alert_subscribers', 'alert_history', 'flood_events', 'news_sources', 'rain_forecast_runs']) db[t] ||= [];
+    'settings', 'admin_users', 'alert_subscribers', 'alert_history', 'flood_events', 'news_sources', 'rain_forecast_runs', 'rain_forecast_archive', 'level_projection_log']) db[t] ||= [];
   // Dados fictícios de 30 dias para o Centro de Análises (MOCK_ANALISES=1)
   if (process.env.MOCK_ANALISES === '1') console.log('[mock] dados fictícios do Centro de Análises:', JSON.stringify(seedAnalises(db, now)));
 }

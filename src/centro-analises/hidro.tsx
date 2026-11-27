@@ -1,3 +1,5 @@
+import { EstadoBaciaPanel } from './estado-bacia';
+import { CurvaChavePanel } from './curva-chave';
 import React, { useMemo, useState } from 'react';
 import { DamFlow, DAM_STATUS_LABELS, fetchDamFlow } from '../data/damsData';
 import { STATUS_COLORS } from '../components/homeTheme';
@@ -18,6 +20,8 @@ export function HidroView({ ctx }: { ctx: ViewCtx }) {
       <DamsPanel ctx={ctx} />
       <FlowPanel ctx={ctx} />
       <SoilPanel ctx={ctx} />
+      <EstadoBaciaPanel ctx={ctx} />
+      <CurvaChavePanel ctx={ctx} />
     </div>
   );
 }
@@ -40,7 +44,7 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
 
   return (
     <>
-      <Panel kicker="Vazão das" title="barragens do rio das Antas" subtitle="Quanto cada usina libera agora, em relação à média histórica e ao máximo do período.">
+      <Panel accent={COLOR.level} kicker="Vazão das" title="barragens do rio das Antas" subtitle="Quanto cada usina libera agora, em relação à média histórica e ao máximo do período.">
       <div className="grid auto-rows-fr gap-2.5 md:grid-cols-3">
         {DAM_CODES.map((d) => {
           const flow = now?.find((f) => f.stationCode === d.code);
@@ -65,7 +69,7 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
 
       <DamFloodsPanel ctx={ctx} nowFlows={now} />
 
-      <Panel size="half" kicker="Água que sai" title="das barragens" subtitle="Vazão defluente de cada usina (m³/s). É o que alimenta o Taquari acima de Muçum.">
+      <Panel accent={COLOR.level} size="half" kicker="Água que sai" title="das barragens" subtitle="Vazão defluente de cada usina (m³/s). É o que alimenta o Taquari acima de Muçum.">
         {dams === undefined && <Empty loading>Carregando…</Empty>}
         {dams === null && <Empty>Sem leituras de barragens guardadas (ou o servidor não respondeu).</Empty>}
         {dams && chart.length < 2 && <Empty>Sem leituras no período.</Empty>}
@@ -77,7 +81,7 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
         )}
       </Panel>
 
-      <Panel size="half" kicker="Por onde" title="a água sai" subtitle="Turbinada passa pelas máquinas; vertida passa pelo vertedouro e é a que mais pesa em cheias."
+      <Panel accent={COLOR.level} size="half" kicker="Por onde" title="a água sai" subtitle="Turbinada passa pelas máquinas; vertida passa pelo vertedouro e é a que mais pesa em cheias."
         right={<Segmented value={mixCode} options={DAM_CODES.map((d) => ({ value: d.code, label: d.name }))} onChange={setMixCode} />}>
         {mix.length < 2 ? <Empty>Sem leituras de turbinada e vertida no período.</Empty> : (
           <>
@@ -220,7 +224,7 @@ function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] |
   );
 
   return (
-    <Panel title="Comportamento das barragens nas últimas cheias"
+    <Panel accent={COLOR.level} title="Comportamento das barragens nas últimas cheias"
       subtitle={<>Maior vazão de cada usina em cada cheia registrada{events ? <> em <strong>{events.place}</strong></> : ''}. Quanto mais escura a célula, mais água a usina soltou; o número é o valor exato. A janela de cada cheia começa 2 dias antes do início, porque a água das usinas leva de 1 a 2 dias para descer.</>}
       right={<div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--hm-muted)]">menos<span className="h-2.5 w-36 rounded-full" style={{ background: 'linear-gradient(90deg, color-mix(in srgb, var(--c-level) 16%, var(--hm-a)), var(--c-level))' }} />mais água</div>}>
       {(events === undefined || series === undefined) && <Empty loading>Carregando cheias e leituras das barragens…</Empty>}
@@ -349,15 +353,15 @@ function FlowPanel({ ctx }: { ctx: ViewCtx }) {
   const last = data[data.length - 1];
   const peak = data.reduce<{ t: number; flow: number } | null>((m, p) => (!m || p.flow > m.flow ? p : m), null);
   return (
-    <Panel size="half" kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão.">
+    <Panel accent={COLOR.level} size="half" kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão.">
       {station === undefined && <Empty loading>Carregando…</Empty>}
       {station && data.length < 2 && <Empty>Esta estação não tem vazão guardada no período.</Empty>}
       {data.length >= 2 && (
         <>
           <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5">
-            <Stat tile label="Vazão agora" value={last ? fmtInt(Math.round(last.flow)) : 'N/D'} unit="m³/s" color={COLOR.flow} hint={last ? fmtDateTime(last.t) : undefined}
+            <Stat tile label="Vazão agora" value={last ? fmtInt(Math.round(last.flow)) : 'N/D'} unit="m³/s" color={COLOR.level} hint={last ? fmtDateTime(last.t) : undefined}
               aside={<TileChart data={data.filter((p) => !last || p.t >= last.t - 6 * HOUR).map((p) => ({ t: p.t, v: p.flow }))} color={COLOR.flow} title="Vazão nas últimas 6 h" />} />
-            <Stat tile label="Máxima no período" value={peak ? fmtInt(Math.round(peak.flow)) : 'N/D'} unit="m³/s" color={COLOR.flow} hint={peak ? fmtDateTime(peak.t) : undefined}
+            <Stat tile label="Máxima no período" value={peak ? fmtInt(Math.round(peak.flow)) : 'N/D'} unit="m³/s" color={COLOR.proj} hint={peak ? fmtDateTime(peak.t) : undefined}
               aside={<TileChart data={data.map((p) => ({ t: p.t, v: p.flow }))} color={COLOR.flow} title="Vazão no período" />} />
           </div>
           <FlowChart data={data} />
@@ -375,7 +379,7 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
     .map((w) => ({ t: w.t, s: [w.soil0_1, w.soil1_3, w.soil3_9, w.soil9_27].map((v) => (v !== null ? v * 100 : null)) })), [station]);
   const last = rows[rows.length - 1];
   return (
-    <Panel size="half" kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura).">
+    <Panel accent={COLOR.level} size="half" kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura).">
       {station === undefined && <Empty loading>Carregando…</Empty>}
       {station && rows.length < 2 && <Empty>Sem leituras de solo guardadas no período{!station.full ? ' (a janela reduzida das rotas antigas não traz o solo)' : ''}.</Empty>}
       {rows.length >= 2 && (

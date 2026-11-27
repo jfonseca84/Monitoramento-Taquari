@@ -110,12 +110,28 @@ html.light .ca-onblue .ca-footer-white{background:#FFFFFF}
 @media (prefers-reduced-motion:reduce){.ca-alert-blink{animation:none;box-shadow:0 0 0 2px rgba(217,72,59,.7);background-color:rgba(217,72,59,.24)!important}}
 /* Aba Onda de cheia: design de centro de operações, em duas paletas (escura e branca), aplicadas só nesse painel.
    As cores de destaque vêm das variáveis --ops-*; o tema do site escolhe a paleta. */
-.ca-ops{--hm-a:#111B2E;--hm-b:#111B2E;--hm-text:#E6EDF7;--hm-muted:#8FA3C0;--hm-soft:#C5D3E8;--hm-line:#1F2E4A;--hm-line-soft:#182640;--hm-chip:#172338;--hm-accent:#22D3EE;--hm-warn:#F5B942;color:#E6EDF7;
-  --ops-card:#111B2E;--ops-summary:#14263F;--ops-line:#1F2E4A;--ops-cyan:#22D3EE;--ops-amber:#F5B942;--ops-green:#4ADE80;--ops-red:#F87171;--ops-orange:#FB923C}
-.ca-ops.ca-panel{background:#0B1220;border-color:#1F2E4A}
-html.light .ca-ops{--hm-a:#FFFFFF;--hm-b:#EEF2F6;--hm-text:#0B2545;--hm-muted:#5A6B80;--hm-soft:#27405F;--hm-line:#D3DBE5;--hm-line-soft:#E4EAF1;--hm-chip:#EAF2FA;--hm-accent:#0E8FA0;--hm-warn:#B45F06;color:#0B2545;
-  --ops-card:#EEF2F6;--ops-summary:#0B2545;--ops-line:#D3DBE5;--ops-cyan:#0E8FA0;--ops-amber:#A65200;--ops-green:#15803D;--ops-red:#C62828;--ops-orange:#C2410C}
-html.light .ca-ops.ca-panel{background:#FFFFFF;border-color:#D3DBE5}
+.ca-ops{--hm-a:#FFFFFF;--hm-b:#EEF2F6;--hm-text:#0B2545;--hm-muted:#5A6B80;--hm-soft:#27405F;--hm-line:#D3DBE5;--hm-line-soft:#E4EAF1;--hm-chip:#EAF2FA;--hm-accent:#0E8FA0;--hm-warn:#B45F06;color:#0B2545;
+  --ops-card:#EEF2F6;--ops-summary:#0B2545;--ops-line:#D3DBE5;--ops-cyan:#0AA5C9;--ops-amber:#E08A00;--ops-green:#16A34A;--ops-red:#E5322D;--ops-orange:#F26A1B}
+.ca-ops.ca-panel{background:#F1F4F7;border-color:#D3DBE5}
+/* Fundo dos painéis: cinza bem clarinho, para destacar da página branca */
+.hm-light .ca-panel{--hm-a:#F1F4F7}
+.ca-vivid,.ca-vivid *{color:#fff !important}
+.ca-vivid .recharts-area-curve{stroke:#fff !important}
+.ca-vivid .recharts-area-area{fill:rgba(255,255,255,.28) !important}
+.ca-vivid [data-minibars]>div{background:#fff !important}
+.ca-vivid-dark,.ca-vivid-dark *{color:#1B2A3A !important}
+.ca-vivid-dark .recharts-area-curve{stroke:#1B2A3A !important}
+.ca-vivid-dark .ca-vivid-ic{background:rgba(0,0,0,.12)}
+.ca-vivid-ic{background:rgba(255,255,255,.22);box-shadow:0 0 0 4px rgba(255,255,255,.10)}
+@keyframes ca-map-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.ca-map-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:ca-map-draw 2.6s ease-out forwards}
+@keyframes ca-map-flow{to{stroke-dashoffset:-10.5}}
+.ca-map-flow{animation:ca-map-flow 1.4s linear infinite}
+@keyframes ca-map-node{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
+.ca-map-node{opacity:0;transform-box:fill-box;transform-origin:center;animation:ca-map-node .45s ease-out forwards}
+@keyframes ca-map-pulse{0%{transform:scale(1);opacity:.5}100%{transform:scale(2.2);opacity:0}}
+.ca-map-pulse{transform-box:fill-box;transform-origin:center;animation:ca-map-pulse 1.8s ease-out infinite}
+@media (prefers-reduced-motion:reduce){.ca-map-draw{animation:none;stroke-dashoffset:0}.ca-map-flow,.ca-map-pulse{animation:none}.ca-map-node{animation:none;opacity:1}}
 @keyframes ca-ring-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes ca-pulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(2.6);opacity:0}}
 .ca-pulse{transform-box:fill-box;transform-origin:center;animation:ca-pulse 1.8s ease-out infinite}
@@ -157,7 +173,8 @@ export function Panel({ title, kicker, subtitle, right, children, className = ''
   const dateNode = date && dataLonga ?<span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-medium text-[var(--hm-muted)]"><CalendarClock size={13} aria-hidden />{dataLonga}</span> : null;
   right = right ? <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{dateNode}{right}</div> : dateNode;
   return (
-    <section className={`ca-panel ${SPAN[size]} px-4 py-4 text-[var(--hm-text)] sm:px-5 sm:py-[18px] ${className}`}>
+    <section className={`ca-panel relative ${SPAN[size]} px-4 py-4 text-[var(--hm-text)] sm:px-5 sm:py-[18px] ${className}`}>
+      {accent && <span aria-hidden className="pointer-events-none absolute inset-x-[-1px] top-[-1px] h-12 rounded-t-[14px] border-x-[3px] border-t-[3px]" style={{ borderColor: accent }} />}
       {(title || kicker || right) && (
         <header className="mb-3.5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
@@ -179,13 +196,19 @@ export function Strip({ children }: { children: React.ReactNode }) {
   return <div>{children}</div>;
 }
 
+/** Cartão de indicador "vivo": cor cheia em degradê, texto branco (paleta do exemplo de painel escuro do João) */
+export const VIVID = (color: string): React.CSSProperties => ({
+  background: `linear-gradient(135deg, color-mix(in srgb, ${color} 88%, #fff) 0%, color-mix(in srgb, ${color} 78%, #000) 100%)`,
+  borderTopColor: `color-mix(in srgb, ${color} 70%, #fff)`, borderRightColor: `color-mix(in srgb, ${color} 70%, #fff)`, borderBottomColor: `color-mix(in srgb, ${color} 70%, #fff)`, boxShadow: `0 4px 14px -6px color-mix(in srgb, ${color} 70%, transparent)`,
+});
+
 /** Indicador. `tile` = bloco com fundo (para grades de KPIs); sem `tile` = barra colorida à esquerda. */
 /** `narrow`: bloco em grade apertada (3 por linha num card pequeno); abaixo de 1280 px volta ao número menor para caber */
 export function Stat({ iconCentered, blink, tinted, label, value, unit, hint, color, big, tile, narrow, aside, compactAside, icon, dense, center, small, asideClass, large, centerText, valueColor }: { key?: React.Key; iconCentered?: boolean; blink?: boolean; tinted?: boolean; valueColor?: string; centerText?: boolean; large?: boolean; asideClass?: string; dense?: boolean; center?: boolean; small?: boolean; icon?: React.ReactNode; label: string; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean; tile?: boolean; narrow?: boolean; aside?: React.ReactNode; compactAside?: boolean }) {
   return (
-    <div className={`${blink ? 'ca-alert-blink ' : ''}${compactAside || center ? 'relative' : ''} ${center || centerText ? 'items-center text-center' : ''} ${large ? 'min-h-0 overflow-hidden' : ''} min-w-0 border-l-[3px] ${iconCentered ? 'grid grid-cols-[1fr_auto_1fr] items-center' : 'flex flex-col'} ${aside ? '' : 'justify-center'} ${tile ? `ca-tile rounded-l-[4px] ${center ? (icon && !iconCentered ? 'pl-5 pr-1.5' : 'pl-2 pr-1.5') : `${'pl-3'} pr-3`} ${dense ? 'py-1' : compactAside ? 'py-2.5 lg:py-1.5' : 'py-2.5'}` : 'pl-2.5'}`} style={{ borderLeftColor: color || 'var(--hm-line)', ...(tinted && color ? { background: `color-mix(in srgb, ${color} 12%, var(--hm-a))`, borderTopColor: `color-mix(in srgb, ${color} 32%, var(--hm-line))`, borderRightColor: `color-mix(in srgb, ${color} 32%, var(--hm-line))`, borderBottomColor: `color-mix(in srgb, ${color} 32%, var(--hm-line))` } : {}) }}>
+    <div className={`${blink ? 'ca-alert-blink ' : ''}${(tinted || tile) && color ? `ca-vivid ${color === '#E9C145' || color === 'var(--c-att)' ? 'ca-vivid-dark ' : ''}` : ''}${compactAside || center ? 'relative' : ''} ${center || centerText ? 'items-center text-center' : ''} ${large ? 'min-h-0 overflow-hidden' : ''} min-w-0 border-l-[3px] ${iconCentered ? 'grid grid-cols-[1fr_auto_1fr] items-center' : 'flex flex-col'} ${aside ? '' : 'justify-center'} ${tile ? `ca-tile rounded-l-[4px] ${center ? (icon && !iconCentered ? 'pl-5 pr-1.5' : iconCentered ? 'pl-0 pr-0' : 'pl-2 pr-1.5') : `${'pl-3'} pr-3`} ${dense ? 'py-1' : compactAside ? 'py-2.5 lg:py-1.5' : 'py-2.5'}` : 'pl-2.5'}`} style={{ borderLeftColor: color || 'var(--hm-line)', ...((tinted || tile) && color ? VIVID(color) : {}) }}>
       {icon && center && !iconCentered && <span aria-hidden className="absolute left-1.5 top-1/2 -translate-y-1/2 shrink-0 opacity-90 [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}
-      {icon && iconCentered && <span aria-hidden className="col-start-1 flex shrink-0 items-center justify-center opacity-90 [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}
+      {icon && iconCentered && <span aria-hidden className="col-start-1 flex shrink-0 items-center justify-center"><span className="ca-vivid-ic flex h-11 w-11 items-center justify-center rounded-full [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span></span>}
       <div className={`flex min-w-0 flex-col ${iconCentered ? 'col-start-2' : ''} ${center || centerText ? 'items-center' : ''} ${dense ? 'gap-0.5' : 'gap-1'}`}>
         <span className={`flex items-center ${center || centerText ? 'justify-center' : ''} gap-1.5 truncate font-bold uppercase text-[var(--hm-muted)] ${compactAside ? 'text-[10.5px] tracking-[0.06em] lg:text-[9.5px] lg:tracking-[0.02em] 2xl:text-[10.5px] 2xl:tracking-[0.05em]' : large ? 'text-[clamp(10.5px,1.5vh,14px)] tracking-[0.06em]' : 'text-[10.5px] tracking-[0.06em]'}`}>{icon && !center && <span className="shrink-0" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}<span className="truncate">{label}</span></span>
         <span className={`flex items-baseline gap-1 ${center || centerText ? 'justify-center' : ''} ${aside && compactAside ? 'lg:max-w-[60%]' : ''}`}>
@@ -204,7 +227,7 @@ export function Stat({ iconCentered, blink, tinted, label, value, unit, hint, co
 export function MiniBars({ values, color }: { values: number[]; color: string }) {
   const max = Math.max(1, ...values);
   return (
-    <div className="absolute inset-0 flex items-end gap-[2px]">
+    <div data-minibars className="absolute inset-0 flex items-end gap-[2px]">
       {values.map((v, i) => <div key={i} className="flex-1 rounded-t-[2px]" style={{ height: `${Math.max(4, (v / max) * 100)}%`, background: color, opacity: v ? 0.85 : 0.25 }} />)}
     </div>
   );

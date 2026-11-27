@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioWaveform, ChartLine, ChevronDown, CloudRain, Columns2, Database, Droplets, Gauge, HardDriveDownload, TrendingUp, Waves } from 'lucide-react';
+import { AudioWaveform, ChartLine, ChevronDown, CloudRain, Columns2, Database, Droplets, Gauge, HardDriveDownload, LayoutDashboard, TrendingUp, Waves } from 'lucide-react';
 
 // Ícone de cada seção do Fluviológico no menu da esquerda
 const SECTION_ICONS: Record<FluvioSection, React.ReactNode> = {
@@ -15,6 +15,7 @@ import { FLUVIO_SECTIONS, FluvioView, type FluvioSection } from './fluvio';
 import { HidroView } from './hidro';
 import { MeteoView } from './meteo';
 import { ProjecoesView } from './projecoes';
+import { SalaView } from './sala';
 import { ArmazenamentoView } from './armazenamento';
 import { DataLongaCtx, Segmented, THEME_CSS } from './ui';
 
@@ -33,7 +34,7 @@ interface Props {
   lastUpdatedText?: string;
 }
 
-type TabId = 'fluvio' | 'hidro' | 'meteo' | 'proj' | 'armaz';
+type TabId = 'fluvio' | 'hidro' | 'meteo' | 'proj' | 'armaz' | 'sala';
 
 // TESTE: menus trocados de lugar. true = as 5 áreas ficam na lateral esquerda e as 4 seções do Fluviológico no rodapé.
 // false = como antes (áreas no rodapé, seções na lateral). É só trocar esta linha para voltar.
@@ -46,7 +47,7 @@ const SECTIONS_LEFT = !SWAP_MENUS;
 const SECTIONS_BOTTOM = SWAP_MENUS;
 // Menu lateral no estilo "ícones sobre a cor": coluna do menu em degradê azul sobre o fundo branco da página; o item ativo é um bloco quadrado da cor do fundo atrás dos cards, colado ao conteúdo, que tem o canto esquerdo arredondado sobre a coluna
 const SIDEBAR_W = 76;
-const SIDEBAR_BG = { backgroundImage: 'linear-gradient(180deg, #3B8FD0 0%, #2A6FAE 55%, #1F4E79 100%)', backgroundSize: '100% 100%', backgroundRepeat: 'no-repeat', backgroundPosition: 'left top' } as const;
+const SIDEBAR_BG = { backgroundImage: 'linear-gradient(180deg, #1B222B 0%, #1B222B 100%)', backgroundSize: '100% 100%', backgroundRepeat: 'no-repeat', backgroundPosition: 'left top' } as const;
 
 const TABS: { id: TabId; label: string; short: string; desc: string; text: string; icon: React.ReactNode; period: boolean }[] = [
   { id: 'fluvio', label: 'Fluviológico', short: 'Rios e cotas', icon: <Waves size={16} />, period: true,
@@ -57,6 +58,8 @@ const TABS: { id: TabId; label: string; short: string; desc: string; text: strin
     desc: 'Estações de chuva, precipitação acumulada, intensidade, temperatura, ventos e previsão.', text: 'Meteorológico' },
   { id: 'proj', label: 'Projeções', short: 'Próximas horas', icon: <TrendingUp size={16} />, period: false,
     desc: 'Projeção do nível dos rios para as próximas horas, calculada só com os dados que o site guarda.', text: 'Projeções' },
+  { id: 'sala', label: 'Sala de situação', short: 'Resumo', icon: <LayoutDashboard size={16} />, period: false,
+    desc: 'Resumo numa tela: estações acima das cotas, chuva prevista, confiança das projeções e saúde dos dados.', text: 'Sala de situação' },
   { id: 'armaz', label: 'Armazenamento', short: 'Banco de dados', icon: <Database size={16} />, period: false,
     desc: 'O que o site guarda hoje, desde quando e se fica para sempre ou é sobrescrito.', text: 'Armazenamento' },
 ];
@@ -91,14 +94,14 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   const updDateFull = (lastUpdatedText || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
   const dataLonga = (updDateFull ? new Date(Number(updDateFull[3]), Number(updDateFull[2]) - 1, Number(updDateFull[1])) : new Date()).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
   // Tema: acompanha o do site (claro/escuro). Antes ficava sempre escuro.
-  const dark = theme !== 'light';
+  const dark = true; // aba sempre no preto da página inicial (teste)
   // Com o menu azul à esquerda, a página é uma área sólida (branca/escura) cercada por uma moldura azul fina (2 px) que sai do menu
-  const pageBg = dark ? 'bg-[#222931]' : MENU_LEFT ? 'bg-white' : 'bg-[var(--hm-b)]';
+  const pageBg = dark ? 'hm-light bg-white' : MENU_LEFT ? 'bg-white' : 'bg-[var(--hm-b)]';
   // Menus: abas escuras presas à borda, com cantos grandes e suaves (sem curvas côncavas) e o item ativo em azul
   const barBg = dark ? 'hm-dark bg-[#222931]' : 'bg-[var(--hm-b)]';
   const tabColor = dark ? '[--ca-tab:#2E3844]' : '[--ca-tab:#222931]';
   // Menu lateral azul; o item ativo e as curvas têm a cor do fundo da página (branca no tema claro), para o menu "se agarrar" a ela
-  const sb = { on: dark ? 'z-[1] bg-[#222931] text-white shadow-[-5px_3px_14px_-3px_rgba(0,0,0,0.6)]' : 'z-[1] bg-white text-[#1F4E79] shadow-[-5px_3px_14px_-3px_rgba(8,28,56,0.6)]', off: 'text-white/90 hover:bg-white/15', title: 'text-white', sub: 'text-white/80', line: 'bg-white/30' };
+  const sb = { on: dark ? 'z-[1] bg-white text-[#1B222B] shadow-[-5px_3px_14px_-3px_rgba(0,0,0,0.45)]' : 'z-[1] bg-white text-[#1F4E79] shadow-[-5px_3px_14px_-3px_rgba(8,28,56,0.6)]', off: 'text-white/90 hover:bg-white/15', title: 'text-white', sub: 'text-white/80', line: 'bg-white/30' };
   const mn = { circleOn: 'bg-[#3B9BF0] text-white', iconOff: 'text-white/75 group-hover:bg-white/10 group-hover:text-white', iconOffSide: 'text-white/75 group-hover:bg-white/10 group-hover:text-white', labelOn: 'text-white', labelOff: 'text-white/70 group-hover:text-white', labelOffSide: 'text-white/70 group-hover:text-white' };
 
   const [tab, setTab] = useState<TabId>(readTab);
@@ -177,16 +180,16 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   // Versão compacta do cartão de monitoramento, para a base do menu lateral (coluna estreita)
   const [updDay, updHour] = (updated ?? '').split(' às ');
   const monitorMini = (
-    <div className="mx-1.5 mb-4 mt-2 flex shrink-0 flex-col items-center gap-1.5 rounded-lg bg-black/20 px-1 py-2 text-center text-white" title="Dados monitorados 24h por dia">
+    <div className="mx-1.5 mb-4 mt-2 flex shrink-0 flex-col items-center gap-1.5 rounded-lg px-1 py-2 text-center text-white" title="Dados monitorados 24h por dia">
       <span className="relative flex h-8 w-8 shrink-0 items-center justify-center" aria-hidden>
         <span className="absolute inset-0 rounded-full"
           style={{
             animation: 'ca-ring-spin 1.6s linear infinite',
-            background: 'conic-gradient(from 0deg, transparent 0 25%, rgba(255,255,255,0.45) 60%, #ffffff 100%)',
+            background: 'conic-gradient(from 0deg, transparent 0 25%, rgba(34,211,238,0.45) 60%, #22D3EE 100%)',
             WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px))',
             mask: 'radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px))',
           }} />
-        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white/20 text-white">
+        <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-[#22D3EE]/20 text-[#22D3EE]">
           <HardDriveDownload className="h-[13px] w-[13px]" strokeWidth={2.3} />
         </span>
       </span>
@@ -224,7 +227,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   // Seletor de período: Onda de cheia e Projeção do nível não usam o período
   const showPeriod = active.period && !(tab === 'fluvio' && (sub === 'onda' || sub === 'nivel'));
   // Em 'Nível agora' o seletor fica dentro do cartão Indicadores do período (telas largas): o topo não precisa dele
-  const periodInCard = tab === 'fluvio' && sub === 'agora';
+  const periodInCard = tab === 'fluvio' && (sub === 'agora' || sub === 'lado');
   // Menu das seções na lateral: só na área Fluviológico
   const sideOn = SECTIONS_LEFT && tab === 'fluvio';
   const title = tab === 'armaz' ? 'Banco de dados' : (city?.name ?? selectedCity.name);
@@ -313,13 +316,13 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
 
   // Controle segmentado das seções do Fluviológico (barra no topo da área de conteúdo)
   const sectionsControl = (
-    <div role="tablist" aria-label="Seções do Fluviológico" className="flex overflow-hidden rounded-lg border-[1.5px] border-[#2F7FC4] bg-white">
+    <div role="tablist" aria-label="Seções do Fluviológico" className="flex overflow-hidden rounded-lg border-[1.5px] border-[#1B222B] bg-white">
                   {FLUVIO_SECTIONS.map((x, idx) => {
                     const sOn = x.id === sub;
                     const text = x.id === 'agora' ? 'Nível agora' : x.label;
                     return (
                       <button key={x.id} type="button" role="tab" onClick={() => setSub(x.id)} aria-selected={sOn} aria-label={x.label} title={x.label}
-                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? 'border-l-[1.5px] border-[#2F7FC4]' : ''} ${sOn ? 'bg-[#2F7FC4] text-white' : 'bg-white text-[#1F4E79] hover:bg-[#EAF2FA]'}`}>
+                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? 'border-l-[1.5px] border-[#1B222B]' : ''} ${sOn ? 'bg-[#1B222B] text-white' : 'bg-white text-[#1B222B] hover:bg-[#EEF0F3]'}`}>
                         <span className="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">{SECTION_ICONS[x.id]}</span>
                         <span className="whitespace-nowrap">{text}</span>
                       </button>
@@ -338,7 +341,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
         <div className={`${pageBg} text-[var(--hm-text)]`}>
           {/* Barra do topo (computador): cidade selecionada e seções do Fluviológico, acima dos cards */}
           {MENU_LEFT && (
-            <div className="mx-5 mt-4 hidden items-center justify-between gap-6 rounded-[14px] border border-[var(--hm-line)] bg-white px-4 py-2.5 shadow-[0_1px_3px_rgba(15,40,80,0.06)] lg:flex">
+            <div className="mx-5 mt-6 hidden items-center justify-between gap-6 px-1 py-1 lg:flex">
               {renderCityFooter('min-w-0 shrink-0')}
               {SECTIONS_BOTTOM && tab === 'fluvio' && sectionsControl}
             </div>
@@ -393,6 +396,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
         {tab === 'hidro' && <HidroView ctx={ctx} />}
         {tab === 'meteo' && <MeteoView ctx={ctx} />}
         {tab === 'proj' && <ProjecoesView ctx={ctx} />}
+        {tab === 'sala' && <SalaView ctx={ctx} />}
         {tab === 'armaz' && <ArmazenamentoView ctx={ctx} />}
       </div>
 
@@ -431,8 +435,8 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
             </div>
             {monitorMini}
             {/* Curvas para a direita, em direção aos cards: o azul do menu se abre no alto e na base e liga a coluna ao topo e à base da página */}
-            <span aria-hidden className="pointer-events-none absolute left-full top-0 h-[22px] w-[22px]" style={{ background: 'radial-gradient(circle at 100% 100%, transparent 21.5px, #3B8FD0 22px)' }} />
-            <span aria-hidden className="pointer-events-none absolute bottom-0 left-full h-[22px] w-[22px]" style={{ background: 'radial-gradient(circle at 100% 0%, transparent 21.5px, #1F4E79 22px)' }} />
+            <span aria-hidden className="pointer-events-none absolute left-full top-0 h-[22px] w-[22px]" style={{ background: 'radial-gradient(circle at 100% 100%, transparent 21.5px, #1B222B 22px)' }} />
+            <span aria-hidden className="pointer-events-none absolute bottom-0 left-full h-[22px] w-[22px]" style={{ background: 'radial-gradient(circle at 100% 0%, transparent 21.5px, #1B222B 22px)' }} />
           </nav>
         </>
       ) : (

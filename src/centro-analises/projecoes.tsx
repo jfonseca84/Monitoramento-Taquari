@@ -3,6 +3,10 @@ import { Info } from 'lucide-react';
 import { PROPAGATION_STATIONS, lagsToDestination } from '../data/propagacaoSGB';
 import { StationData, fetchStation } from './api';
 import { ProjectionChart, TileChart } from './charts';
+import { AcertoProjecoesPanel } from './acerto-projecoes';
+import { AfluentesPanel } from './afluentes';
+import { ProjecaoEstendidaPanel } from './projecao-estendida';
+import { PortoAlegrePanel } from './portoalegre';
 import { ViewCtx, useLoad } from './ctx';
 import { HOUR, Projection, estimateLag, fmt, fmtDateTime, projectFromUpstream } from './stats';
 import { COLOR, Empty, Legend, Notice, Panel, Pill, ScreenState, Stat, Strip } from './ui';
@@ -56,21 +60,25 @@ export function ProjecoesView({ ctx }: { ctx: ViewCtx }) {
 
   return (
     <div className="ca-stack">
+      <AcertoProjecoesPanel ctx={ctx} />
+      <ProjecaoEstendidaPanel ctx={ctx} />
+      <PortoAlegrePanel ctx={ctx} />
+      <AfluentesPanel ctx={ctx} />
       <Strip><Notice>
         Projeção <strong>experimental</strong>, calculada só com o que o site guardou: a variação observada em montante, deslocada pelo tempo que a água leva para chegar. Ela vale apenas até o horário em que a água de montante ainda está a caminho. Não substitui os boletins do SGB e da Defesa Civil.
       </Notice></Strip>
 
       {selectedSlug ? (
         current?.projection ? <Detail p={current.projection} slug={selectedSlug} ctx={ctx} upstream={all?.[current.projection.upstreamSlug]?.levels ?? []} /> : (
-          <Panel kicker={label(selectedSlug)} title="sem projeção agora"><Empty height={140}>{current?.reason ?? 'Sem dados.'}. Nada é projetado sem base nos dados.</Empty></Panel>
+          <Panel accent={COLOR.proj} kicker={label(selectedSlug)} title="sem projeção agora"><Empty height={140}>{current?.reason ?? 'Sem dados.'}. Nada é projetado sem base nos dados.</Empty></Panel>
         )
       ) : (
-        <Panel kicker="Escolha" title="uma cidade da lista">
+        <Panel accent={COLOR.proj} kicker="Escolha" title="uma cidade da lista">
           <Empty height={120}>Esta estação não tem projeção por propagação. Selecione Muçum, Encantado, Roca Sales, Lajeado, Bom Retiro do Sul, Porto Mariante ou Taquari, ou clique em um dos quadros abaixo.</Empty>
         </Panel>
       )}
 
-      <Panel kicker="Todas" title="as cidades" subtitle="Nível observado nas últimas 30 horas (azul) e projeção (laranja) com a faixa de erro típico. Clique para ver o detalhe.">
+      <Panel accent={COLOR.proj} kicker="Todas" title="as cidades" subtitle="Nível observado nas últimas 30 horas (azul) e projeção (laranja) com a faixa de erro típico. Clique para ver o detalhe.">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {results.map((r) => {
             const c = bySlug.get(r.slug);
@@ -93,7 +101,7 @@ export function ProjecoesView({ ctx }: { ctx: ViewCtx }) {
         {available.length === 0 && <p className="mt-3 text-[12px] text-[var(--hm-muted)]">Nenhuma cidade tem dados suficientes para projetar agora.</p>}
       </Panel>
 
-      <Panel kicker="Como a projeção" title="é calculada" subtitle="Passo a passo, para quem quiser conferir.">
+      <Panel accent={COLOR.proj} kicker="Como a projeção" title="é calculada" subtitle="Passo a passo, para quem quiser conferir.">
         <ol className="list-decimal space-y-1.5 pl-5 text-[12.5px] leading-snug text-[var(--hm-soft)]">
           <li><strong>Atraso:</strong> usamos o tempo que a onda de cheia leva entre os pontos, publicado pelo SGB (ou medido nos nossos dados, no caso de Roca Sales).</li>
           <li><strong>Ganho:</strong> com os dados guardados, medimos quanto o nível de jusante varia para cada metro que variou em montante.</li>
@@ -118,7 +126,7 @@ function Detail({ p, slug, ctx, upstream }: { p: Projection; slug: string; ctx: 
   const upLine = upstream.filter((x) => x.t >= p.nowT - (p.lagHours + 6) * HOUR).map((x) => ({ t: x.t, v: x.level }));
   const bandLine = p.points.map((x) => ({ t: x.t, v: (x.high - x.low) * 100 }));
   return (
-    <Panel kicker={`${label(slug)}: próximas`} title={`${p.lagHours} horas`} subtitle={`Baseada no que já subiu ou desceu em ${label(p.upstreamSlug)}, ${p.lagHours} h rio acima.`}>
+    <Panel accent={COLOR.proj} kicker={`${label(slug)}: próximas`} title={`${p.lagHours} horas`} subtitle={`Baseada no que já subiu ou desceu em ${label(p.upstreamSlug)}, ${p.lagHours} h rio acima.`}>
       <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5 xl:grid-cols-4">
         <Stat tile label="Nível agora" value={fmt(p.nowLevel)} unit="m" color={COLOR.level} big hint={fmtDateTime(p.nowT)}
           aside={<TileChart data={obs30} color={COLOR.level} title="Nível observado nas últimas 30 h" />} />

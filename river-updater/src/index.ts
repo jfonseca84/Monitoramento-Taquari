@@ -23,6 +23,8 @@ import { sendJson, sendStaticCompressed, isCompressibleStatic, etagMatches } fro
 import { WeatherCacheService } from './services/weather-cache.service.js';
 import { WeatherModelsService } from './services/weather-models.service.js';
 import { AnalysisService } from './services/analysis.service.js';
+import { AnalysisExtraService } from './services/analysis-extra.service.js';
+import { ProjectionLogService } from './services/projection-log.service.js';
 import { NewsCollector } from './collectors/news.collector.js';
 
 // Carrega variáveis de ambiente locais sem sobrescrever as variáveis injetadas na Railway
@@ -636,7 +638,7 @@ function startHttpServer() {
     if (pathname.startsWith('/api/analise/')) {
       const days = Number(parsedUrl.searchParams.get('days') || 7);
       const cityId = parsedUrl.searchParams.get('cityId') || '';
-      const cityRoute = pathname === '/api/analise/estacao' || pathname === '/api/analise/previsao-chuva';
+      const cityRoute = pathname === '/api/analise/estacao' || pathname === '/api/analise/previsao-chuva' || pathname === '/api/analise/previsao-horaria' || pathname === '/api/analise/acerto-projecoes' || pathname === '/api/analise/vento' || pathname === '/api/analise/projecao-estendida';
       if (cityRoute && !/^[A-Za-z0-9_-]{1,64}$/.test(cityId)) {
         void sendJson(req, res, { error: 'cityId inválido' }, 'no-store', 400);
         return;
@@ -646,6 +648,11 @@ function startHttpServer() {
         : pathname === '/api/analise/estacao' ? AnalysisService.getStation(cityId, days)
         : pathname === '/api/analise/barragens' ? AnalysisService.getDams(days)
         : pathname === '/api/analise/previsao-chuva' ? AnalysisService.getRainRuns(cityId, days)
+        : pathname === '/api/analise/previsao-horaria' ? AnalysisExtraService.getRainForecast(cityId)
+        : pathname === '/api/analise/projecao-estendida' ? AnalysisExtraService.getExtendedProjection(cityId, days)
+        : pathname === '/api/analise/vento' ? AnalysisExtraService.getWind(cityId, days)
+        : pathname === '/api/analise/chuva-por-rio' ? AnalysisExtraService.getRainByRiver()
+        : pathname === '/api/analise/acerto-projecoes' ? AnalysisExtraService.getProjectionScore(cityId, days)
         : null;
       if (!job) {
         void sendJson(req, res, { error: 'Rota não encontrada' }, 'no-store', 404);
@@ -910,6 +917,7 @@ async function bootstrapWorker() {
   CronService.startScheduler();
   CronService.startWeatherScheduler();
   CronService.startModelsScheduler();
+  ProjectionLogService.start();
   CronService.startDamScheduler();
   CronService.startRainGridScheduler();
   CronService.startRainRadarScheduler();

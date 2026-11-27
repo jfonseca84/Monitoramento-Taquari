@@ -62,6 +62,7 @@ const TABLES: TableSpec[] = [
   { table: 'weather_readings', label: 'Chuva medida e solo (por cidade)', timeColumn: 'recorded_at', kind: 'medido', retention: 'permanente', note: 'Chuva 1 h/6 h/24 h/72 h/7 d, umidade do solo e clima.' },
   { table: 'weather_model_snapshots', label: 'Previsão diária por modelo (1 a 3 dias antes)', timeColumn: 'issued_at', kind: 'previsto', retention: 'permanente', note: 'Total diário previsto por ECMWF, ICON e GFS.' },
   { table: 'rain_forecast_runs', label: 'Rodadas de previsão de chuva (24/48/72 h)', timeColumn: 'issued_at', kind: 'previsto', retention: 'permanente', note: 'Uma linha por cidade, modelo e janela de 3 h (migração 033).' },
+  { table: 'rain_forecast_archive', label: 'Arquivo das previsões horárias de chuva (72 h por rodada)', timeColumn: 'issued_at', kind: 'previsto', retention: 'permanente', note: 'Uma linha por cidade, modelo e rodada de 6 h, com as 72 horas previstas. Guardado para sempre (~30 MB/ano).' },
   { table: 'weather_model_forecasts', label: 'Previsão horária por modelo (atual)', timeColumn: 'issued_at', kind: 'previsto', retention: 'janela', note: 'Sobrescrita a cada hora e apagada após 2 dias: serve só para exibir.' },
   { table: 'weather_forecasts', label: 'Previsão horária (Open-Meteo, atual)', timeColumn: 'issued_at', kind: 'previsto', retention: 'sobrescrito', note: 'Sobrescrita a cada coleta: não guarda o que foi previsto antes.' },
 ];

@@ -114,7 +114,7 @@ export function seedAnalises(db, now) {
         rain_72h_mm: r1(sumRain(k - 71, k + 1)), rain_7d_mm: r1(sumRain(k - 167, k + 1)),
         soil_moisture_0_1cm: r2(p.soil / 100), soil_moisture_1_3cm: r2((p.soil - 2) / 100), soil_moisture_3_9cm: r2((p.soil - 4) / 100), soil_moisture_9_27cm: r2((p.soil - 6) / 100),
         temperature: r1(19 + Math.sin(k / 24 * Math.PI * 2 - 2) * 5), humidity: Math.round(68 + p.mm * 2 + Math.sin(k / 24 * Math.PI * 2) * 8),
-        wind_speed: r1(7 + local() * 6), pressure_msl: Math.round(1012 - p.mm * 0.3), source: ci % 4 === 0 ? 'ana' : 'open-meteo', created_at: iso(p.t),
+        wind_speed: r1(7 + local() * 6), wind_direction: Math.round((135 + Math.sin(k / 30 + ci) * 90 + 360) % 360), wind_gusts: r1(14 + local() * 12), pressure_msl: Math.round(1012 - p.mm * 0.3), source: ci % 4 === 0 ? 'ana' : 'open-meteo', created_at: iso(p.t),
       });
     });
 
@@ -173,6 +173,56 @@ export function seedAnalises(db, now) {
       });
     }
   });
+
+  // Previsão horária futura (120 h) de cada modelo por cidade: uma frente que chega daqui a ~30 h, cada modelo com seu erro (fictícia)
+  db.weather_model_forecasts = [];
+  const fcRng = rng(4242);
+  const fcBias = { ecmwf_ifs025: 1.0, icon_global: 1.2, gfs_global: 0.75 };
+  cities.forEach((c, ci) => {
+    for (const model of Object.keys(fcBias)) {
+      for (let h = 1; h <= 120; h++) {
+        const t = now + h * HOUR;
+        const front = 9 * Math.exp(-0.5 * ((h - (30 + (ci % 4))) / 7) ** 2) + 4 * Math.exp(-0.5 * ((h - 78) / 9) ** 2);
+        const mm = Math.max(0, front * fcBias[model] * (0.75 + fcRng() * 0.5) - 0.3);
+        db.weather_model_forecasts.push({ id: `an-mf-${c.slug}-${model}-${h}`, city_id: c.id, model, forecast_for: iso(t), issued_at: iso(now - 25 * 60000), precipitation_mm: r2(mm < 0.1 ? 0 : mm), created_at: iso(now) });
+      }
+    }
+  });
+
+  // Projeções de nível já conferidas (fictícias) de Lajeado: 28 dias, uma por hora, horizontes de 1 a 12 h, com erro típico próximo da faixa anunciada
+  db.level_projection_log = [];
+  const laj = cities.find((c) => c.slug === 'lajeado');
+  if (laj) {
+    const lr = rng(909);
+    const bandOf = { 1: 0.12, 2: 0.22, 3: 0.33, 6: 0.64, 9: 0.95, 12: 1.36 };
+    const byT = new Map(db.river_levels.filter((x) => x.city_id === laj.id).map((x) => [new Date(x.recorded_at).getTime(), x.level]));
+    for (let ago = 28 * 24; ago >= 13; ago--) {
+      const madeAt = now - ago * HOUR;
+      const base = byT.get(madeAt);
+      if (base === undefined || base < 13.6) continue;
+      for (const [hs, band] of Object.entries(bandOf)) {
+        const h = Number(hs);
+        const obs = byT.get(madeAt + h * HOUR);
+        if (obs === undefined) continue;
+        const err = (lr() + lr() + lr() - 1.5) * band * 0.6;
+        const predicted = r2(obs - err);
+        db.level_projection_log.push({ id: `an-p-${madeAt}-${h}`, city_id: laj.id, method: 'analogos', made_at: iso(madeAt), horizon_h: h, target_at: iso(madeAt + h * HOUR), base_level: r2(base), predicted, band, observed: r2(obs), error: r2(obs - predicted), scored_at: iso(madeAt + h * HOUR + 3600000), created_at: iso(madeAt) });
+      }
+    }
+  }
+
+  // Projeção estendida (24/48/72 h com chuva prevista), fictícia: uma registrada agora e poucas já conferidas, para ver o estado "em avaliação"
+  const lajX = cities.find((c) => c.slug === 'lajeado');
+  if (lajX) {
+    const base = lajX.current_level;
+    for (const h of [24, 48, 72]) {
+      db.level_projection_log.push({ id: `an-x-now-${h}`, city_id: lajX.id, method: 'analogos-chuva', made_at: iso(now), horizon_h: h, target_at: iso(now + h * HOUR), base_level: r2(base), predicted: r2(base + h * 0.04), band: null, observed: null, error: null, scored_at: null, created_at: iso(now) });
+    }
+    for (let i = 0; i < 12; i++) {
+      const madeAt = now - (30 + i * 6) * HOUR;
+      db.level_projection_log.push({ id: `an-x-old-${i}`, city_id: lajX.id, method: 'analogos-chuva', made_at: iso(madeAt), horizon_h: 24, target_at: iso(madeAt + 24 * HOUR), base_level: r2(base), predicted: r2(base - 0.5), band: null, observed: r2(base - 0.4), error: 0.1, scored_at: iso(madeAt + 25 * HOUR), created_at: iso(madeAt) });
+    }
+  }
 
   return { cities: cities.length, riverLevels: db.river_levels.length, weather: db.weather_readings.length, flow: db.river_flow_readings.length, dams: db.dam_levels.length, rainRuns: db.rain_forecast_runs.length };
 }

@@ -6,6 +6,8 @@ export interface CityLite {
   slug: string;
   name: string;
   river?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   current_level?: number | null;
   trend?: string | null;
   rate_of_change?: number | null;

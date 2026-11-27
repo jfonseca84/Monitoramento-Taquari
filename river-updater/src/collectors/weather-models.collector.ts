@@ -2,6 +2,7 @@ import { LoggerService } from '../logs/logger.service.js';
 import { SupabaseService, DBCity } from '../services/supabase.service.js';
 import { WeatherModelsService, CitySeries, ModelId } from '../services/weather-models.service.js';
 import { OPEN_METEO_SHARED as OM } from './weather.collector.js';
+import { ForecastArchiveService } from '../services/forecast-archive.service.js';
 
 // Previsão de chuva por modelo (europeu, alemão e americano), por cidade. Coletor INDEPENDENTE do de clima:
 // não toca em weather_readings nem em weather_forecasts; se falhar, o site continua como está.
@@ -150,6 +151,13 @@ export class WeatherModelsCollector {
     }
     // Horas previstas que já passaram há mais de 2 dias
     await SupabaseService.deleteOldWeatherModelForecasts(new Date(nowMs - 2 * 24 * 3600000).toISOString());
+
+    // Arquivo permanente da previsão horária (uma linha por cidade, modelo e rodada de 6 h). Falha aqui nunca afeta o resto.
+    try {
+      await ForecastArchiveService.archive(seriesByCity as any, issuedAt);
+    } catch (err: any) {
+      LoggerService.warn(LOG, `Arquivo de previsões falhou: ${err?.message || err}`);
+    }
 
     // Resumo em memória (endpoint /api/weather-models), snapshots com antecedência e avaliação dos modelos.
     // Falha aqui nunca afeta a gravação acima.

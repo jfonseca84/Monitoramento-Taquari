@@ -2,6 +2,7 @@ import React from 'react';
 import { CloudRain, Database, Droplets, Gauge, Waves } from 'lucide-react';
 import { STATUS_COLORS } from '../components/homeTheme';
 import { ViewCtx } from './ctx';
+import { SaudeDadosPanel } from './saude-dados';
 import { daysBetween, fmt, fmtDate, fmtDateTime, fmtInt } from './stats';
 import { COLOR, Empty, Notice, Panel, Pill, Stat, Strip } from './ui';
 
@@ -23,17 +24,18 @@ export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
   const pos = (iso: string | null) => (iso ? ((new Date(iso).getTime() - gMin) / Math.max(1, gMax - gMin)) * 100 : 0);
   return (
     <div className="ca-stack">
+      <SaudeDadosPanel ctx={ctx} />
       <Strip><Notice>
         Esta é a lista do que o banco realmente guarda. A pesquisa só pode comparar o que aparece aqui como <strong>histórico permanente</strong>. Os dados "sobrescritos" servem para mostrar no site, mas não deixam rastro para comparar depois.
       </Notice></Strip>
       {coverage === undefined && <Empty loading height={200}>Consultando o banco…</Empty>}
       {coverage === null && (
-        <Panel kicker="Inventário" title="indisponível">
+        <Panel accent={COLOR.flow} kicker="Inventário" title="indisponível">
           <Empty height={140}>O inventário vem da rota <code className="mx-1">/api/analise/cobertura</code>, que só existe depois que o servidor novo for publicado.</Empty>
         </Panel>
       )}
       {coverage && (
-        <Panel kicker="Inventário" title="do banco de dados" subtitle="Cada cartão é um conjunto de dados: quantas linhas existem, desde quando e se fica guardado para sempre.">
+        <Panel accent={COLOR.flow} kicker="Inventário" title="do banco de dados" subtitle="Cada cartão é um conjunto de dados: quantas linhas existem, desde quando e se fica guardado para sempre.">
         <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {coverage.map((r) => {
             const span = daysBetween(r.firstAt, r.lastAt);
@@ -60,11 +62,11 @@ export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
                 {r.available ? (
                   <div className="mt-3.5 flex flex-1 flex-col gap-2.5">
                     <div className="grid flex-1 auto-rows-fr grid-cols-3 gap-2">
-                      <Stat tile narrow label="Linhas" value={fmtInt(r.rows)} color={accent}
+                      <Stat tile narrow label="Linhas" value={fmtInt(r.rows)} color={COLOR.level}
                         aside={<ShareBar pct={((r.rows ?? 0) / maxRows) * 100} color={accent} title={`${fmt(((r.rows ?? 0) / maxRows) * 100, 0)}% da maior tabela`} />} />
-                      <Stat tile narrow label="Dias" value={span === null ? 'N/D' : fmt(span, 1)} color={accent}
+                      <Stat tile narrow label="Dias" value={span === null ? 'N/D' : fmt(span, 1)} color={COLOR.flow}
                         aside={<ShareBar pct={((span ?? 0) / maxSpan) * 100} color={accent} title={`${fmt(((span ?? 0) / maxSpan) * 100, 0)}% do maior histórico`} />} />
-                      <Stat tile narrow label="Último" value={fmtDateTime(r.lastAt)} color={accent} hint={`desde ${fmtDateTime(r.firstAt)}`} />
+                      <Stat tile narrow label="Último" value={fmtDateTime(r.lastAt)} color={COLOR.rain} hint={`desde ${fmtDateTime(r.firstAt)}`} />
                     </div>
                     {/* Linha do tempo: de quando a quando esta tabela tem dados, na mesma escala de todos os cartões */}
                     <div title={`de ${fmtDateTime(r.firstAt)} até ${fmtDateTime(r.lastAt)}`}>
