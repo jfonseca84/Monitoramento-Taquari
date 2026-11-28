@@ -49,7 +49,7 @@ export const MAX_CONCURRENT_PER_IP = envInt('RL_CONCURRENT_PER_IP', 200);
 export const PUBLIC_CACHED_ROUTES = [
   '/api/epoch',
   '/api/telemetry', '/api/bootstrap', '/api/cities', '/api/news', '/api/alerts',
-  '/api/site-config', '/api/dam-flow', '/api/river-flow', '/api/headwater-rain',
+  '/api/site-config', '/api/dam-flow', '/api/river-flow', '/api/headwater-rain', '/api/basin-rain', '/api/flood-history',
   // Chuva na bacia: respostas prontas do cache em memória; o bloco do radar tem parâmetros, mas só aceita a lista fechada de quadros/blocos
   '/api/rain-forecast', '/api/rain-radar', '/api/rain-radar-tile'
 ];

@@ -81,7 +81,10 @@ import { X, Radio, Video, ChevronRight } from 'lucide-react';
 
 export default function App() {
   // O Centro de Análises só abre para o administrador logado; o público vê "fora do ar"
-  const { isAdmin: centroLiberado } = useVisualEditor();
+  const { isAdmin } = useVisualEditor();
+  // Centro de Análises: só administrador logado. No servidor de desenvolvimento (localhost, npm run dev) fica liberado para teste;
+  // import.meta.env.DEV é falso no site publicado, então isto nunca libera nada em produção.
+  const centroLiberado = isAdmin || import.meta.env.DEV;
   // Por enquanto só a página Início está ativa (as demais aguardam o novo design)
   const [activeTab, setActiveTab] = useState<string>('inicio');
   const ENABLED_TABS = ['inicio', ...(CENTRO_ANALISES_ENABLED ? ['centro-analises'] : []), 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];

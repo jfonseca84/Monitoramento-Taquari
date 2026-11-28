@@ -5,6 +5,8 @@ import { ModelRunsChart, RainAccumChart, RainBarsChart, RankedRain, TileChart } 
 import { ViewCtx, useLoad } from './ctx';
 import { PrevisaoChuvaPanel } from './meteo-previsao';
 import { ChuvaPorRioPanel } from './chuva-por-rio';
+import { ChuvaBaciaPanel } from './chuva-bacia';
+import { ChuvaEnchentesPanel } from './chuva-enchentes';
 import { HOUR, fmt, fmtDateTime, lastWith, rainBetween } from './stats';
 import { COLOR, Empty, Legend, MiniBars, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, ScreenState, Stat, Strip } from './ui';
 
@@ -13,6 +15,8 @@ export function MeteoView({ ctx }: { ctx: ViewCtx }) {
     <div className="ca-stack">
       <RainPanel ctx={ctx} />
       <PrevisaoChuvaPanel ctx={ctx} />
+      <ChuvaBaciaPanel />
+      <ChuvaEnchentesPanel />
       <ChuvaPorRioPanel />
       <HeadwaterPanel />
       <RunsPanel ctx={ctx} />

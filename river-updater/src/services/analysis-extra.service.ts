@@ -1,5 +1,6 @@
 import { SupabaseService } from './supabase.service.js';
 import { BoundedCache, SingleFlight } from './cache-kit.js';
+import { BASIN_SLUGS } from './basin-rain.js';
 
 /**
  * Leituras extras do Centro de Análises (só leitura, acrescentadas sem mexer em analysis.service.ts):
@@ -34,6 +35,12 @@ export interface ProjectionScore {
   pending: number;
   byHorizon: { h: number; n: number; mae: number; bias: number; p90: number; withinBand: number }[];
   recent: { madeAt: string; h: number; predicted: number; observed: number; error: number; band: number | null }[];
+}
+
+/** Média horária da chuva acumulada (24 h e 72 h) nas estações da bacia, desde que o site guarda leituras. */
+export interface BasinRainHistory {
+  stations: number;
+  points: { t: number; avg24h: number; avg72h: number | null; n: number; n50: number }[];
 }
 
 export interface RainByRiver {
@@ -146,6 +153,38 @@ export class AnalysisExtraService {
         };
       }).sort((a, b) => (b.forecast72h ?? -1) - (a.forecast72h ?? -1));
       return { groups, readingAt: readingAt ? new Date(readingAt).toISOString() : null };
+    });
+  }
+
+  /**
+   * Histórico da chuva MÉDIA da bacia (25 estações a montante de Lajeado), hora a hora, a partir das leituras guardadas (weather_readings).
+   * Cada ponto é a média das estações que tinham leitura naquela hora (mínimo de 5). Serve para ver, ao longo do tempo, quando a bacia
+   * chegou perto das enchentes registradas (data/floodHistory.ts).
+   */
+  public static getBasinRainHistory(): Promise<BasinRainHistory> {
+    return cached('basinrainhist', 15 * 60 * 1000, async () => {
+      const client = SupabaseService.getClient();
+      const { data: cities, error } = await client.from('cities').select('id, slug').in('slug', [...BASIN_SLUGS]);
+      if (error) throw new Error(error.message);
+      const ids = (cities ?? []).map((c: any) => c.id);
+      if (!ids.length) return { stations: 0, points: [] };
+      const since = new Date(Date.now() - 150 * 86400000).toISOString();
+      const rows = await pagedAll((f, t) => client.from('weather_readings').select('city_id, recorded_at, rain_24h_mm, rain_72h_mm').in('city_id', ids).gte('recorded_at', since).order('recorded_at', { ascending: true }).range(f, t), 80);
+      const HOUR = 3600_000;
+      const byHour = new Map<number, Map<string, { a24: number | null; a72: number | null }>>();
+      for (const r of rows) {
+        const t = Math.floor(ms(r.recorded_at) / HOUR) * HOUR;
+        if (!Number.isFinite(t)) continue;
+        const m = byHour.get(t) ?? byHour.set(t, new Map()).get(t)!;
+        m.set(r.city_id, { a24: num(r.rain_24h_mm), a72: num(r.rain_72h_mm) });
+      }
+      const points = [...byHour.entries()].sort((a, b) => a[0] - b[0]).map(([t, m]) => {
+        const v24 = [...m.values()].map((x) => x.a24).filter((x): x is number => x !== null);
+        const v72 = [...m.values()].map((x) => x.a72).filter((x): x is number => x !== null);
+        if (v24.length < 5) return null;
+        return { t, avg24h: Math.round(mean(v24)! * 10) / 10, avg72h: v72.length >= 5 ? Math.round(mean(v72)! * 10) / 10 : null, n: v24.length, n50: v24.filter((x) => x >= 50).length };
+      }).filter((x): x is { t: number; avg24h: number; avg72h: number | null; n: number; n50: number } => !!x);
+      return { stations: ids.length, points };
     });
   }
 

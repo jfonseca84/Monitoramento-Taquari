@@ -3,12 +3,12 @@ import { SupabaseService } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { CacheService } from './cache.service.js';
 import { WeatherCacheService } from './weather-cache.service.js';
-import { HEADWATER_SLUGS } from '../collectors/river.collector.js';
+import { BASIN_SLUGS, basinRainSummary, analogLevel, type BasinRain } from './basin-rain.js';
 
 /**
  * Avisos no celular (Web Push), SEM cadastro: a pessoa ativa no site, escolhe a cidade e os tipos de aviso.
  *  - 'rio'   : o nível da cidade passou da cota de atenção, de alerta ou de inundação (e, nos casos graves, quando volta a baixar).
- *  - 'chuva' : chuva forte (laranja = atenção, vermelho = alerta) em pontos das cabeceiras da bacia Taquari-Antas.
+ *  - 'chuva' : chuva forte (laranja = atenção, vermelho = alerta) na MÉDIA de todas as estações da bacia Taquari-Antas a montante de Lajeado.
  * Só avisa quando o estado MUDA; na primeira execução apenas memoriza o estado atual (nunca dispara uma enxurrada de avisos ao ligar).
  *
  * Configuração (Railway): VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY e, opcional, VAPID_SUBJECT (padrão: o endereço do site).
@@ -145,6 +145,55 @@ export function planRainMessages(stations: any[], state: Map<string, string>, no
   return { messages, newState };
 }
 
+/**
+ * Aviso de chuva forte pela MÉDIA da bacia (todas as estações a montante de Lajeado). state 'chuva:bacia' -> "nível|hora do último aviso|nível do último aviso".
+ * Mesmas regras de repetição do aviso por estação: avisa quando o nível sobe, no máximo a cada 6 h, a menos que passe de atenção para alerta.
+ */
+export function planBasinRainMessage(b: BasinRain, state: Map<string, string>, now0: number): { messages: PushMessage[]; newState: Map<string, string> } {
+  const key = 'chuva:bacia';
+  const level = b.level;
+  const prev = state.get(key);
+  let sentAt = 0, sentLevel = 0;
+  const messages: PushMessage[] = [];
+  if (prev !== undefined) {
+    const [pl, pt, psl] = prev.split('|');
+    const prevLevel = Number(pl) || 0;
+    sentAt = Number(pt) || 0;
+    sentLevel = Number(psl) || 0;
+    if (level > prevLevel && level >= 1 && (now0 - sentAt >= RAIN_REPEAT_MS || level > sentLevel)) {
+      const severe = level === 2;
+      const an = b.analog;
+      const anLvl = analogLevel(an);
+      if (an && anLvl > 0 && anLvl >= Math.max(b.level1h, b.level24h, b.level72h, b.level72hObs)) {
+        const d = new Date(`${an.date}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        const pct = Math.round(an.ratio * 100);
+        const nowMm = b.avg72h;
+        messages.push({
+          topic: 'chuva', url: '/', tag: 'chuva', icon: ICON.chuva,
+          title: `${severe ? '🔴' : '🟠'} Chuva ${an.ratio >= 1 ? 'igual ou maior que' : 'perto de'} a da enchente de ${d}`,
+          body: `Média da bacia: ${Math.round(nowMm ?? 0)} mm em 72 h (${pct}% dos ${Math.round(an.reference)} mm medidos por nós naquele nível de chuva${an.peakLajeado ? `, quando o Lajeado chegou a ${an.peakLajeado.toFixed(2).replace('.', ',')} m` : ''}).`
+        });
+        sentAt = now0;
+        sentLevel = level;
+        return { messages, newState: new Map([[key, `${level}|${sentAt}|${sentLevel}`]]) };
+      }
+      const top = Math.max(b.level1h, b.level24h, b.level72h, b.level72hObs);
+      const detail = b.level24h === top ? `média de ${Math.round(b.avg24h ?? 0)} mm em 24 h (${b.n50} de ${b.stations} estações acima de 50 mm)`
+        : b.level72hObs === top ? `média de ${Math.round(b.avg72h ?? 0)} mm nas últimas 72 h`
+        : b.level1h === top ? `média de ${Math.round(b.avg1h ?? 0)} mm na última hora`
+        : `média de ${Math.round(b.avgForecast72h ?? 0)} mm previstos em 72 h`;
+      messages.push({
+        topic: 'chuva', url: '/', tag: 'chuva', icon: ICON.chuva,
+        title: `${severe ? '🔴 Chuva muito forte' : '🟠 Chuva forte'} na bacia do Taquari-Antas`,
+        body: `${detail.charAt(0).toUpperCase()}${detail.slice(1)}. A água chega ao Lajeado em cerca de 1 a 2 dias.`
+      });
+      sentAt = now0;
+      sentLevel = level;
+    }
+  }
+  return { messages, newState: new Map([[key, `${level}|${sentAt}|${sentLevel}`]]) };
+}
+
 // ---------- serviço ----------
 export class PushService {
   private static running = false;
@@ -259,9 +308,9 @@ export class PushService {
       const now = Date.now();
 
       const rio = planRioMessages(cities, state);
-      const inBasin = cities.filter((c: any) => HEADWATER_SLUGS.includes(c.slug) && !/sinos|ca[ií]\b/i.test(String(c.river || '')));
-      const summaries = await WeatherCacheService.getHeadwaterSummaries(inBasin);
-      const chuva = planRainMessages(summaries, state, now);
+      const basinCities = cities.filter((c: any) => (BASIN_SLUGS as readonly string[]).includes(c.slug));
+      const summaries = await WeatherCacheService.getHeadwaterSummaries(basinCities);
+      const chuva = planBasinRainMessage(basinRainSummary(summaries), state, now);
 
       const newState = new Map([...rio.newState, ...chuva.newState]);
       // Primeira execução (sem nenhum estado guardado): só memoriza, não avisa ninguém

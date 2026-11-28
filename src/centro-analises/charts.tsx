@@ -505,3 +505,39 @@ export function ProjectionChart({ observed, projection, th, height = 300, compac
     </div>
   );
 }
+
+/** Chuva média da bacia hora a hora (acumulado de 72 h e de 24 h) com uma linha para cada enchente registrada (valor na escala das nossas estações) */
+export function BasinRainHistoryChart({ data, refs, height = 280 }: {
+  data: { t: number; v72: number | null; v24: number }[];
+  refs: { label: string; mm: number; flood: boolean }[];
+  height?: number;
+}) {
+  const gid = useId().replace(/:/g, '');
+  const span = spanOf(data);
+  const top = Math.max(60, ...data.map((d) => d.v72 ?? 0), ...data.map((d) => d.v24));
+  const yMax = Math.ceil((Math.max(top, ...refs.filter((r) => r.mm <= top * 1.4).map((r) => r.mm)) * 1.08) / 10) * 10;
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ ...MARGIN, right: 44 }}>
+          <defs><Gradient id={`bh${gid}`} color={COLOR.rain} /></defs>
+          <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} domain={[0, yMax]} allowDataOverflow tickFormatter={(v) => `${Math.round(v)} mm`} />
+          {refs.filter((r) => r.mm <= yMax).map((r, i, arr) => (
+            <ReferenceLine key={r.label} y={r.mm} stroke={r.flood ? '#C0392B' : '#8A929B'} strokeDasharray="5 4" strokeOpacity={0.75}
+              label={{ value: r.label, position: 'right', dy: i > 0 && r.mm - arr[i - 1].mm < 8 ? -6 * ((i % 3) + 1) : 0, fill: r.flood ? '#C0392B' : '#8A929B', fontSize: 10, fontWeight: 700 }} />
+          ))}
+          <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
+            <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[
+              { label: 'Média da bacia, últimas 72 h', value: payload[0].payload.v72 === null ? 'N/D' : `${fmt(payload[0].payload.v72, 1)} mm`, color: COLOR.rain },
+              { label: 'Média da bacia, últimas 24 h', value: `${fmt(payload[0].payload.v24, 1)} mm`, color: COLOR.proj }
+            ]} />
+          ) : null} />
+          <Area dataKey="v72" type="monotone" stroke={COLOR.rain} strokeWidth={2.2} fill={`url(#bh${gid})`} dot={false} connectNulls activeDot={{ r: 4, stroke: 'var(--hm-a)', strokeWidth: 2 }} isAnimationActive={false} />
+          <Line dataKey="v24" type="monotone" stroke={COLOR.proj} strokeWidth={1.6} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

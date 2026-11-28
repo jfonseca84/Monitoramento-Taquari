@@ -16,7 +16,7 @@ import type http from 'node:http';
 
 export const CF_CACHEABLE_PATHS: readonly string[] = [
   '/api/telemetry', '/api/bootstrap', '/api/cities', '/api/news', '/api/alerts',
-  '/api/headwater-rain', '/api/river-flow', '/api/dam-flow',
+  '/api/headwater-rain', '/api/basin-rain', '/api/flood-history', '/api/river-flow', '/api/dam-flow',
   '/api/history/series', '/api/weather', '/api/weather-models', '/api/weather-series', '/api/weather-history',
   '/api/river-flow-history', '/api/dam-history', '/api/flood-events',
   // Chuva na bacia: previsão de modelo (grade), lista de quadros do radar e blocos do radar (quadro/bloco validados contra lista fechada)

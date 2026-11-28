@@ -4,6 +4,7 @@ import { Calendar, Download } from 'lucide-react';
 import { City, LevelStatus } from '../types';
 import { FloodHistoryChart } from './FloodHistoryChart';
 import { useFloodEvents } from '../lib/useFloodEvents';
+import { ChuvaEnchentesSection } from './ChuvaEnchentesSection';
 import {
   MUTED,
   SECTION_PAD,
@@ -75,6 +76,8 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
   const [visible, setVisible] = useState(PAGE_SIZE);
+  // Seletor do topo: cotas e leituras do rio × chuva nas enchentes (uma coisa por vez, para não misturar as informações)
+  const [aba, setAba] = useState<'rio' | 'chuva'>(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ver') === 'chuva' ? 'chuva' : 'rio'));
   // Chave (cidade + período) a que as leituras em tela pertencem: evita mostrar dados da cidade anterior
   const [loadedKey, setLoadedKey] = useState('');
   const key = `${selectedCity.id}|${startDate}|${endDate}`;
@@ -159,8 +162,35 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
   const dateInputClass =
     'w-full bg-[var(--hm-a)] border border-[var(--hm-line)] rounded-lg px-3.5 py-2.5 text-sm text-[var(--hm-text)] font-mono focus:outline-none focus:border-[var(--hm-accent)] cursor-pointer';
 
+  const abaBtn = (v: 'rio' | 'chuva', label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={aba === v}
+      onClick={() => setAba(v)}
+      className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition-colors ${aba === v ? 'bg-[var(--hm-accent)] text-[var(--hm-a)]' : 'text-[var(--hm-text)] hover:bg-[var(--hm-b)]'}`}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <>
+      {/* SELETOR: o que mostrar */}
+      <section className={`${SURFACE_A} ${SECTION_PAD} pt-6 pb-2`}>
+        <div role="tablist" aria-label="Tipo de histórico" className="inline-flex gap-1 rounded-xl border border-[var(--hm-line)] bg-[var(--hm-a)] p-1">
+          {abaBtn('rio', 'Enchentes e leituras do rio')}
+          {abaBtn('chuva', 'Chuva nas enchentes')}
+        </div>
+      </section>
+
+      {aba === 'chuva' && (
+        <section className={`${SURFACE_B} ${SECTION_PAD} pt-8 pb-10`}>
+          <ChuvaEnchentesSection />
+        </section>
+      )}
+
+      {aba === 'rio' && <>
       {/* 1. HISTÓRICO DE ENCHENTES da cidade selecionada (primeira seção) */}
       <FloodHistoryChart
         city={selectedCity}
@@ -330,6 +360,7 @@ export const HistoricoPage: React.FC<HistoricoPageProps> = ({ selectedCity, sele
           </button>
         </div>
       </section>
+      </>}
     </>
   );
 };

@@ -9,6 +9,8 @@ import { gatesSnapshot } from './services/source-gates.js';
 import { SupabaseService } from './services/supabase.service.js';
 import { CronService } from './scheduler/cron.service.js';
 import { HEADWATER_SLUGS } from './collectors/river.collector.js';
+import { BASIN_SLUGS, basinRainSummary } from './services/basin-rain.js';
+import { FLOOD_HISTORY, PEAK_LABELS } from './data/floodHistory.js';
 import { HealthService, STATION_STALE_MINUTES } from './services/health.service.js';
 import { checkRequest, rateLimitStats } from './services/ratelimit.service.js';
 import { publicCacheRefreshSafe, browserOnlyCache } from './services/cache-policy.js';
@@ -704,6 +706,25 @@ function startHttpServer() {
       return;
     }
 
+    if (pathname === '/api/basin-rain') {
+      CacheService.getTelemetryData()
+        .then((telemetry) => {
+          const basinCities = (telemetry.cities || []).filter((c: any) => (BASIN_SLUGS as readonly string[]).includes(c.slug));
+          return WeatherCacheService.getHeadwaterSummaries(basinCities);
+        })
+        .then((stations) => sendJson(req, res, basinRainSummary(stations), pub(120)))
+        .catch((err) => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err?.message || String(err) }));
+        });
+      return;
+    }
+
+    if (pathname === '/api/flood-history') {
+      sendJson(req, res, { events: FLOOD_HISTORY, peakLabels: PEAK_LABELS }, pub(3600));
+      return;
+    }
+
     if (pathname === '/api/weather-history') {
       const cityId = parsedUrl.searchParams.get('cityId') || '';
       if (!cityId) {
@@ -776,6 +797,7 @@ function startHttpServer() {
         : pathname === '/api/analise/projecao-estendida' ? AnalysisExtraService.getExtendedProjection(cityId, days)
         : pathname === '/api/analise/vento' ? AnalysisExtraService.getWind(cityId, days)
         : pathname === '/api/analise/chuva-por-rio' ? AnalysisExtraService.getRainByRiver()
+        : pathname === '/api/analise/chuva-bacia-historico' ? AnalysisExtraService.getBasinRainHistory()
         : pathname === '/api/analise/acerto-projecoes' ? AnalysisExtraService.getProjectionScore(cityId, days)
         : null;
       if (!job) {

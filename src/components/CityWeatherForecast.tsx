@@ -5,7 +5,7 @@ import { fetchWeatherForecast, fetchLatestWeatherReading, fetchWeatherBundle, fe
 import { Loader2, CloudRain, CloudDrizzle, Cloud, CloudSun, CloudMoon, Sun, Moon, Droplet, History, CalendarDays, Clock, Mountain, Sprout, TrendingUp, TrendingDown, Minus, LucideIcon } from 'lucide-react';
 import { SECTION_PAD, basinOfCity } from './homeTheme';
 import { buildForecastOutlook, trendOfRate, ModelsInput } from '../lib/forecastOutlook';
-import { fetchHeadwaterRain, HeadwaterRainSummary } from '../data/headwaterRainData';
+import { fetchHeadwaterRain, fetchBasinRain, BasinRain, HeadwaterRainSummary } from '../data/headwaterRainData';
 
 interface CityWeatherForecastProps {
   selectedCity: City;
@@ -146,6 +146,19 @@ const rainLevel = (mm: number | null | undefined, kind: RainKind): 0 | 1 | 2 => 
   return mm >= b ? 2 : mm >= a ? 1 : 0;
 };
 const LEVEL_NAME = ['', 'Atenção: chuva forte', 'Alerta: chuva muito forte'];
+
+// Chuva MÉDIA sobre a bacia (25 estações a montante de Lajeado): calculada e classificada no servidor (/api/basin-rain),
+// com limites calibrados pelas enchentes registradas (ver river-updater/src/data/floodHistory.ts).
+type BoxItem = HeadwaterRainSummary & { basin?: boolean; n50?: number; nStations?: number; levels?: [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2] };
+const basinSlideOf = (b: BasinRain | null): BoxItem | null => {
+  if (!b || (b.avg1h === null && b.avg24h === null && b.avgForecast72h === null)) return null;
+  // só entra na troca quando há chuva de verdade na bacia
+  if (!((b.avg24h ?? 0) >= 5 || (b.avg1h ?? 0) >= 0.5 || (b.avgForecast72h ?? 0) >= 10)) return null;
+  return {
+    cityId: 'bacia', slug: 'bacia', name: 'Bacia · média', latitude: 0, longitude: 0, rain1h: b.avg1h, rain24h: b.avg24h, rain72h: null, forecast72h: b.avgForecast72h,
+    measured: true, recordedAt: null, basin: true, n50: b.n50, nStations: b.stations, levels: [b.level1h, b.level24h, b.level72h]
+  };
+};
 // Cores da célula: vermelho (alerta) e laranja (atenção) valem mais que o destaque escuro do primeiro dia
 const cellTone = (level: 0 | 1 | 2, active: boolean) =>
   level === 2 ? { cell: 'bg-[#C0392B] text-white', sub: 'text-white/80', icon: 'text-white' }
@@ -163,12 +176,16 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   const refreshTick = useRefreshTick();
   // Cartão pequeno do cabeçalho: além da cidade escolhida, passa pelas cabeceiras da bacia onde está chovendo (ou previsto chover)
   const [hwRain, setHwRain] = useState<HeadwaterRainSummary[]>([]);
+  const [basinRain, setBasinRain] = useState<BasinRain | null>(null);
   const [slide, setSlide] = useState(0);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     if (!compact) return;
     let alive = true;
-    const load = () => { fetchHeadwaterRain().then((d) => { if (alive && d.length) setHwRain(d); }); };
+    const load = () => {
+      fetchHeadwaterRain().then((d) => { if (alive && d.length) setHwRain(d); });
+      fetchBasinRain().then((b) => { if (alive && b) setBasinRain(b); });
+    };
     load();
     const t = setInterval(load, 5 * 60_000);
     return () => { alive = false; clearInterval(t); };
@@ -181,13 +198,15 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
       .slice(0, HEADWATER_SLIDES_MAX),
     [hwRain]
   );
+  const basin = useMemo(() => basinSlideOf(basinRain), [basinRain]);
+  const boxSlides = useMemo<BoxItem[]>(() => (basin ? [basin, ...rainySlides] : rainySlides), [basin, rainySlides]);
   const slideCount = 1; // o cartão fica sempre na cidade escolhida (Lajeado); as cabeceiras trocam na caixa abaixo
   useEffect(() => {
-    if (!compact || rainySlides.length < 2 || paused) return;
+    if (!compact || boxSlides.length < 2 || paused) return;
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const t = setInterval(() => setSlide((x) => x + 1), HEADWATER_SLIDE_MS);
     return () => clearInterval(t);
-  }, [compact, rainySlides.length, paused]);
+  }, [compact, boxSlides.length, paused]);
   // Chaves já carregadas: a cada batida de atualização a tela NÃO é limpa (só troca o dado quando a busca devolve algo)
   const headLoadedKey = useRef('');
   const modelsLoadedKey = useRef('');
@@ -516,7 +535,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
           { label: '72 h', sub: 'previsão', mm: hw.forecast72h, level: rainLevel(hw.forecast72h, 'd72') }
         ]
       : [];
-    const boxItem = rainySlides.length > 0 ? rainySlides[slide % rainySlides.length] : null;
+    const boxItem: BoxItem | null = boxSlides.length > 0 ? boxSlides[slide % boxSlides.length] : null;
     const marquee = boxItem ? (
       <div
         role="group"
@@ -527,7 +546,8 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
       >
         {(() => {
           const h = boxItem;
-          const lv = (n: number | null, kind: 'hour' | 'day' | 'd72') => (rainLevel(n, kind) === 2 ? 'text-[#C0392B]' : rainLevel(n, kind) === 1 ? 'text-[#D9770A]' : '');
+          const levelOf = (n: number | null, kind: 'hour' | 'day' | 'd72') => (h.basin && h.levels ? h.levels[kind === 'hour' ? 0 : kind === 'day' ? 1 : 2] : rainLevel(n, kind));
+          const lv = (n: number | null, kind: 'hour' | 'day' | 'd72') => (levelOf(n, kind) === 2 ? 'text-[#C0392B]' : levelOf(n, kind) === 1 ? 'text-[#D9770A]' : '');
           const val = (n: number | null) => (typeof n === 'number' && isFinite(n) ? compactMm(n) : 'N/D');
           const Icon = conditionFor(h.rain1h ?? 0, 0).Icon;
           return (
@@ -535,7 +555,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
               {/* Modelo 2: nome com o ícone ao lado e três colunas iguais (agora, 24 h e 72 h), no mesmo desenho do cartão de cima */}
               <div className={`flex items-center justify-center gap-1 border-b border-[var(--hm-line)] px-2 py-[3px] text-[9.5px] font-extrabold uppercase leading-none tracking-[0.05em] min-[1700px]:text-[10.5px] bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]`} title={h.name}>
                 <Icon className={`h-[12px] w-[12px] shrink-0 text-[var(--hm-sel-text)]`} strokeWidth={1.6} />
-                <span className="truncate">{h.name.split(' / ')[0]}</span>
+                <span className="truncate">{h.basin ? `Bacia · média de ${h.nStations}` : h.name.split(' / ')[0]}</span>
               </div>
               <div className="grid grid-cols-3">
                 {([['Agora', h.rain1h, 'hour'], ['24 h', h.rain24h, 'day'], ['72 h', h.forecast72h, 'd72']] as [string, number | null, 'hour' | 'day' | 'd72'][]).map(([label, v, kind], i) => (
