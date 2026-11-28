@@ -17,6 +17,7 @@ import { CompareChart, LevelRainChart, STATION_COLORS, Spark } from './charts';
 import { conditionFor, fmtTemp } from '../components/CityWeatherForecast';
 import { WeatherBundle, fetchWeatherBundle } from '../lib/supabase';
 import { ViewCtx, useLoad } from './ctx';
+import { SIT, SIT_COLORS, levelColor, riseColor } from './situacao';
 import { HOUR, changeOver, estimateLag, fmt, fmtDateTime, fmtInt, fmtSigned, levelAt, peakOf, toHourly } from './stats';
 import { AnimatedText, COLOR, Empty, ScreenState, Legend, MiniBars, Notice, Panel, Pill, RingGauge, Stat, Strip, VIVID, useBoxHeight, useFillHeight } from './ui';
 
@@ -89,6 +90,8 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
   const minPt = levels.reduce<{ level: number; t: number } | null>((m, q) => (!m || q.level < m.level ? { level: q.level, t: q.t } : m), null);
   const amp = k.peak && minPt ? k.peak.level - minPt.level : null;
   const toAtt = typeof city?.attention_level === 'number' && k.last ? city.attention_level - k.last.level : null;
+  // distância até a cota de atenção: acima dela = laranja; a menos de 0,5 m = amarelo; longe = verde
+  const toAttColor = toAtt === null ? SIT.none : toAtt < 0 ? SIT.alert : toAtt < 0.5 ? SIT.att : SIT.ok;
   const peakAgoH = k.peak && k.last ? (k.last.t - k.peak.t) / HOUR : null;
   const agoTxt = (h: number | null) => (h === null ? 'N/D' : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`);
   // Ritmo do rio: classificação automática pela velocidade (m/h, média de 3 h). Régua calibrada em Lajeado (cheias de set/2026: subida de 0,5 a 0,85 m/h,
@@ -232,32 +235,32 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
               <div>
                 <div className={`${tight ? 'mb-1' : 'mb-1.5'} text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--hm-muted)]`}>Variação do nível</div>
                 <div className={`grid grid-cols-3 gap-1.5 ${varH}`}>
-                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c1?.delta)} label="1 hora" value={fmtSigned(k.c1?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c1 ? <FromTo from={k.c1.from} to={k.c1.to} color={k.c1.delta > 0.02 ? COLOR.alert : COLOR.level} /> : undefined)}
-                    aside={spark(<TileSpark data={sparks.h3} color={COLOR.level} note="3 h" />)} />
-                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c3?.delta)} label="3 horas" value={fmtSigned(k.c3?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c3 ? <FromTo from={k.c3.from} to={k.c3.to} color={k.c3.delta > 0.05 ? COLOR.alert : COLOR.level} /> : undefined)}
-                    aside={spark(<TileSpark data={sparks.h3} color={COLOR.level} note="3 h" />)} />
-                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c6?.delta)} label="6 horas" value={fmtSigned(k.c6?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c6 ? <FromTo from={k.c6.from} to={k.c6.to} color={k.c6.delta > 0.05 ? COLOR.alert : COLOR.level} /> : undefined)}
-                    aside={spark(<TileSpark data={sparks.h6} color={COLOR.level} note="6 h" />)} />
-                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c12?.delta)} label="12 horas" value={fmtSigned(k.c12?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c12 ? <FromTo from={k.c12.from} to={k.c12.to} color={COLOR.level} /> : undefined)}
-                    aside={spark(<TileSpark data={sparks.h12} color={COLOR.level} note="12 h" />)} />
-                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c24?.delta)} label="24 horas" value={fmtSigned(k.c24?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c24 ? <FromTo from={k.c24.from} to={k.c24.to} color={COLOR.level} /> : undefined)}
-                    aside={spark(<TileSpark data={sparks.h24} color={COLOR.level} note="24 h" />)} />
-                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={<ArrowUpRight size={12} />} label="Maior subida" value={k.maxRise ? fmtSigned(k.maxRise.delta) : 'N/D'} unit={k.maxRise ? 'm' : undefined} color={COLOR.proj} valueColor={COLOR.proj} hint={hint(k.maxRise ? `em 1 h · ${fmtDateTime(k.maxRise.t)}` : 'sem subida no período')} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c1?.delta)} label="1 hora" value={fmtSigned(k.c1?.delta)} unit="m" color={riseColor(k.c1?.delta, 1)} valueColor={riseColor(k.c1?.delta, 1)} hint={hint(k.c1 ? <FromTo from={k.c1.from} to={k.c1.to} color={riseColor(k.c1.delta, 1)} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h3} color={riseColor(k.c1?.delta, 1)} note="3 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c3?.delta)} label="3 horas" value={fmtSigned(k.c3?.delta)} unit="m" color={riseColor(k.c3?.delta, 3)} valueColor={riseColor(k.c3?.delta, 3)} hint={hint(k.c3 ? <FromTo from={k.c3.from} to={k.c3.to} color={riseColor(k.c3.delta, 3)} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h3} color={riseColor(k.c3?.delta, 3)} note="3 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c6?.delta)} label="6 horas" value={fmtSigned(k.c6?.delta)} unit="m" color={riseColor(k.c6?.delta, 6)} valueColor={riseColor(k.c6?.delta, 6)} hint={hint(k.c6 ? <FromTo from={k.c6.from} to={k.c6.to} color={riseColor(k.c6.delta, 6)} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h6} color={riseColor(k.c6?.delta, 6)} note="6 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c12?.delta)} label="12 horas" value={fmtSigned(k.c12?.delta)} unit="m" color={riseColor(k.c12?.delta, 12)} valueColor={riseColor(k.c12?.delta, 12)} hint={hint(k.c12 ? <FromTo from={k.c12.from} to={k.c12.to} color={riseColor(k.c12.delta, 12)} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h12} color={riseColor(k.c12?.delta, 12)} note="12 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c24?.delta)} label="24 horas" value={fmtSigned(k.c24?.delta)} unit="m" color={riseColor(k.c24?.delta, 24)} valueColor={riseColor(k.c24?.delta, 24)} hint={hint(k.c24 ? <FromTo from={k.c24.from} to={k.c24.to} color={riseColor(k.c24.delta, 24)} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h24} color={riseColor(k.c24?.delta, 24)} note="24 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={<ArrowUpRight size={12} />} label="Maior subida" value={k.maxRise ? fmtSigned(k.maxRise.delta) : 'N/D'} unit={k.maxRise ? 'm' : undefined} color={riseColor(k.maxRise?.delta, 1)} valueColor={riseColor(k.maxRise?.delta, 1)} hint={hint(k.maxRise ? `em 1 h · ${fmtDateTime(k.maxRise.t)}` : 'sem subida no período')} />
                 </div>
               </div>
               <div>
                 <div className={`${tight ? 'mb-1' : 'mb-1.5'} text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--hm-muted)]`}>No período</div>
                 <div className={`grid grid-cols-3 gap-1.5 ${perH}`}>
-                  <Stat tile tiny={narrow} big dense={tight} centerText icon={<Mountain size={12} />} label={`Pico ${days === 1 ? '24 h' : days + ' dias'}`} value={fmt(k.peak?.level)} unit="m" color={COLOR.proj} valueColor={COLOR.proj} hint={hint(k.peak ? fmtDateTime(k.peak.t) : undefined)} />
-                  <Stat tile tiny={narrow} big dense={tight} centerText icon={<ArrowDownRight size={12} />} label="Mínimo" value={fmt(minPt?.level)} unit="m" color={COLOR.flow} valueColor={COLOR.flow} hint={hint(minPt ? fmtDateTime(minPt.t) : undefined)} />
+                  <Stat tile tiny={narrow} big dense={tight} centerText icon={<Mountain size={12} />} label={`Pico ${days === 1 ? '24 h' : days + ' dias'}`} value={fmt(k.peak?.level)} unit="m" color={levelColor(k.peak?.level, th)} valueColor={levelColor(k.peak?.level, th)} hint={hint(k.peak ? fmtDateTime(k.peak.t) : undefined)} />
+                  <Stat tile tiny={narrow} big dense={tight} centerText icon={<ArrowDownRight size={12} />} label="Mínimo" value={fmt(minPt?.level)} unit="m" color={levelColor(minPt?.level, th)} valueColor={levelColor(minPt?.level, th)} hint={hint(minPt ? fmtDateTime(minPt.t) : undefined)} />
                   {!full
-                    ? <Stat tile tiny={narrow} big dense centerText icon={<Gauge size={12} />} label={toAtt !== null && toAtt < 0 ? 'Acima da atenção' : 'Até a atenção'} value={toAtt === null ? 'N/D' : fmt(Math.abs(toAtt), 2)} unit={toAtt === null ? undefined : 'm'} color={COLOR.attention} valueColor={COLOR.attention} />
-                    : <Stat tile tiny={narrow} big centerText icon={<Activity size={12} />} label="Amplitude" value={fmt(amp)} unit="m" color={COLOR.rain} valueColor={COLOR.rain} hint="pico − mínimo" />}
+                    ? <Stat tile tiny={narrow} big dense centerText icon={<Gauge size={12} />} label={toAtt !== null && toAtt < 0 ? 'Acima da atenção' : 'Até a atenção'} value={toAtt === null ? 'N/D' : fmt(Math.abs(toAtt), 2)} unit={toAtt === null ? undefined : 'm'} color={toAttColor} valueColor={toAttColor} />
+                    : <Stat tile tiny={narrow} big centerText icon={<Activity size={12} />} label="Amplitude" value={fmt(amp)} unit="m" color={riseColor(amp, 24)} valueColor={riseColor(amp, 24)} hint="pico − mínimo" />}
                 </div>
                 {full && (
                   <div className={`mt-1.5 grid grid-cols-2 gap-1.5 ${perH}`}>
-                    <Stat tile tiny={narrow} big centerText icon={<Gauge size={12} />} label={toAtt !== null && toAtt < 0 ? 'Acima da atenção' : 'Falta p/ a atenção'} value={toAtt === null ? 'N/D' : fmt(Math.abs(toAtt), 2)} unit={toAtt === null ? undefined : 'm'} color={COLOR.attention} valueColor={COLOR.attention} hint={typeof city?.attention_level === 'number' ? `cota ${fmt(city.attention_level, 1)} m` : undefined} />
-                    <Stat tile tiny={narrow} big centerText icon={<Clock3 size={12} />} label="Pico há" value={agoTxt(peakAgoH)} color={COLOR.level} valueColor={COLOR.level} hint={k.peak ? `às ${fmtDateTime(k.peak.t).slice(-5)}` : undefined} />
+                    <Stat tile tiny={narrow} big centerText icon={<Gauge size={12} />} label={toAtt !== null && toAtt < 0 ? 'Acima da atenção' : 'Falta p/ a atenção'} value={toAtt === null ? 'N/D' : fmt(Math.abs(toAtt), 2)} unit={toAtt === null ? undefined : 'm'} color={toAttColor} valueColor={toAttColor} hint={typeof city?.attention_level === 'number' ? `cota ${fmt(city.attention_level, 1)} m` : undefined} />
+                    <Stat tile tiny={narrow} big centerText icon={<Clock3 size={12} />} label="Pico há" value={agoTxt(peakAgoH)} color={levelColor(k.peak?.level, th)} valueColor={levelColor(k.peak?.level, th)} hint={k.peak ? `às ${fmtDateTime(k.peak.t).slice(-5)}` : undefined} />
                   </div>
                 )}
               </div>
@@ -695,10 +698,10 @@ function WavePanel({ ctx, part, fillH }: { ctx: ViewCtx; part: 'onda' | 'lado'; 
                   value={est.ok && est.estrelaLevel !== null ? `${fmt(est.estrelaLevel)} m` : 'sem estimativa'} color={COLOR.level}
                   hint={est.ok ? 'equações do SGB · erro típico ± 1,6 m' : 'vale só com Lajeado > 13,60 m'} />
               ) : (
-                <Stat tinted tile center iconCentered dense={compact} compactAside icon={<MapPin size={12} />} label={`A caminho de ${destLabel}`} value={String(kpi.n)} color={COLOR.level} hint={<span className="text-[9px] font-normal uppercase tracking-[0.04em]">estações</span>} />
+                <Stat tinted tile center iconCentered dense={compact} compactAside icon={<MapPin size={12} />} label={`A caminho de ${destLabel}`} value={String(kpi.n)} color={kpi.rising.length ? 'var(--ops-amber)' : 'var(--ops-green)'} hint={<span className="text-[9px] font-normal uppercase tracking-[0.04em]">estações</span>} />
               )}
-              <Stat tinted tile center iconCentered dense={compact} compactAside icon={<Clock3 size={12} />} label={kmMode ? 'Mais próximo' : 'Primeira água'} value={lagShort(kpi.first)} color={COLOR.flow} hint={<span className="text-[9px] font-normal uppercase tracking-[0.04em]">{kpi.firstSame.join(', ')}</span>} />
-              <Stat tinted tile center iconCentered dense={compact} compactAside icon={<TrendingUp size={12} />} label="Subindo" small value={`${kpi.rising.length} de ${kpi.n}`} color={kpi.rising.length ? 'var(--ops-red)' : 'var(--ops-green)'}
+              <Stat tinted tile center iconCentered dense={compact} compactAside icon={<Clock3 size={12} />} label={kmMode ? 'Mais próximo' : 'Primeira água'} value={lagShort(kpi.first)} color={kpi.rising.length ? 'var(--ops-amber)' : 'var(--ops-green)'} hint={<span className="text-[9px] font-normal uppercase tracking-[0.04em]">{kpi.firstSame.join(', ')}</span>} />
+              <Stat tinted tile center iconCentered dense={compact} compactAside icon={<TrendingUp size={12} />} label="Subindo" small value={`${kpi.rising.length} de ${kpi.n}`} color={kpi.rising.length ? 'var(--ops-amber)' : 'var(--ops-green)'}
                 hint={kpi.rising.length ? <RisingTicker items={kpi.rising.map((c) => ({ key: c.slug, label: c.label, delta1: c.delta1, value: c.value, unit: c.unit, digits: c.digits }))} /> : 'nenhum ponto subindo'} />
               {est ? (
                 <Stat tinted tile center iconCentered dense={compact} compactAside icon={<TrendingUp size={12} />} label="Variação esperada em Lajeado"

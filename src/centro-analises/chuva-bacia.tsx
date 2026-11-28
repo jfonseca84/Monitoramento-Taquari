@@ -3,6 +3,7 @@ import { BasinRain, BasinRainHistory, fetchBasinRain, fetchBasinRainHistory } fr
 import { BasinRainHistoryChart } from './charts';
 import { useLoad } from './ctx';
 import { fmt } from './stats';
+import { SIT_COLORS, rainColor, sitFrom } from './situacao';
 import { COLOR, Empty, Legend, Notice, Panel, Stat, useFillHeight } from './ui';
 
 // Chuva média da bacia ao longo do tempo × as enchentes registradas. As linhas tracejadas são as enchentes já medidas pelo
@@ -55,10 +56,10 @@ export function ChuvaBaciaPanel() {
       {hist && chart.length > 0 && (
         <>
           <div ref={fillRef} className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
-            <Stat tile label="Agora · 24 h" value={fmt(now?.avg24h, 1)} unit="mm" big color={COLOR.proj} />
-            <Stat tile label="Agora · 72 h" value={fmt(now?.avg72h, 1)} unit="mm" big color={COLOR.rain} />
-            <Stat tile label="Estações acima de 50 mm" value={now ? `${now.n50}/${now.stations}` : '—'} unit="" big color={COLOR.level} />
-            <Stat tile label="Parecida com" value={an ? `${Math.round(an.ratio * 100)}%` : '—'} unit={an ? `de ${dm(an.date)}` : ''} big color={an?.flood ? COLOR.attention : COLOR.level} />
+            <Stat tile label="Agora · 24 h" value={fmt(now?.avg24h, 1)} unit="mm" big color={rainColor(now?.avg24h, '24h')} />
+            <Stat tile label="Agora · 72 h" value={fmt(now?.avg72h, 1)} unit="mm" big color={rainColor(now?.avg72h, '72h')} />
+            <Stat tile label="Estações acima de 50 mm" value={now ? `${now.n50}/${now.stations}` : '—'} unit="" big color={SIT_COLORS[sitFrom(now ? (now.n50 / Math.max(1, now.stations)) * 100 : null, [10, 30, 60])]} />
+            <Stat tile label="Parecida com" value={an ? `${Math.round(an.ratio * 100)}%` : '—'} unit={an ? `de ${dm(an.date)}` : ''} big color={SIT_COLORS[sitFrom(an ? an.ratio * 100 : null, [50, 75, 100])]} />
           </div>
           <Legend items={[{ label: 'Média da bacia, últimas 72 h', color: COLOR.rain }, { label: 'Últimas 24 h', color: COLOR.proj }, { label: 'Enchente registrada', color: '#C0392B' }, { label: 'Chuva forte sem enchente', color: '#8A929B' }]} />
           <BasinRainHistoryChart data={chart} refs={refs} height={chartH} />

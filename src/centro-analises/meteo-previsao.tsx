@@ -4,6 +4,7 @@ import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, 
 import { fetchRainForecast, type RainForecast } from './api-prev';
 import { ViewCtx, useLoad } from './ctx';
 import { fetchRainRuns, fetchStation, type RainRun, type WeatherPoint } from './api';
+import { rainColor } from './situacao';
 import { HOUR, fmt, fmtDateTime, rainBetween } from './stats';
 import { AXIS, COLOR, Empty, GRID, GRID_DASH, Legend, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, Stat, TipBox } from './ui';
 
@@ -79,7 +80,7 @@ export function PrevisaoChuvaPanel({ ctx }: { ctx: ViewCtx }) {
         <div className="flex flex-col gap-3">
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-4">
             {m.horizons.map((hz) => (
-              <div key={hz.h} className="ca-card px-3 pb-2.5 pt-2" style={{ borderTop: `3px solid ${hz.color}` }}>
+              <div key={hz.h} className="ca-card px-3 pb-2.5 pt-2" style={{ borderTop: `3px solid ${rainColor(Number.isFinite(hz.max) ? hz.max : null, hz.h === 120 ? '5d' : `${hz.h}h`)}` }}>
                 <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[var(--hm-muted)]">
                   <span>{hz.label}</span>
                   {sc?.leader[hz.h] && <span title="O modelo que mais se aproximou da chuva medida até agora neste horizonte" className="normal-case tracking-normal" style={{ color: 'var(--hm-warn)' }}>★ {SHORT(sc.leader[hz.h] as string)}</span>}

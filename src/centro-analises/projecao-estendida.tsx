@@ -2,6 +2,7 @@ import React from 'react';
 import { fetchExtendedProjection, type ExtendedProjection } from './api-prev';
 import { ViewCtx, useLoad } from './ctx';
 import { fmt, fmtDateTime } from './stats';
+import { levelColor } from './situacao';
 import { COLOR, Empty, Notice, Panel, Pill, Stat } from './ui';
 
 /**
@@ -35,7 +36,7 @@ export function ProjecaoEstendidaPanel({ ctx }: { ctx: ViewCtx }) {
               const ok = validated(h);
               return (
                 <div key={h} className={ok ? '' : 'opacity-60'}>
-                  <Stat tile center label={`Lajeado em ${h} horas`} value={r ? fmt(r.predicted, 2) : 'N/D'} unit="m" color={ok ? COLOR.proj : 'var(--hm-muted)'}
+                  <Stat tile center label={`Lajeado em ${h} horas`} value={r ? fmt(r.predicted, 2) : 'N/D'} unit="m" color={ok && r ? levelColor(r.predicted, { attention: 15, alert: 17, flood: 19 }) : 'var(--hm-muted)'}
                     hint={ok && s ? `erro típico até ${fmt(s.p90, 2)} m (9 em 10 casos)` : `em avaliação: ${s?.n ?? 0} de ${MIN_CHECKED} conferências`} />
                 </div>
               );

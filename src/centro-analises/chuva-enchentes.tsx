@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useLoad } from './ctx';
 import { SubBasinRainChart } from './charts';
+import { SIT, levelColor, rainColor } from './situacao';
 import { COLOR, Empty, Legend, MiniBars, Notice, Panel, Stat } from './ui';
 
 // Histórico da chuva em cada enchente da bacia Taquari-Antas, com a cota que o Lajeado atingiu.
@@ -18,6 +19,9 @@ const avgOf = (rows: [string, string, number][]) => rows.reduce((s, r) => s + r[
 const dmy = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const TILE_COLORS = [COLOR.level, COLOR.rain, COLOR.flow, COLOR.proj, COLOR.muted, COLOR.soil];
 const lajPeak = (e: FloodDTO) => e.peaks.lajeado ?? e.peaks.estrela ?? null;
+// cor de cada enchente = a gravidade dela: a cota que o Lajeado atingiu (15 m atenção, 17 m alerta, 19 m inundação) ou, sem cota, a chuva média da bacia
+const LAJ_TH = { attention: 15, alert: 17, flood: 19 };
+const eventColor = (e: FloodDTO) => { const l = lajPeak(e); return l !== null ? levelColor(l, LAJ_TH) : rainColor(avgOf(e.rain), '72h'); };
 
 function Bar({ value, max, color }: { value: number; max: number; color: string }) {
   return (
@@ -33,6 +37,7 @@ export function ChuvaEnchentesPanel() {
   const [sel, setSel] = useState<string | null>(null);
   const ev = list.find((e) => e.id === sel) ?? list[0] ?? null;
 
+  const evColor = ev ? eventColor(ev) : SIT.ok;
   const detail = useMemo(() => {
     if (!ev) return null;
     const avg = avgOf(ev.rain);
@@ -65,9 +70,9 @@ export function ChuvaEnchentesPanel() {
                 <button key={e.id} type="button" role="tab" aria-selected={on} onClick={() => setSel(e.id)}
                   className={`relative cursor-pointer rounded-[6px] text-left transition-all ${on ? 'ring-2 ring-[#3B9BF0] ring-offset-2 ring-offset-[var(--hm-a)]' : 'opacity-85 hover:opacity-100'}`}>
                   <Stat tile big centerText label={<span className="text-[17px] font-black normal-case leading-none tracking-normal text-[var(--hm-text)]">{dmy(e.date)}</span>} value={String(Math.round(a))} unit="mm"
-                    color={e.flood ? TILE_COLORS[i % TILE_COLORS.length] : COLOR.muted}
+                    color={eventColor(e)}
                     hint={<span>Lajeado: <b>{laj === null ? '—' : m2(laj)}</b>{e.flood ? '' : ' · sem enchente'}</span>}
-                    aside={<MiniBars values={bars} color={COLOR.rain} />} />
+                    aside={<MiniBars values={bars} color={eventColor(e)} />} />
                   <span className="absolute right-2 top-2 rounded-full bg-black/30 px-2 py-0.5 text-[10px] font-extrabold leading-none text-white">{e.windowHours} h</span>
                 </button>
               );
@@ -79,10 +84,10 @@ export function ChuvaEnchentesPanel() {
             <div className="mb-2 text-[13px] font-extrabold">{ev.title}</div>
             <p className="mb-3 text-[12px] text-[var(--hm-muted)]">Chuva: {ev.window}</p>
             <div className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
-              <Stat tile label="Média da bacia" value={String(Math.round(detail.avg))} unit="mm" big color={COLOR.rain} />
-              <Stat tile label={`Maior estação · ${detail.top[1]}`} value={String(Math.round(detail.top[2]))} unit="mm" big color={COLOR.proj} />
-              <Stat tile label="Cota em Lajeado" value={detail.laj === null ? '—' : detail.laj.toFixed(2).replace('.', ',')} unit={detail.laj === null ? '' : 'm'} big color={COLOR.level} />
-              <Stat tile label="Estações" value={String(ev.rain.length)} unit="" big color={COLOR.level} />
+              <Stat tile label="Média da bacia" value={String(Math.round(detail.avg))} unit="mm" big color={evColor} />
+              <Stat tile label={`Maior estação · ${detail.top[1]}`} value={String(Math.round(detail.top[2]))} unit="mm" big color={evColor} />
+              <Stat tile label="Cota em Lajeado" value={detail.laj === null ? '—' : detail.laj.toFixed(2).replace('.', ',')} unit={detail.laj === null ? '' : 'm'} big color={evColor} />
+              <Stat tile label="Estações" value={String(ev.rain.length)} unit="" big color={evColor} />
             </div>
             {ev.notes && <p className="mb-3 text-[12px] leading-snug text-[var(--hm-muted)]">{ev.notes}</p>}
             <div className="mb-4 rounded-xl border border-[var(--hm-line)] bg-[var(--hm-a)] p-3.5">

@@ -5,6 +5,8 @@ import { BASIN_STATIONS } from '../components/homeTheme';
 import { fetchStation, type LevelPoint } from './api';
 import { fetchWind, type WindSeries } from './api-prev';
 import { ViewCtx, useLoad } from './ctx';
+import { STATUS_COLORS } from '../components/homeTheme';
+import { SIT_COLORS, sitFrom } from './situacao';
 import { AXIS, COLOR, Empty, GRID, GRID_DASH, Notice, Panel, Pill, Stat, TipBox } from './ui';
 import { analyzeDestination, loadGuaibaGeo } from './rios-grafo';
 import { HOUR, estimateLag, fmt, fmtDateTime } from './stats';
@@ -45,16 +47,17 @@ export function PortoAlegrePanel({ ctx }: { ctx: ViewCtx }) {
 
   if (!pa) return null;
   const lvl = pa.current_level;
+  const paColor = STATUS_COLORS[(pa.status_level || 'normal') as keyof typeof STATUS_COLORS] ?? STATUS_COLORS.normal;
 
   return (
     <Panel accent={COLOR.level} kicker="Porto Alegre" title="e o Guaíba"
       subtitle="O Guaíba recebe o Jacuí, o Sinos, o Caí e o Gravataí e é um lago: o vento e o nível da lagoa mudam o nível em Porto Alegre. Abaixo, o nível, o vento e o tempo medido que cada estação leva para chegar até lá.">
       <div className="flex flex-col gap-3">
         <div className="grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
-          <Stat tile center label="Nível agora" value={lvl != null ? fmt(lvl, 2) : 'N/D'} unit="m" color={COLOR.level} hint={pa.measured_at ? `leitura de ${fmtDateTime(new Date(pa.measured_at).getTime())}` : undefined} />
-          <Stat tile center label="Vento agora" value={w?.last.speed != null ? fmt(w.last.speed, 0) : 'N/D'} unit="km/h" color={COLOR.rain} hint={w?.last.dir != null ? `vindo do ${compass(w.last.dir)} (${Math.round(w.last.dir)}°)` : 'direção sem leitura'} />
-          <Stat tile center label="Rajada máxima 48 h" value={w && w.gustMax > 0 ? fmt(w.gustMax, 0) : 'N/D'} unit="km/h" color={COLOR.proj} />
-          <Stat tile center label="Estações rio acima" value={rows ? String(rows.length) : '…'} color={COLOR.flow} hint="com nível guardado" />
+          <Stat tile center label="Nível agora" value={lvl != null ? fmt(lvl, 2) : 'N/D'} unit="m" color={paColor} hint={pa.measured_at ? `leitura de ${fmtDateTime(new Date(pa.measured_at).getTime())}` : undefined} />
+          <Stat tile center label="Vento agora" value={w?.last.speed != null ? fmt(w.last.speed, 0) : 'N/D'} unit="km/h" color={SIT_COLORS[sitFrom(w?.last.speed, [40, 60, 90])]} hint={w?.last.dir != null ? `vindo do ${compass(w.last.dir)} (${Math.round(w.last.dir)}°)` : 'direção sem leitura'} />
+          <Stat tile center label="Rajada máxima 48 h" value={w && w.gustMax > 0 ? fmt(w.gustMax, 0) : 'N/D'} unit="km/h" color={SIT_COLORS[sitFrom(w?.gustMax, [50, 80, 110])]} />
+          <Stat tile center label="Estações rio acima" value={rows ? String(rows.length) : '…'} color={paColor} hint="com nível guardado" />
         </div>
         {wind === undefined && <Empty loading height={80}>Carregando o vento…</Empty>}
         {wind === null && <Notice tone="warn">A rota <code>/api/analise/vento</code> ainda não foi publicada no servidor.</Notice>}

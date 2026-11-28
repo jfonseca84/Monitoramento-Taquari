@@ -10,6 +10,7 @@ import { PortoAlegrePanel } from './portoalegre';
 import { ProjHistoricoView } from './proj-historico';
 import { ViewCtx, useLoad } from './ctx';
 import { HOUR, Projection, estimateLag, fmt, fmtDateTime, projectFromUpstream } from './stats';
+import { SIT_COLORS, levelColor, riseColor, sitFrom } from './situacao';
 import { COLOR, Empty, Legend, Notice, Panel, Pill, ScreenState, Stat, Strip } from './ui';
 
 // Cidades com projeção, de montante para jusante (as do painel de referência)
@@ -159,6 +160,8 @@ function Detail({ p, slug, ctx, upstream }: { p: Projection; slug: string; ctx: 
   const last = p.points[p.points.length - 1];
   const levels = station?.levels ?? [];
   const delta = last.central - p.nowLevel;
+  const th = { attention: c?.attention_level, alert: c?.alert_level, flood: c?.flood_level };
+  const cNow = levelColor(p.nowLevel, th), cProj = levelColor(last.central, th), cChg = riseColor(delta, Math.max(1, p.lagHours || 6)), cErr = SIT_COLORS[sitFrom(p.testError * 100, [15, 30, 60])];
   // Minigráficos: observado (30 h), projeção central, montante na janela do atraso e largura da faixa de erro por hora
   const obs30 = levels.filter((x) => x.t >= p.nowT - 30 * HOUR).map((x) => ({ t: x.t, v: x.level }));
   const projLine = [{ t: p.nowT, v: p.nowLevel }, ...p.points.map((x) => ({ t: x.t, v: x.central }))];
@@ -167,14 +170,14 @@ function Detail({ p, slug, ctx, upstream }: { p: Projection; slug: string; ctx: 
   return (
     <>
       <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5 xl:grid-cols-4">
-        <Stat tile label="Nível agora" value={fmt(p.nowLevel)} unit="m" color={COLOR.level} big hint={fmtDateTime(p.nowT)}
-          aside={<TileChart data={obs30} color={COLOR.level} title="Nível observado nas últimas 30 h" />} />
-        <Stat tile label={`Projeção para ${fmtDateTime(last.t).slice(-5)}`} value={fmt(last.central)} unit="m" color={COLOR.proj} big hint={`faixa ${fmt(last.low)} a ${fmt(last.high)} m`}
-          aside={<TileChart data={projLine} color={COLOR.proj} title={`Projeção central para as próximas ${p.lagHours} h`} />} />
-        <Stat tile label="Mudança esperada" value={`${delta > 0 ? '+' : ''}${fmt(delta)}`} unit="m" color={delta > 0.05 ? COLOR.alert : COLOR.level} hint={delta > 0.05 ? 'subindo' : delta < -0.05 ? 'descendo' : 'estável'}
-          aside={<TileChart data={upLine} color={delta > 0.05 ? COLOR.alert : COLOR.level} title={`Nível em ${label(p.upstreamSlug)} (rio acima), que chega em ${p.lagHours} h`} />} />
-        <Stat tile label="Erro típico nos testes" value={fmt(p.testError * 100, 0)} unit="cm" color={COLOR.rain} hint={`${p.testSamples} testes · ajuste R² ${fmt(p.r2, 2)}`}
-          aside={<TileChart data={bandLine} color={COLOR.rain} title="Largura da faixa de erro (cm) em cada hora da projeção" />} />
+        <Stat tile label="Nível agora" value={fmt(p.nowLevel)} unit="m" color={cNow} big hint={fmtDateTime(p.nowT)}
+          aside={<TileChart data={obs30} color={cNow} title="Nível observado nas últimas 30 h" />} />
+        <Stat tile label={`Projeção para ${fmtDateTime(last.t).slice(-5)}`} value={fmt(last.central)} unit="m" color={cProj} big hint={`faixa ${fmt(last.low)} a ${fmt(last.high)} m`}
+          aside={<TileChart data={projLine} color={cProj} title={`Projeção central para as próximas ${p.lagHours} h`} />} />
+        <Stat tile label="Mudança esperada" value={`${delta > 0 ? '+' : ''}${fmt(delta)}`} unit="m" color={cChg} hint={delta > 0.05 ? 'subindo' : delta < -0.05 ? 'descendo' : 'estável'}
+          aside={<TileChart data={upLine} color={cChg} title={`Nível em ${label(p.upstreamSlug)} (rio acima), que chega em ${p.lagHours} h`} />} />
+        <Stat tile label="Erro típico nos testes" value={fmt(p.testError * 100, 0)} unit="cm" color={cErr} hint={`${p.testSamples} testes · ajuste R² ${fmt(p.r2, 2)}`}
+          aside={<TileChart data={bandLine} color={cErr} title="Largura da faixa de erro (cm) em cada hora da projeção" />} />
       </div>
       <Legend items={[{ label: 'Nível observado', color: COLOR.level }, { label: 'Projeção central', color: COLOR.proj, dashed: true }, { label: 'Faixa de erro típico (80%)', color: COLOR.proj, box: true }]} />
       <ProjectionChart observed={levels.map((x) => ({ t: x.t, v: x.level }))} projection={p} th={{ attention: c?.attention_level, alert: c?.alert_level, flood: c?.flood_level }} height={320} />

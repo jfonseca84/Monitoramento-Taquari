@@ -165,7 +165,7 @@ function Fan({ d, th, past, compact, cases }: { cases: boolean; d: AnalogProject
               hint={<span className="inline-flex items-center gap-1 font-bold" style={{ color: up ? STATUS_COLORS.alerta : down ? STATUS_COLORS.normal : undefined }}>{up ? <TrendingUp size={12} /> : down ? <TrendingDown size={12} /> : null}{fmtSigned(delta(h)).replace('-', '−')} m <span className="font-medium text-[var(--hm-muted)]">· erro de até {fmt(v.e)} m</span></span>} />
           );
         })}
-        <Stat tile center iconCentered dense={compact} compactAside icon={<Layers size={12} />} label="Casos parecidos" value={String(d.analogs.length)} color={MEAS} hint={`entre ${d.pool.toLocaleString('pt-BR')} horas comparadas`} />
+        <Stat tile center iconCentered dense={compact} compactAside icon={<Layers size={12} />} label="Casos parecidos" value={String(d.analogs.length)} color={d.analogs.length >= 10 ? STATUS_COLORS.normal : d.analogs.length >= 3 ? STATUS_COLORS.atencao : STATUS_COLORS.alerta} hint={`entre ${d.pool.toLocaleString('pt-BR')} horas comparadas`} />
       </div>
       <div className="relative min-h-[260px] flex-1">
       <div className="pn-glow absolute inset-0 rounded-lg">

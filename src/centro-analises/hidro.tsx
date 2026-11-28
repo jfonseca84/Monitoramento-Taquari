@@ -8,6 +8,7 @@ import { DAM_CODES, DamsData, FloodEvent, fetchDams, fetchFloodEvents } from './
 import { DamMixChart, DamsChart, FlowChart, SOIL_LABELS, SOIL_RAMP, SoilChart, TileChart } from './charts';
 import { ViewCtx, useLoad } from './ctx';
 import { HOUR, fmt, fmtDate, fmtDateTime, fmtInt } from './stats';
+import { pctColor } from './situacao';
 import { COLOR, DAM_COLORS, Empty, Legend, Notice, Panel, Pill, Segmented, Stat, Strip, useFillHeight } from './ui';
 
 const DAM_STATUS_COLOR: Record<string, string> = {
@@ -95,10 +96,13 @@ function DamsPanel({ ctx, part }: { ctx: ViewCtx; part: 'barragens' | 'cheias' |
           const last = pts[pts.length - 1];
           const value = flow?.vazaoM3s ?? (last?.outflow ?? null);
           const pctAvg = flow?.avgM3s && value !== null ? (value / flow.avgM3s) * 100 : null;
+          // cor = situação da usina (padrão do site: verde normal, amarelo atenção, laranja alerta); sem a leitura oficial, usa a mesma regra de 1.000 m³/s
+          const st = flow?.status ?? (value === null ? 'indisponivel' : value >= 1000 ? 'elevada' : 'normal');
+          const stColor = DAM_STATUS_COLOR[st];
           return (
-            <Stat key={d.code} label={`Usina ${d.name}`} value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" tile huge center color={DAM_COLORS[d.code]}
+            <Stat key={d.code} label={`Usina ${d.name}`} value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" tile huge center color={stColor}
               hint={<span className={`flex items-center justify-center gap-1.5 text-[10.5px] leading-tight ${slimDams ? 'flex-row' : 'flex-col'}`}>
-                {flow && <span className="rounded-full px-2.5 py-[2px] text-[12px] font-extrabold" style={{ background: `color-mix(in srgb, ${DAM_STATUS_COLOR[flow.status]} 22%, transparent)`, color: DAM_STATUS_COLOR[flow.status] }}>{DAM_STATUS_LABELS[flow.status]}</span>}
+                <span className="rounded-full px-2.5 py-[2px] text-[12px] font-extrabold" style={{ background: 'rgba(255,255,255,.24)' }}>{DAM_STATUS_LABELS[st]}</span>
                 <span>{pctAvg !== null ? `${fmt(pctAvg, 0)}% da média` : 'média N/D'} · máx. {days === 1 ? '24 h' : days + ' d'}: {peak !== null ? `${fmtInt(Math.round(peak))}` : 'N/D'}</span>
               </span>} />
           );
@@ -415,6 +419,7 @@ function FlowPanel({ ctx }: { ctx: ViewCtx }) {
   const data = useMemo(() => (station?.flow ?? []).filter((f) => f.flowM3s !== null).map((f) => ({ t: f.t, flow: f.flowM3s as number })), [station]);
   const last = data[data.length - 1];
   const peak = data.reduce<{ t: number; flow: number } | null>((m, p) => (!m || p.flow > m.flow ? p : m), null);
+  const riverColor = STATUS_COLORS[(city?.status_level || 'normal') as keyof typeof STATUS_COLORS] ?? STATUS_COLORS.normal; // cor da situação do rio na cidade
   return (
     <Panel accent={COLOR.level} kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão."
       right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
@@ -423,10 +428,10 @@ function FlowPanel({ ctx }: { ctx: ViewCtx }) {
       {data.length >= 2 && (
         <>
           <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5">
-            <Stat tile label="Vazão agora" value={last ? fmtInt(Math.round(last.flow)) : 'N/D'} unit="m³/s" color={COLOR.level} hint={last ? fmtDateTime(last.t) : undefined}
-              aside={<TileChart data={data.filter((p) => !last || p.t >= last.t - 6 * HOUR).map((p) => ({ t: p.t, v: p.flow }))} color={COLOR.flow} title="Vazão nas últimas 6 h" />} />
-            <Stat tile label="Máxima no período" value={peak ? fmtInt(Math.round(peak.flow)) : 'N/D'} unit="m³/s" color={COLOR.proj} hint={peak ? fmtDateTime(peak.t) : undefined}
-              aside={<TileChart data={data.map((p) => ({ t: p.t, v: p.flow }))} color={COLOR.flow} title="Vazão no período" />} />
+            <Stat tile label="Vazão agora" value={last ? fmtInt(Math.round(last.flow)) : 'N/D'} unit="m³/s" color={riverColor} hint={last ? fmtDateTime(last.t) : undefined}
+              aside={<TileChart data={data.filter((p) => !last || p.t >= last.t - 6 * HOUR).map((p) => ({ t: p.t, v: p.flow }))} color={riverColor} title="Vazão nas últimas 6 h" />} />
+            <Stat tile label="Máxima no período" value={peak ? fmtInt(Math.round(peak.flow)) : 'N/D'} unit="m³/s" color={riverColor} hint={peak ? fmtDateTime(peak.t) : undefined}
+              aside={<TileChart data={data.map((p) => ({ t: p.t, v: p.flow }))} color={riverColor} title="Vazão no período" />} />
           </div>
           <FlowChart data={data} />
         </>
@@ -442,6 +447,9 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
     .filter((w) => w.soil0_1 !== null || w.soil9_27 !== null)
     .map((w) => ({ t: w.t, s: [w.soil0_1, w.soil1_3, w.soil3_9, w.soil9_27].map((v) => (v !== null ? v * 100 : null)) })), [station]);
   const last = rows[rows.length - 1];
+  // cor dos cartões = situação do solo: o mais úmido das quatro profundidades em relação às leituras guardadas (todos na mesma cor)
+  const soilPct = (i: number) => { const v = last?.s[i]; const all = rows.map((r) => r.s[i]).filter((x): x is number => x != null); return v != null && all.length > 24 ? (all.filter((x) => x < v).length / all.length) * 100 : null; };
+  const soilState = pctColor(Math.max(0, ...[0, 1, 2, 3].map((i) => soilPct(i) ?? 0)));
   // não tem nada embaixo: o gráfico usa o que sobra da tela depois dos indicadores e da legenda (sem rolagem)
   const [fillRef, fillH] = useFillHeight<HTMLDivElement>(260, 0);
   const chartH = Math.min(320, Math.max(150, fillH - 176));
@@ -454,8 +462,8 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
         <>
           <div ref={fillRef} className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
             {SOIL_LABELS.map((label, i) => (
-              <Stat tile key={label} label={label} value={last?.s[i] != null ? fmt(last.s[i] as number, 0) : 'N/D'} unit="%" color={SOIL_RAMP[i]}
-                aside={<TileChart data={rows.map((r) => ({ t: r.t, v: r.s[i] }))} color={SOIL_RAMP[i]} title={`Umidade a ${label} no período`} />} />
+              <Stat tile key={label} label={label} value={last?.s[i] != null ? fmt(last.s[i] as number, 0) : 'N/D'} unit="%" color={soilState}
+                aside={<TileChart data={rows.map((r) => ({ t: r.t, v: r.s[i] }))} color={soilState} title={`Umidade a ${label} no período`} />} />
             ))}
           </div>
           <Legend items={SOIL_LABELS.map((l, i) => ({ label: l, color: SOIL_RAMP[i] }))} />

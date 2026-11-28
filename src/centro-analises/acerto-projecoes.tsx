@@ -4,6 +4,7 @@ import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer,
 import { fetchProjectionScore, type ProjectionScore } from './api-prev';
 import { ViewCtx, useLoad } from './ctx';
 import { fmt, fmtDateTime } from './stats';
+import { SIT_COLORS, sitFrom } from './situacao';
 import { AXIS, COLOR, Empty, GRID, GRID_DASH, Notice, Panel, Pill, Stat, TipBox } from './ui';
 
 /** "Quanto acertamos": cada projeção de nível feita pelo site é guardada e, quando a hora chega, comparada com o nível medido. */
@@ -30,10 +31,10 @@ export function AcertoProjecoesPanel({ ctx }: { ctx: ViewCtx }) {
             <Pill>{sel.n} projeções conferidas</Pill>
           </div>
           <div className="grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
-            <Stat tile center label="Erro médio" value={fmt(sel.mae, 2)} unit="m" color={COLOR.level} hint="diferença média entre o previsto e o medido" />
-            <Stat tile center label="9 em 10 erros abaixo de" value={fmt(sel.p90, 2)} unit="m" color={COLOR.proj} hint="o pior erro típico" />
-            <Stat tile center label="Dentro da faixa anunciada" value={fmt(sel.withinBand * 100, 0)} unit="%" color={sel.withinBand >= 0.85 ? COLOR.rain : COLOR.attention} hint="a faixa mostrada na tela é a de 9 em 10" />
-            <Stat tile center label="Tendência" value={`${sel.bias > 0 ? '+' : ''}${fmt(sel.bias, 2)}`} unit="m" color={COLOR.flow} hint={Math.abs(sel.bias) < 0.05 ? 'sem viés' : sel.bias > 0 ? 'o rio costuma subir mais que o previsto' : 'o rio costuma subir menos que o previsto'} />
+            <Stat tile center label="Erro médio" value={fmt(sel.mae, 2)} unit="m" color={SIT_COLORS[sitFrom(sel.mae * 100, [15, 30, 60])]} hint="diferença média entre o previsto e o medido" />
+            <Stat tile center label="9 em 10 erros abaixo de" value={fmt(sel.p90, 2)} unit="m" color={SIT_COLORS[sitFrom(sel.p90 * 100, [30, 60, 100])]} hint="o pior erro típico" />
+            <Stat tile center label="Dentro da faixa anunciada" value={fmt(sel.withinBand * 100, 0)} unit="%" color={SIT_COLORS[sitFrom(100 - sel.withinBand * 100, [15, 30, 45])]} hint="a faixa mostrada na tela é a de 9 em 10" />
+            <Stat tile center label="Tendência" value={`${sel.bias > 0 ? '+' : ''}${fmt(sel.bias, 2)}`} unit="m" color={SIT_COLORS[sitFrom(Math.abs(sel.bias) * 100, [10, 20, 35])]} hint={Math.abs(sel.bias) < 0.05 ? 'sem viés' : sel.bias > 0 ? 'o rio costuma subir mais que o previsto' : 'o rio costuma subir menos que o previsto'} />
           </div>
           {sel.withinBand < 0.85 && sel.n >= 20 && <Notice tone="warn">Neste horizonte menos de 85% das medições caíram dentro da faixa anunciada: a faixa está estreita demais para o que aconteceu de verdade.</Notice>}
           <div style={{ height: 220 }}>

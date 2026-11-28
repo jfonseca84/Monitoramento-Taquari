@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { HeadwaterRainSummary, fetchHeadwaterRain } from '../data/headwaterRainData';
 import { RainRun, fetchRainRuns } from './api';
 import { ModelRunsChart, RainAccumChart, RainBarsChart, RankedRain, TileChart } from './charts';
+import { rainColor } from './situacao';
 import { ViewCtx, useLoad } from './ctx';
 import { PrevisaoChuvaPanel } from './meteo-previsao';
 import { ChuvaPorRioPanel } from './chuva-por-rio';
@@ -77,14 +78,14 @@ function RainPanel({ ctx, fillH }: { ctx: ViewCtx; fillH: number }) {
         right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
       {!station.full && <div className="mb-2"><Notice tone="warn">Rotas novas ainda não publicadas: chuva só das últimas 30 h, sem acumulados de 72 h e 7 dias.</Notice></div>}
       <div className={`grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4 ${slim ? '[&>div]:h-[68px]' : ''}`}>
-        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Última hora" value={fmt(k.r1?.value, 1)} unit="mm" big color={COLOR.level}
-          aside={tiles.bars.length ? <div className="absolute inset-0" title={`Chuva de cada hora · últimas ${tiles.bars.length} h`}><MiniBars values={tiles.bars} color={COLOR.rain} /></div> : undefined} />
-        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimas 24 h" value={fmt(k.r24?.value, 1)} unit="mm" big color={COLOR.rain}
-          aside={<TileChart data={tiles.a24} color={COLOR.rain} title="Acumulado de 24 h ao longo do período" />} />
-        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimas 72 h" value={fmt(k.r72?.value, 1)} unit="mm" big color={COLOR.flow}
-          aside={<TileChart data={tiles.a72} color={COLOR.rain} title="Acumulado de 72 h ao longo do período" />} />
-        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimos 7 dias" value={fmt(k.r7?.value, 1)} unit="mm" big color={COLOR.proj}
-          aside={<TileChart data={tiles.a7} color={COLOR.rain} title="Acumulado de 7 dias ao longo do período" />} />
+        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Última hora" value={fmt(k.r1?.value, 1)} unit="mm" big color={rainColor(k.r1?.value, '1h')}
+          aside={tiles.bars.length ? <div className="absolute inset-0" title={`Chuva de cada hora · últimas ${tiles.bars.length} h`}><MiniBars values={tiles.bars} color={rainColor(k.r1?.value, '1h')} /></div> : undefined} />
+        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimas 24 h" value={fmt(k.r24?.value, 1)} unit="mm" big color={rainColor(k.r24?.value, '24h')}
+          aside={<TileChart data={tiles.a24} color={rainColor(k.r24?.value, '24h')} title="Acumulado de 24 h ao longo do período" />} />
+        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimas 72 h" value={fmt(k.r72?.value, 1)} unit="mm" big color={rainColor(k.r72?.value, '72h')}
+          aside={<TileChart data={tiles.a72} color={rainColor(k.r72?.value, '72h')} title="Acumulado de 72 h ao longo do período" />} />
+        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimos 7 dias" value={fmt(k.r7?.value, 1)} unit="mm" big color={rainColor(k.r7?.value, '7d')}
+          aside={<TileChart data={tiles.a7} color={rainColor(k.r7?.value, '7d')} title="Acumulado de 7 dias ao longo do período" />} />
       </div>
       </Panel>
       <Panel accent={COLOR.level} className="flex min-h-0 flex-col" kicker="Chuva" title="hora a hora e acumulada em 24 h" subtitle={slim ? undefined : 'À esquerda, cada barra é a chuva de uma hora. À direita, o quanto já acumulou nas últimas 24 h.'}

@@ -4,6 +4,7 @@ import { fetchProjectionScore, fetchRainForecast, type ProjectionScore, type Rai
 import { ViewCtx, useLoad } from './ctx';
 import { HOUR, fmt, fmtDateTime } from './stats';
 import { SaudeDadosPanel } from './saude-dados';
+import { SIT_COLORS, rainColor, sitFrom } from './situacao';
 import { COLOR, Empty, Panel, Pill, Stat } from './ui';
 
 /**
@@ -67,8 +68,8 @@ export function SalaView({ ctx }: { ctx: ViewCtx }) {
         {(fc === null || (fc && !rain)) && <Empty height={70}>Sem previsão de chuva guardada para esta cidade.</Empty>}
         {rain && (
           <div className="grid auto-rows-fr grid-cols-1 gap-2.5 md:grid-cols-3">
-            {([['Próximas 24 h', rain.h24, COLOR.rain], ['Próximas 48 h', rain.h48, COLOR.level], ['Próximas 72 h', rain.h72, COLOR.flow]] as const).map(([label, v, color]) => (
-              <Stat key={label} tile center label={label} value={fmt(v.mean, 0)} unit="mm" color={color} hint={v.max - v.min >= 1 ? `modelos entre ${fmt(v.min, 0)} e ${fmt(v.max, 0)} mm` : 'modelos de acordo'} />
+            {([['Próximas 24 h', rain.h24, '24h'], ['Próximas 48 h', rain.h48, '48h'], ['Próximas 72 h', rain.h72, '72h']] as const).map(([label, v, win]) => (
+              <Stat key={label} tile center label={label} value={fmt(v.mean, 0)} unit="mm" color={rainColor(v.mean, win)} hint={v.max - v.min >= 1 ? `modelos entre ${fmt(v.min, 0)} e ${fmt(v.max, 0)} mm` : 'modelos de acordo'} />
             ))}
           </div>
         )}
@@ -81,9 +82,9 @@ export function SalaView({ ctx }: { ctx: ViewCtx }) {
         {(score === null || (score && !s6)) && <Empty height={70}>Ainda não há projeções conferidas.</Empty>}
         {s6 && (
           <div className="grid auto-rows-fr grid-cols-1 gap-2.5 md:grid-cols-3">
-            <Stat tile center label="Erro médio em 6 h" value={fmt(s6.mae, 2)} unit="m" color={COLOR.level} hint={`${s6.n} projeções conferidas`} />
-            <Stat tile center label="9 em 10 erros abaixo de" value={fmt(s6.p90, 2)} unit="m" color={COLOR.proj} />
-            <Stat tile center label="Dentro da faixa anunciada" value={fmt(s6.withinBand * 100, 0)} unit="%" color={s6.withinBand >= 0.85 ? COLOR.rain : COLOR.attention} />
+            <Stat tile center label="Erro médio em 6 h" value={fmt(s6.mae, 2)} unit="m" color={SIT_COLORS[sitFrom(s6.mae * 100, [15, 30, 60])]} hint={`${s6.n} projeções conferidas`} />
+            <Stat tile center label="9 em 10 erros abaixo de" value={fmt(s6.p90, 2)} unit="m" color={SIT_COLORS[sitFrom(s6.p90 * 100, [30, 60, 100])]} />
+            <Stat tile center label="Dentro da faixa anunciada" value={fmt(s6.withinBand * 100, 0)} unit="%" color={SIT_COLORS[sitFrom(100 - s6.withinBand * 100, [15, 30, 45])]} />
           </div>
         )}
       </Panel>
