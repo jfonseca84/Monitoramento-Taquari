@@ -14,16 +14,38 @@ const DAM_STATUS_COLOR: Record<string, string> = {
   normal: STATUS_COLORS.normal, elevada: STATUS_COLORS.atencao, muito_elevada: STATUS_COLORS.alerta, indisponivel: '#8A9199',
 };
 
+/**
+ * Situação da soma das vazões das três usinas. Combina o tamanho (soma e status de cada usina, que já usa 1.000 m³/s como referência)
+ * com a velocidade de subida nas últimas 3 h: qualquer subida relevante tira o card do "normal" e acende o alerta.
+ * level: 0 baixa/normal, 1 atenção, 2 alerta, 3 muito alto.
+ */
+function damTotalState(sum: number | null, pctAvg: number | null, series: { t: number; v: number }[], statuses: string[]): { label: string; detail: string; color: string; level: number } {
+  if (sum === null) return { label: 'Sem leitura', detail: 'aguardando as três usinas', color: '#8A9199', level: 0 };
+  // variação nas últimas 3 h (compara com a leitura mais próxima de 3 h atrás)
+  const last = series[series.length - 1];
+  const ref = last ? [...series].reverse().find((p) => last.t - p.t >= 3 * HOUR) : undefined;
+  const rise = ref && ref.v > 0 ? ((last.v - ref.v) / ref.v) * 100 : null;
+  const riseTxt = rise === null ? 'sem tendência ainda' : Math.abs(rise) < 3 ? 'estável em 3 h' : `${rise > 0 ? 'subindo' : 'caindo'} ${fmt(Math.abs(rise), 0)}% em 3 h`;
+  const anyVery = statuses.includes('muito_elevada');
+  const anyHigh = statuses.includes('elevada');
+  let level = 0; let label = 'Normal'; let color: string = STATUS_COLORS.normal;
+  if (pctAvg !== null && pctAvg < 40) { label = 'Vazão baixa'; color = COLOR.level; }
+  if (sum >= 3000 || anyVery) { level = 3; label = 'Muito elevada'; color = STATUS_COLORS.inundacao; }
+  else if (sum >= 2000) { level = 2; label = 'Elevada'; color = STATUS_COLORS.alerta; }
+  else if (anyHigh || sum >= 1500) { level = 1; label = 'Atenção · elevada'; color = STATUS_COLORS.atencao; }
+  if (rise !== null && rise >= 40 && sum >= 300) { if (level < 2) { level = 2; color = STATUS_COLORS.alerta; } label = 'Subida acelerada'; }
+  else if (rise !== null && rise >= 15 && sum >= 300) { if (level < 1) { level = 1; color = STATUS_COLORS.atencao; } label = level >= 2 ? `${label} · subindo` : 'Subida em curso'; }
+  return { label, detail: riseTxt, color, level };
+}
+
 /** Seções do Hidrológico: uma tela por seção (menu no alto da área, como no Fluviológico) */
 export type HidroSection = 'barragens' | 'cheias' | 'saida' | 'vazao' | 'solo' | 'estado' | 'curva';
 export const HIDRO_SECTIONS: { id: HidroSection; label: string }[] = [
   { id: 'barragens', label: 'Vazão das barragens' },
   { id: 'cheias', label: 'Barragens nas cheias' },
-  { id: 'saida', label: 'Água que sai' },
   { id: 'vazao', label: 'Vazão do rio' },
   { id: 'solo', label: 'Umidade do solo' },
   { id: 'estado', label: 'Estado da bacia' },
-  { id: 'curva', label: 'Curva cota-vazão' },
 ];
 /** Seções que usam o seletor de período (24 h, 3 dias…) */
 export const HIDRO_PERIOD_SECTIONS: HidroSection[] = ['barragens', 'saida', 'vazao', 'solo'];
@@ -45,6 +67,10 @@ function DamsPanel({ ctx, part }: { ctx: ViewCtx; part: 'barragens' | 'cheias' |
   const { dams, days } = ctx;
   const now = useLoad<DamFlow[]>(() => fetchDamFlow().then((r) => (r.length ? r : null)), []);
   const [mixCode, setMixCode] = useState<string>('UHQJ');
+  // vazão das barragens + curva cota-vazão cabem juntas na primeira tela (notebook inclusive); "água que sai" fica logo abaixo
+  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(260, 0);
+  const slimDams = part === 'barragens' && fillH < 560;
+  const curveH = part === 'barragens' ? Math.min(270, Math.max(120, fillH - (slimDams ? 104 : 118) - 140)) : undefined;
   const names = useMemo(() => Object.fromEntries(DAM_CODES.map((d) => [d.code, d.name])), []);
 
   const chart = useMemo(() => {
@@ -59,9 +85,9 @@ function DamsPanel({ ctx, part }: { ctx: ViewCtx; part: 'barragens' | 'cheias' |
   return (
     <>
       {part === 'barragens' && <>
-      <Panel accent={COLOR.level} kicker="Vazão das" title="barragens do rio das Antas" subtitle="Quanto cada usina libera agora, em relação à média histórica e ao máximo do período."
+      <Panel accent={COLOR.level} kicker="Vazão das" title="barragens do rio das Antas" subtitle={<span className="[@media(max-height:860px)]:hidden">Quanto cada usina libera agora, em relação à média histórica e ao máximo do período.</span>}
         right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
-      <div className="grid auto-rows-fr gap-2.5 md:grid-cols-3">
+      <div ref={fillRef} className={`grid auto-rows-fr gap-2 md:grid-cols-2 xl:grid-cols-4 ${slimDams ? 'md:[&>div]:h-[104px]' : 'md:[&>div]:h-[118px]'}`}>
         {DAM_CODES.map((d) => {
           const flow = now?.find((f) => f.stationCode === d.code);
           const pts = (dams?.byCode[d.code] ?? []).filter((p) => p.outflow !== null);
@@ -70,24 +96,41 @@ function DamsPanel({ ctx, part }: { ctx: ViewCtx; part: 'barragens' | 'cheias' |
           const value = flow?.vazaoM3s ?? (last?.outflow ?? null);
           const pctAvg = flow?.avgM3s && value !== null ? (value / flow.avgM3s) * 100 : null;
           return (
-            <Stat key={d.code} label={`Usina ${d.name}`} value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" big tile color={DAM_COLORS[d.code]}
-              aside={pts.length >= 3 ? <TileChart data={pts.map((p) => ({ t: p.t, v: p.outflow }))} color={DAM_COLORS[d.code]} title={`Vazão liberada · ${days === 1 ? '24 h' : days + ' dias'}`} /> : undefined}
-              hint={<div className="space-y-1">
-                {flow && <Pill color={DAM_STATUS_COLOR[flow.status]}>{DAM_STATUS_LABELS[flow.status]}</Pill>}
-                <div>{pctAvg !== null ? `${fmt(pctAvg, 0)}% da média histórica` : 'média histórica indisponível'}</div>
-                <div>máximo em {days === 1 ? '24 h' : days + ' dias'}: {peak !== null ? `${fmtInt(Math.round(peak))} m³/s` : 'N/D'}</div>
-              </div>} />
+            <Stat key={d.code} label={`Usina ${d.name}`} value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" tile huge center color={DAM_COLORS[d.code]}
+              hint={<span className={`flex items-center justify-center gap-1.5 text-[10.5px] leading-tight ${slimDams ? 'flex-row' : 'flex-col'}`}>
+                {flow && <span className="rounded-full px-2.5 py-[2px] text-[12px] font-extrabold" style={{ background: `color-mix(in srgb, ${DAM_STATUS_COLOR[flow.status]} 22%, transparent)`, color: DAM_STATUS_COLOR[flow.status] }}>{DAM_STATUS_LABELS[flow.status]}</span>}
+                <span>{pctAvg !== null ? `${fmt(pctAvg, 0)}% da média` : 'média N/D'} · máx. {days === 1 ? '24 h' : days + ' d'}: {peak !== null ? `${fmtInt(Math.round(peak))}` : 'N/D'}</span>
+              </span>} />
           );
         })}
+        {(() => {
+          // soma das vazões liberadas pelas três usinas: valor de agora e a série (só nos instantes em que as três têm leitura)
+          const vals = DAM_CODES.map((d) => { const f = now?.find((x) => x.stationCode === d.code); const pts = (dams?.byCode[d.code] ?? []).filter((p) => p.outflow !== null); return f?.vazaoM3s ?? (pts[pts.length - 1]?.outflow ?? null); });
+          const sum = vals.every((v) => v !== null) ? (vals as number[]).reduce((a, b) => a + b, 0) : null;
+          const series = chart.filter((r) => DAM_CODES.every((d) => typeof r[d.code] === 'number')).map((r) => ({ t: r.t, v: DAM_CODES.reduce((a, d) => a + r[d.code], 0) }));
+          const peak = series.reduce<number | null>((m, p) => (m === null || p.v > m ? p.v : m), null);
+          const avgs = DAM_CODES.map((d) => now?.find((x) => x.stationCode === d.code)?.avgM3s ?? null);
+          const avgSum = avgs.every((v) => v !== null) ? (avgs as number[]).reduce((a, b) => a + b, 0) : null;
+          const pct = avgSum && sum !== null ? (sum / avgSum) * 100 : null;
+          const state = damTotalState(sum, pct, series, DAM_CODES.map((d) => now?.find((x) => x.stationCode === d.code)?.status ?? 'indisponivel'));
+          return (
+            <Stat key="total" label="Total das 3 usinas" value={sum !== null ? fmtInt(Math.round(sum)) : 'N/D'} unit="m³/s" tile huge center color={state.color} blink={state.level >= 2}
+              hint={<span className={`flex items-center justify-center gap-1.5 text-[10.5px] leading-tight flex-col`}>
+                <span className="whitespace-nowrap rounded-full px-2.5 py-[2px] text-[12px] font-extrabold" style={{ background: 'rgba(255,255,255,.24)' }}>{state.label}</span>
+                <span>{state.detail}{pct !== null ? ` · ${fmt(pct, 0)}% da média` : ''}</span>
+              </span>} />
+          );
+        })()}
       </div>
       </Panel>
       {dams && !dams.full && <Strip><Notice tone="warn">Rotas novas ainda não publicadas: mostrando as últimas 30 h.</Notice></Strip>}
+      <CurvaChavePanel ctx={ctx} chartHeight={curveH ?? 270} compact={slimDams} />
       </>}
 
       {part === 'cheias' && <DamFloodsPanel ctx={ctx} nowFlows={now} />}
 
-      {part === 'saida' && <>
-      <Panel accent={COLOR.level} size="half" kicker="Água que sai" title="das barragens" subtitle="Vazão defluente de cada usina (m³/s). É o que alimenta o Taquari acima de Muçum."
+      {(part === 'saida' || part === 'barragens') && <>
+      <Panel accent={COLOR.level} size="half" kicker="Água que sai" title="das barragens" subtitle={<span className="[@media(max-height:860px)]:hidden">Vazão defluente de cada usina (m³/s). É o que alimenta o Taquari acima de Muçum.</span>}
         right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
         {dams === undefined && <Empty loading>Carregando…</Empty>}
         {dams === null && <Empty>Sem leituras de barragens guardadas (ou o servidor não respondeu).</Empty>}
@@ -100,7 +143,7 @@ function DamsPanel({ ctx, part }: { ctx: ViewCtx; part: 'barragens' | 'cheias' |
         )}
       </Panel>
 
-      <Panel accent={COLOR.level} size="half" kicker="Por onde" title="a água sai" subtitle="Turbinada passa pelas máquinas; vertida passa pelo vertedouro e é a que mais pesa em cheias."
+      <Panel accent={COLOR.level} size="half" kicker="Por onde" title="a água sai" subtitle={<span className="[@media(max-height:860px)]:hidden">Turbinada passa pelas máquinas; vertida passa pelo vertedouro e é a que mais pesa em cheias.</span>}
         right={<Segmented value={mixCode} options={DAM_CODES.map((d) => ({ value: d.code, label: d.name }))} onChange={setMixCode} />}>
         {mix.length < 2 ? <Empty>Sem leituras de turbinada e vertida no período.</Empty> : (
           <>
@@ -416,7 +459,7 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
             ))}
           </div>
           <Legend items={SOIL_LABELS.map((l, i) => ({ label: l, color: SOIL_RAMP[i] }))} />
-          <SoilChart data={rows} height={chartH} />
+          <SoilChart data={rows} />
         </>
       )}
     </Panel>
