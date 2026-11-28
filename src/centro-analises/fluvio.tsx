@@ -154,14 +154,17 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
   // Cartinhas da faixa: vidro ESCURO com letra branca (contraste alto); no amarelo da atenção, vidro claro com letra escura
   const chipStyle = { background: heroDark ? 'rgba(255,255,255,.42)' : 'rgba(8,20,32,.34)', border: `1px solid ${heroDark ? 'rgba(27,34,43,.30)' : 'rgba(255,255,255,.30)'}`, boxShadow: heroDark ? 'none' : 'inset 0 1px 0 rgba(255,255,255,.10)' } as const;
   // Régua do topo: começa abaixo da cota de atenção (duas vezes a distância atenção→inundação), para as cotas não ficarem coladas
-  const rulerBase = typeof att === 'number' && typeof fl === 'number' ? Math.max(0, att - 2 * (fl - att)) : 0;
-  const pos = (v: number | null | undefined) => (typeof v === 'number' && typeof fl === 'number' && fl > rulerBase ? Math.min(100, Math.max(0, ((v - rulerBase) / (fl - rulerBase)) * 100)) : null);
+  // Escala da régua: o trecho verde é curto (começa um pouco abaixo da atenção) e sobra um trecho vermelho depois da cota de inundação
+  const rulerEnd = typeof fl === 'number' ? fl + (typeof alr === 'number' ? Math.max(0.3, fl - alr) : 0.5 * ((typeof att === 'number' ? fl - att : 2))) : 0;
+  // o trecho verde ocupa 60% da régua (da base até a cota de atenção); o resto é amarelo, laranja e vermelho
+  const rulerBase = typeof att === 'number' && typeof fl === 'number' ? Math.max(0, att - 1.5 * (rulerEnd - att)) : 0;
+  const pos = (v: number | null | undefined) => (typeof v === 'number' && typeof fl === 'number' && rulerEnd > rulerBase ? Math.min(100, Math.max(0, ((v - rulerBase) / (rulerEnd - rulerBase)) * 100)) : null);
 
   return (
     <div ref={fillRef} className="ca-stack xl:h-[var(--fh)] xl:[grid-template-rows:auto_minmax(0,1fr)]" style={{ ['--fh' as string]: `${fillH}px` }}>
 
       {/* Faixa de situação: nível, situação, tendência e quanto falta para a inundação, na cor do alerta (verde = normal) */}
-      <section className={`ca-panel ca-soft relative overflow-hidden rounded-[14px] ${tier === 'tight' ? 'px-5 py-2' : tier === 'medium' ? 'px-5 py-3' : 'px-5 py-4 sm:px-6'}`} style={{ background: heroDark ? `linear-gradient(100deg, color-mix(in srgb, ${heroC} 82%, #000) 0%, ${heroC} 60%, color-mix(in srgb, ${heroC} 86%, #fff) 100%)` : `linear-gradient(100deg, color-mix(in srgb, ${heroC} 64%, #000) 0%, color-mix(in srgb, ${heroC} 84%, #000) 62%, ${heroC} 100%)`, color: heroInk, textShadow: heroDark ? 'none' : '0 1px 2px rgba(0,0,0,.28)' }} aria-label={`Nível agora em ${city?.name ?? ''}`}>
+      <section className={`ca-panel ca-soft relative overflow-hidden rounded-[14px] ${tier === 'tight' ? 'px-5 py-2' : tier === 'medium' ? 'px-5 py-2.5' : 'px-5 py-2.5 sm:px-6'}`} style={{ background: heroDark ? `linear-gradient(100deg, color-mix(in srgb, ${heroC} 82%, #000) 0%, ${heroC} 50%, color-mix(in srgb, ${heroC} 40%, #fff) 100%)` : `linear-gradient(100deg, color-mix(in srgb, ${heroC} 64%, #000) 0%, color-mix(in srgb, ${heroC} 84%, #000) 38%, color-mix(in srgb, ${heroC} 34%, #16262F) 100%)`, color: heroInk, textShadow: heroDark ? 'none' : '0 1px 2px rgba(0,0,0,.28)' }} aria-label={`Nível agora em ${city?.name ?? ''}`}>
         <div className={`flex flex-wrap items-center gap-x-6 ${tier === 'tight' ? 'gap-y-1' : 'gap-y-4'}`}>
           <div className="min-w-0">
             <div className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] opacity-85">Nível agora · {city?.name} · {k.last ? fmtDateTime(k.last.t) : 'N/D'}</div>
@@ -203,21 +206,27 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
           {/* Régua até a cota de inundação, com as três cotas de referência */}
           {typeof fl === 'number' && lvl !== null && (
             <div className="ml-auto min-w-[220px] max-w-[440px] flex-1 basis-[250px]">
-              {/* Nomes das cotas EM CIMA da régua, cada um numa linha só (nome e valor juntos); a posição exata fica nas marcas da régua */}
-              <div className={`mb-1 grid grid-cols-3 gap-1 ${narrow ? 'text-[8.5px]' : 'text-[10.5px]'} font-bold leading-none`}>
-                {([['Atenção', att], ['Alerta', alr], ['Inundação', fl]] as const).map(([name, v], i) => (
-                  <span key={name} className={`whitespace-nowrap ${i === 0 ? 'text-left' : i === 1 ? 'text-center' : 'text-right'}`}>{name} <span className="font-extrabold">{typeof v === 'number' ? `${fmt(v, 1)} m` : 'N/D'}</span></span>
-                ))}
+              {/* Régua colorida pelas faixas (verde normal, amarelo atenção, laranja alerta), traços nas cotas com a cor de cada uma e a guia que se move em branco. A legenda fica embaixo, cada nome sobre a sua marca */}
+              <div className="relative h-2 rounded-full" style={{ background: 'rgba(0,0,0,.28)' }}>
+                {(() => {
+                  const pa = pos(att), pl = pos(alr), pf = pos(fl);
+                  const bands: [number, number, string][] = [[0, pa ?? 100, 'linear-gradient(180deg, #A8F5C4 0%, #5BE08F 45%, #34C26F 100%)'], ...(pa !== null && pl !== null && pf !== null ? [[pa, pl, STATUS_COLORS.atencao], [pl, pf, STATUS_COLORS.alerta], [pf, 100, STATUS_COLORS.inundacao]] as [number, number, string][] : [])];
+                  return <div className="absolute inset-0 overflow-hidden rounded-full">{bands.map(([x0, x1, c], i) => <span key={i} className="absolute inset-y-0" style={{ left: `${x0}%`, width: `${Math.max(0, x1 - x0)}%`, background: c, boxShadow: i === 0 ? 'inset 0 1px 0 rgba(255,255,255,.55)' : 'inset 0 1px 0 rgba(255,255,255,.35)' }} />)}</div>;
+                })()}
+                {[[att, STATUS_COLORS.atencao], [alr, STATUS_COLORS.alerta], [fl, STATUS_COLORS.inundacao]].map(([v, c], i) => { const x = pos(v as number); return x === null ? null : <span key={i} className="absolute -inset-y-[2px] w-[2px] -translate-x-1/2" style={{ left: `${x}%`, background: c as string }} />; })}
+                {pos(lvl) !== null && <span aria-hidden className="absolute -inset-y-[4px] w-[4px] -translate-x-1/2 rounded-full bg-white" style={{ left: `${pos(lvl)}%`, boxShadow: '0 0 0 1.5px rgba(0,0,0,.45), 0 0 8px 2px rgba(255,255,255,.7)' }} />}
               </div>
-              <div className="relative h-3.5 overflow-hidden rounded-full" style={{ background: heroDark ? 'rgba(27,34,43,.2)' : 'rgba(255,255,255,.28)' }}>
-                <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pos(lvl)}%`, background: heroInk }} />
-                {[att, alr].map((v, i) => { const x = pos(v); return x === null ? null : <span key={i} className="absolute inset-y-0 w-[2px]" style={{ left: `${x}%`, background: heroDark ? 'rgba(27,34,43,.55)' : 'rgba(255,255,255,.75)' }} />; })}
-              </div>
-              {/* espaço do mesmo tamanho dos nomes, embaixo: a barra fica no meio do card */}
-              <div aria-hidden className={narrow ? 'h-[12px]' : 'h-[16px]'} />
             </div>
           )}
         </div>
+        {/* Legenda no rodapé do card: as cotas da régua, cada uma na sua cor */}
+        {typeof fl === 'number' && (
+          <div className={`absolute bottom-1 right-5 flex flex-wrap items-center justify-end gap-x-4 gap-y-0.5 sm:right-6 ${tier === 'tight' ? 'text-[9.5px]' : 'text-[11px]'} font-bold`}>
+            {([['Atenção', att, STATUS_COLORS.atencao], ['Alerta', alr, STATUS_COLORS.alerta], ['Inundação', fl, STATUS_COLORS.inundacao]] as const).map(([name, v, c]) => (
+              <span key={name} className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="h-[10px] w-[3px]" style={{ background: c }} />{name} <span className="font-extrabold">{typeof v === 'number' ? `${fmt(v, 1)} m` : 'N/D'}</span></span>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Indicadores em linhas: nome e número à esquerda, minigráfico à direita, cada um na sua cor */}
