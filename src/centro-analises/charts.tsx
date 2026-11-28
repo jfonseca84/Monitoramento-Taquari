@@ -541,3 +541,29 @@ export function BasinRainHistoryChart({ data, refs, height = 280 }: {
     </div>
   );
 }
+
+/** Chuva de uma enchente por sub-bacia: média (azul) e maior estação (laranja), com a média da bacia tracejada */
+export function SubBasinRainChart({ rows, basinAvg, height = 260 }: { rows: { name: string; avg: number; max: number; maxName: string }[]; basinAvg: number; height?: number }) {
+  const yMax = Math.ceil((Math.max(...rows.map((r) => r.max), basinAvg) * 1.12) / 25) * 25;
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={rows} margin={{ ...MARGIN, right: 54, top: 18 }} barGap={3} barCategoryGap="22%">
+          <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
+          <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} interval={0} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} domain={[0, yMax]} tickFormatter={(v) => `${Math.round(v)} mm`} />
+          <ReferenceLine y={basinAvg} stroke="var(--hm-text)" strokeDasharray="5 4" strokeOpacity={0.7}
+            label={{ value: `média ${Math.round(basinAvg)}`, position: 'right', fill: 'var(--hm-text)', fontSize: 10.5, fontWeight: 700 }} />
+          <Tooltip cursor={{ fill: 'var(--hm-line)', opacity: 0.35 }} content={({ active, payload }: any) => active && payload?.length ? (
+            <TipBox title={payload[0].payload.name} rows={[
+              { label: 'Média da sub-bacia', value: `${Math.round(payload[0].payload.avg)} mm`, color: COLOR.rain },
+              { label: `Maior estação · ${payload[0].payload.maxName}`, value: `${Math.round(payload[0].payload.max)} mm`, color: COLOR.proj }
+            ]} />
+          ) : null} />
+          <Bar dataKey="avg" fill={COLOR.rain} radius={[4, 4, 0, 0]} isAnimationActive={false} label={{ position: 'top', fontSize: 10.5, fontWeight: 700, fill: 'var(--hm-text)', formatter: (v: number) => Math.round(v) }} />
+          <Bar dataKey="max" fill={COLOR.proj} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

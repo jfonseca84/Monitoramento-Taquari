@@ -1,9 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioWaveform, ChartLine, ChevronDown, CloudRain, Columns2, Database, Droplets, Gauge, HardDriveDownload, LayoutDashboard, TrendingUp, Waves } from 'lucide-react';
+import { AudioWaveform, BarChart3, ChartLine, ChevronDown, CloudRain, CloudRainWind, Columns2, Database, Droplets, Gauge, GitBranch, HardDriveDownload, HeartPulse, History, LayoutDashboard, Mountain, Sprout, TrendingUp, Waves, Workflow, Zap } from 'lucide-react';
 
 // Ícone de cada seção do Fluviológico no menu da esquerda
 const SECTION_ICONS: Record<FluvioSection, React.ReactNode> = {
   agora: <Gauge />, onda: <AudioWaveform />, nivel: <ChartLine />, lado: <Columns2 />,
+};
+// Ícone de cada seção do Banco de dados
+const ARMAZ_ICONS: Record<ArmazSection, React.ReactNode> = { saude: <HeartPulse />, inventario: <Database /> };
+// Ícone de cada seção do Hidrológico
+const HIDRO_ICONS: Record<HidroSection, React.ReactNode> = {
+  barragens: <Zap />, cheias: <History />, saida: <Workflow />, vazao: <Waves />, solo: <Sprout />, estado: <Gauge />, curva: <ChartLine />,
+};
+// Ícone de cada seção do Meteorológico
+const METEO_ICONS: Record<MeteoSection, React.ReactNode> = {
+  agora: <CloudRain />, prevista: <CloudRainWind />, bacia: <BarChart3 />, enchentes: <History />, rio: <GitBranch />, cabeceiras: <Mountain />, modelos: <ChartLine />,
 };
 import type { City } from '../types';
 import { BASIN_LABELS, BASIN_STATIONS, BasinKey, HOME_FONT, SURFACE_A } from '../components/homeTheme';
@@ -12,11 +22,11 @@ import type { HeadwaterRainSummary } from '../data/headwaterRainData';
 import { CityLite, CoverageRow, DamsData, StationData, fetchCities, fetchCoverage, fetchDams, fetchStation } from './api';
 import { ViewCtx, useLoad } from './ctx';
 import { FLUVIO_SECTIONS, FluvioView, type FluvioSection } from './fluvio';
-import { HidroView } from './hidro';
-import { MeteoView } from './meteo';
+import { HIDRO_PERIOD_SECTIONS, HIDRO_SECTIONS, HidroView, type HidroSection } from './hidro';
+import { METEO_PERIOD_SECTIONS, METEO_SECTIONS, MeteoView, type MeteoSection } from './meteo';
 import { ProjecoesView } from './projecoes';
 import { SalaView } from './sala';
-import { ArmazenamentoView } from './armazenamento';
+import { ARMAZ_SECTIONS, ArmazenamentoView, type ArmazSection } from './armazenamento';
 import { DataLongaCtx, Segmented, THEME_CSS } from './ui';
 
 interface Props {
@@ -79,6 +89,30 @@ const readTab = (): TabId => {
   return 'fluvio';
 };
 
+const readArmazSub = (): ArmazSection => {
+  try {
+    const v = sessionStorage.getItem('ca-sub-armaz');
+    if (v && ARMAZ_SECTIONS.some((s) => s.id === v)) return v as ArmazSection;
+  } catch { /* sem armazenamento: usa o padrão */ }
+  return 'saude';
+};
+
+const readHidroSub = (): HidroSection => {
+  try {
+    const v = sessionStorage.getItem('ca-sub-hidro');
+    if (v && HIDRO_SECTIONS.some((s) => s.id === v)) return v as HidroSection;
+  } catch { /* sem armazenamento: usa o padrão */ }
+  return 'barragens';
+};
+
+const readMeteoSub = (): MeteoSection => {
+  try {
+    const v = sessionStorage.getItem('ca-sub-meteo');
+    if (v && METEO_SECTIONS.some((s) => s.id === v)) return v as MeteoSection;
+  } catch { /* sem armazenamento: usa o padrão */ }
+  return 'agora';
+};
+
 const readSub = (): FluvioSection => {
   try {
     const v = sessionStorage.getItem('ca-sub-fluvio');
@@ -109,6 +143,12 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   useEffect(() => { try { sessionStorage.setItem('ca-tab', tab); } catch { /* ignora */ } }, [tab]);
   // Submenu do Fluviológico: uma seção por tela; ao trocar, volta ao topo da área de conteúdo
   const [sub, setSub] = useState<FluvioSection>(readSub);
+  const [subArmaz, setSubArmaz] = useState<ArmazSection>(readArmazSub);
+  useEffect(() => { try { sessionStorage.setItem('ca-sub-armaz', subArmaz); } catch { /* ignora */ } }, [subArmaz]);
+  const [subHidro, setSubHidro] = useState<HidroSection>(readHidroSub);
+  useEffect(() => { try { sessionStorage.setItem('ca-sub-hidro', subHidro); } catch { /* ignora */ } }, [subHidro]);
+  const [subMeteo, setSubMeteo] = useState<MeteoSection>(readMeteoSub);
+  useEffect(() => { try { sessionStorage.setItem('ca-sub-meteo', subMeteo); } catch { /* ignora */ } }, [subMeteo]);
   const [fluvOpen, setFluvOpen] = useState(false); // menu das seções do Fluviológico (abre para cima, no rodapé)
   const fluvRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -120,7 +160,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   }, [fluvOpen]);
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => { try { sessionStorage.setItem('ca-sub-fluvio', sub); } catch { /* ignora */ } }, [sub]);
-  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [sub, tab]);
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [sub, subMeteo, subHidro, subArmaz, tab]);
 
   const apiCities = useLoad<CityLite[]>(() => fetchCities().then((c) => (c.length ? c : null)), []);
   const bySlug = useMemo(() => new Map((apiCities || []).map((c) => [c.slug, c])), [apiCities]);
@@ -225,9 +265,9 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
 
   const active = TABS.find((t) => t.id === tab)!;
   // Seletor de período: Onda de cheia e Projeção do nível não usam o período
-  const showPeriod = active.period && !(tab === 'fluvio' && (sub === 'onda' || sub === 'nivel'));
+  const showPeriod = active.period && !(tab === 'fluvio' && (sub === 'onda' || sub === 'nivel')) && !(tab === 'meteo' && !METEO_PERIOD_SECTIONS.includes(subMeteo)) && !(tab === 'hidro' && !HIDRO_PERIOD_SECTIONS.includes(subHidro));
   // Em 'Nível agora' o seletor fica dentro do cartão Indicadores do período (telas largas): o topo não precisa dele
-  const periodInCard = tab === 'fluvio' && (sub === 'agora' || sub === 'lado');
+  const periodInCard = (tab === 'fluvio' && (sub === 'agora' || sub === 'lado')) || (tab === 'meteo' && METEO_PERIOD_SECTIONS.includes(subMeteo)) || (tab === 'hidro' && HIDRO_PERIOD_SECTIONS.includes(subHidro));
   // Menu das seções na lateral: só na área Fluviológico
   const sideOn = SECTIONS_LEFT && tab === 'fluvio';
   const title = tab === 'armaz' ? 'Banco de dados' : (city?.name ?? selectedCity.name);
@@ -314,22 +354,25 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
     ),
   };
 
-  // Controle segmentado das seções do Fluviológico (barra no topo da área de conteúdo)
-  const sectionsControl = (
-    <div role="tablist" aria-label="Seções do Fluviológico" className="flex overflow-hidden rounded-lg border-[1.5px] border-[#1B222B] bg-white">
-                  {FLUVIO_SECTIONS.map((x, idx) => {
-                    const sOn = x.id === sub;
-                    const text = x.id === 'agora' ? 'Nível agora' : x.label;
-                    return (
-                      <button key={x.id} type="button" role="tab" onClick={() => setSub(x.id)} aria-selected={sOn} aria-label={x.label} title={x.label}
-                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? 'border-l-[1.5px] border-[#1B222B]' : ''} ${sOn ? 'bg-[#1B222B] text-white' : 'bg-white text-[#1B222B] hover:bg-[#EEF0F3]'}`}>
-                        <span className="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">{SECTION_ICONS[x.id]}</span>
-                        <span className="whitespace-nowrap">{text}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+  // Controle segmentado das seções (barra no topo da área de conteúdo): Fluviológico e Meteorológico
+  const renderSections = (label: string, items: { id: string; label: string; short?: string }[], value: string, onPick: (id: string) => void, icons: Record<string, React.ReactNode>) => (
+    <div role="tablist" aria-label={label} className="no-scrollbar flex max-w-full overflow-x-auto overflow-y-hidden rounded-lg border-[1.5px] border-[#1B222B] bg-white">
+      {items.map((x, idx) => {
+        const sOn = x.id === value;
+        return (
+          <button key={x.id} type="button" role="tab" onClick={() => onPick(x.id)} aria-selected={sOn} aria-label={x.label} title={x.label}
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? 'border-l-[1.5px] border-[#1B222B]' : ''} ${sOn ? 'bg-[#1B222B] text-white' : 'bg-white text-[#1B222B] hover:bg-[#EEF0F3]'}`}>
+            <span className="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">{icons[x.id]}</span>
+            <span className="whitespace-nowrap">{x.short ?? x.label}</span>
+          </button>
+        );
+      })}
+    </div>
   );
+  const sectionsControl = renderSections('Seções do Fluviológico', FLUVIO_SECTIONS.map((x) => ({ ...x, short: x.id === 'agora' ? 'Nível agora' : x.label })), sub, (id) => setSub(id as FluvioSection), SECTION_ICONS);
+  const armazSectionsControl = renderSections('Seções do Banco de dados', ARMAZ_SECTIONS, subArmaz, (id) => setSubArmaz(id as ArmazSection), ARMAZ_ICONS);
+  const hidroSectionsControl = renderSections('Seções do Hidrológico', HIDRO_SECTIONS, subHidro, (id) => setSubHidro(id as HidroSection), HIDRO_ICONS);
+  const meteoSectionsControl = renderSections('Seções do Meteorológico', METEO_SECTIONS, subMeteo, (id) => setSubMeteo(id as MeteoSection), METEO_ICONS);
 
   return (
     <DataLongaCtx.Provider value={dataLonga}>
@@ -344,6 +387,9 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
             <div className="mx-5 mt-6 hidden items-center justify-between gap-6 px-1 py-1 lg:flex">
               {renderCityFooter('min-w-0 shrink-0')}
               {SECTIONS_BOTTOM && tab === 'fluvio' && sectionsControl}
+              {SECTIONS_BOTTOM && tab === 'meteo' && meteoSectionsControl}
+              {SECTIONS_BOTTOM && tab === 'hidro' && hidroSectionsControl}
+              {SECTIONS_BOTTOM && tab === 'armaz' && armazSectionsControl}
             </div>
           )}
           <div className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-4 pt-4 sm:px-5 lg:flex-nowrap lg:px-6 lg:pt-4 lg:pb-3 xl:justify-end ${MENU_LEFT ? 'lg:justify-end' : ''} [@media(max-height:860px)]:lg:pb-2 [@media(max-height:860px)]:lg:pt-2.5 ${showPeriod && !periodInCard ? '' : 'xl:hidden'}`}>
@@ -378,6 +424,42 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
               </button>
             ))}
           </div>
+          {/* Celular e tablet: seções do Banco de dados numa segunda faixa */}
+          {tab === 'armaz' && (
+            <div className="no-scrollbar -mt-2 flex gap-1 overflow-x-auto px-5 pb-4 lg:hidden" role="tablist" aria-label="Seções do Banco de dados">
+              {ARMAZ_SECTIONS.map((x) => (
+                <button key={x.id} type="button" role="tab" aria-selected={x.id === subArmaz} onClick={() => setSubArmaz(x.id)}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[12px] font-bold ${x.id === subArmaz ? 'border-[var(--hm-accent)] text-[var(--hm-text)]' : 'border-[var(--hm-line)] text-[var(--hm-muted)]'}`}
+                  style={x.id === subArmaz ? { background: 'color-mix(in srgb, var(--hm-accent) 14%, transparent)' } : undefined}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* Celular e tablet: seções do Hidrológico numa segunda faixa */}
+          {tab === 'hidro' && (
+            <div className="no-scrollbar -mt-2 flex gap-1 overflow-x-auto px-5 pb-4 lg:hidden" role="tablist" aria-label="Seções do Hidrológico">
+              {HIDRO_SECTIONS.map((x) => (
+                <button key={x.id} type="button" role="tab" aria-selected={x.id === subHidro} onClick={() => setSubHidro(x.id)}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[12px] font-bold ${x.id === subHidro ? 'border-[var(--hm-accent)] text-[var(--hm-text)]' : 'border-[var(--hm-line)] text-[var(--hm-muted)]'}`}
+                  style={x.id === subHidro ? { background: 'color-mix(in srgb, var(--hm-accent) 14%, transparent)' } : undefined}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* Celular e tablet: seções do Meteorológico numa segunda faixa */}
+          {tab === 'meteo' && (
+            <div className="no-scrollbar -mt-2 flex gap-1 overflow-x-auto px-5 pb-4 lg:hidden" role="tablist" aria-label="Seções do Meteorológico">
+              {METEO_SECTIONS.map((x) => (
+                <button key={x.id} type="button" role="tab" aria-selected={x.id === subMeteo} onClick={() => setSubMeteo(x.id)}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[12px] font-bold ${x.id === subMeteo ? 'border-[var(--hm-accent)] text-[var(--hm-text)]' : 'border-[var(--hm-line)] text-[var(--hm-muted)]'}`}
+                  style={x.id === subMeteo ? { background: 'color-mix(in srgb, var(--hm-accent) 14%, transparent)' } : undefined}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
           {/* Celular e tablet: seções do Fluviológico numa segunda faixa, logo abaixo das abas */}
           {tab === 'fluvio' && (
             <div className="no-scrollbar -mt-2 flex gap-1 overflow-x-auto px-5 pb-4 lg:hidden" role="tablist" aria-label="Seções do Fluviológico">
@@ -393,11 +475,11 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
         </div>
 
         {tab === 'fluvio' && <FluvioView ctx={ctx} section={sub} />}
-        {tab === 'hidro' && <HidroView ctx={ctx} />}
-        {tab === 'meteo' && <MeteoView ctx={ctx} />}
+        {tab === 'hidro' && <HidroView ctx={ctx} section={subHidro} />}
+        {tab === 'meteo' && <MeteoView ctx={ctx} section={subMeteo} />}
         {tab === 'proj' && <ProjecoesView ctx={ctx} />}
         {tab === 'sala' && <SalaView ctx={ctx} />}
-        {tab === 'armaz' && <ArmazenamentoView ctx={ctx} />}
+        {tab === 'armaz' && <ArmazenamentoView ctx={ctx} section={subArmaz} />}
       </div>
 
       {sideOn && (

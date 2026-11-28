@@ -193,7 +193,8 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
   const severity = (h: HeadwaterRainSummary) => Math.max(rainLevel(h.rain1h, 'hour'), rainLevel(h.rain24h, 'day'), rainLevel(h.forecast72h, 'd72'));
   const rainySlides = useMemo(
     () => hwRain
-      .filter((h) => (h.rain1h ?? 0) > 0 || (h.rain24h ?? 0) >= 0.5 || (h.forecast72h ?? 0) >= 5)
+      // Só as cabeceiras onde chove (ou deve chover) de verdade: garoa e previsão mínima não entram, senão a caixa roda por todas as estações
+      .filter((h) => (h.rain1h ?? 0) >= 1 || (h.rain24h ?? 0) >= 5 || (h.forecast72h ?? 0) >= 25)
       .sort((a, b) => severity(b) - severity(a) || (b.rain24h ?? 0) - (a.rain24h ?? 0) || (b.forecast72h ?? 0) - (a.forecast72h ?? 0))
       .slice(0, HEADWATER_SLIDES_MAX),
     [hwRain]

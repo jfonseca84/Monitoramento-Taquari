@@ -10,16 +10,30 @@ import { ChuvaEnchentesPanel } from './chuva-enchentes';
 import { HOUR, fmt, fmtDateTime, lastWith, rainBetween } from './stats';
 import { COLOR, Empty, Legend, MiniBars, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, ScreenState, Stat, Strip } from './ui';
 
-export function MeteoView({ ctx }: { ctx: ViewCtx }) {
+/** Seções do Meteorológico: uma tela por seção (menu no alto da área, como no Fluviológico) */
+export type MeteoSection = 'agora' | 'prevista' | 'bacia' | 'enchentes' | 'rio' | 'cabeceiras' | 'modelos';
+export const METEO_SECTIONS: { id: MeteoSection; label: string }[] = [
+  { id: 'agora', label: 'Chuva agora' },
+  { id: 'prevista', label: 'Chuva prevista' },
+  { id: 'bacia', label: 'Média da bacia' },
+  { id: 'enchentes', label: 'Chuva nas enchentes' },
+  { id: 'rio', label: 'Rio a rio' },
+  { id: 'cabeceiras', label: 'Cabeceiras' },
+  { id: 'modelos', label: 'O que os modelos previram' },
+];
+/** Seções que usam o seletor de período (24 h, 3 dias…) */
+export const METEO_PERIOD_SECTIONS: MeteoSection[] = ['agora', 'modelos'];
+
+export function MeteoView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?: MeteoSection }) {
   return (
     <div className="ca-stack">
-      <RainPanel ctx={ctx} />
-      <PrevisaoChuvaPanel ctx={ctx} />
-      <ChuvaBaciaPanel />
-      <ChuvaEnchentesPanel />
-      <ChuvaPorRioPanel />
-      <HeadwaterPanel />
-      <RunsPanel ctx={ctx} />
+      {section === 'agora' && <RainPanel ctx={ctx} />}
+      {section === 'prevista' && <PrevisaoChuvaPanel ctx={ctx} />}
+      {section === 'bacia' && <ChuvaBaciaPanel />}
+      {section === 'enchentes' && <ChuvaEnchentesPanel />}
+      {section === 'rio' && <ChuvaPorRioPanel />}
+      {section === 'cabeceiras' && <HeadwaterPanel />}
+      {section === 'modelos' && <RunsPanel ctx={ctx} />}
     </div>
   );
 }
@@ -49,7 +63,8 @@ function RainPanel({ ctx }: { ctx: ViewCtx }) {
   return (
     <>
       {!station.full && <Strip><Notice tone="warn">Rotas novas ainda não publicadas: chuva só das últimas 30 h, sem acumulados de 72 h e 7 dias.</Notice></Strip>}
-      <Panel accent={COLOR.level} kicker="Chuva agora" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto choveu na última hora e quanto já acumulou.">
+      <Panel accent={COLOR.level} kicker="Chuva agora" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto choveu na última hora e quanto já acumulou."
+        right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
       <div className="grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
         <Stat tile label="Última hora" value={fmt(k.r1?.value, 1)} unit="mm" big color={COLOR.level}
           aside={tiles.bars.length ? <div className="absolute inset-0" title={`Chuva de cada hora · últimas ${tiles.bars.length} h`}><MiniBars values={tiles.bars} color={COLOR.rain} /></div> : undefined} />
@@ -61,7 +76,7 @@ function RainPanel({ ctx }: { ctx: ViewCtx }) {
           aside={<TileChart data={tiles.a7} color={COLOR.rain} title="Acumulado de 7 dias ao longo do período" />} />
       </div>
       </Panel>
-      <Panel accent={COLOR.level} size="7" kicker="Chuva" title="hora a hora" subtitle="Cada barra é a chuva de uma hora. Abaixo, o quanto já acumulou nas últimas 24 h."
+      <Panel accent={COLOR.level} kicker="Chuva" title="hora a hora" subtitle="Cada barra é a chuva de uma hora. Abaixo, o quanto já acumulou nas últimas 24 h."
         right={measured === null ? undefined : <Pill color={measured ? COLOR.level : COLOR.attention}>{measured ? 'Medida em pluviômetro' : 'Estimada por modelo'}</Pill>}>
         <RainBarsChart rows={bars} height={200} />
         <div className="mb-1 mt-3 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--hm-muted)]">Acumulado em 24 h</div>
@@ -78,7 +93,7 @@ function HeadwaterPanel() {
     .map((r) => ({ name: r.name, measured: r.rain72h, forecast: r.forecast72h, estimated: !r.measured }))
     .sort((a, b) => (b.measured ?? -1) - (a.measured ?? -1)), [rows]);
   return (
-    <Panel accent={COLOR.level} size="5" kicker="Chuva" title="nas cabeceiras" subtitle="Últimas 72 h medidas (azul) e próximas 72 h previstas pelos modelos (laranja), nas estações das nascentes do Taquari-Antas.">
+    <Panel accent={COLOR.level} kicker="Chuva" title="nas cabeceiras" subtitle="Últimas 72 h medidas (azul) e próximas 72 h previstas pelos modelos (laranja), nas estações das nascentes do Taquari-Antas.">
       {rows === undefined && <Empty loading>Carregando…</Empty>}
       {rows === null && <Empty>Sem dados das cabeceiras agora.</Empty>}
       {rows && (
@@ -110,7 +125,8 @@ function RunsPanel({ ctx }: { ctx: ViewCtx }) {
   }, [runs, station]);
 
   return (
-    <Panel accent={COLOR.level} kicker="O que os modelos previam" title="× quanto choveu" subtitle={`Para cada rodada de previsão${city ? ` em ${city.name}` : ''}, a chuva prevista para as 24 h seguintes por cada modelo e, em cinza, quanto realmente choveu depois. É o histórico que mostra qual modelo acerta mais.`}>
+    <Panel accent={COLOR.level} kicker="O que os modelos previam" title="× quanto choveu" subtitle={`Para cada rodada de previsão${city ? ` em ${city.name}` : ''}, a chuva prevista para as 24 h seguintes por cada modelo e, em cinza, quanto realmente choveu depois. É o histórico que mostra qual modelo acerta mais.`}
+      right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
       {runs === undefined && <Empty loading>Carregando…</Empty>}
       {runs === null && <Notice tone="warn">As rodadas ficam em <code>rain_forecast_runs</code> (migração 033) e são lidas por <code>/api/analise/previsao-chuva</code>. Passam a aparecer depois que a migração for aplicada e o servidor novo publicado.</Notice>}
       {runs && chart.length === 0 && <Empty>Nenhuma rodada guardada ainda. A primeira entra na próxima coleta de modelos (a cada hora; uma linha por janela de 3 h).</Empty>}

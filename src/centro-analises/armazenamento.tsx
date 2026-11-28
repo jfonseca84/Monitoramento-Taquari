@@ -12,7 +12,14 @@ const ICON: Record<string, React.ReactNode> = {
   weather_model_forecasts: <CloudRain size={18} />, weather_forecasts: <CloudRain size={18} />,
 };
 
-export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
+/** Seções da área Banco de dados: uma tela por seção (menu no alto da área, como nas outras áreas) */
+export type ArmazSection = 'saude' | 'inventario';
+export const ARMAZ_SECTIONS: { id: ArmazSection; label: string }[] = [
+  { id: 'saude', label: 'Saúde dos dados das estações' },
+  { id: 'inventario', label: 'Inventário do banco de dados' },
+];
+
+export function ArmazenamentoView({ ctx, section = 'saude' }: { ctx: ViewCtx; section?: ArmazSection }) {
   const { coverage } = ctx;
   // Escalas comuns a todos os cartões: maior tabela, maior histórico e a janela de tempo que cobre todas
   const ok = (coverage ?? []).filter((r) => r.available);
@@ -24,7 +31,8 @@ export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
   const pos = (iso: string | null) => (iso ? ((new Date(iso).getTime() - gMin) / Math.max(1, gMax - gMin)) * 100 : 0);
   return (
     <div className="ca-stack">
-      <SaudeDadosPanel ctx={ctx} />
+      {section === 'saude' && <SaudeDadosPanel ctx={ctx} />}
+      {section === 'inventario' && <>
       <Strip><Notice>
         Esta é a lista do que o banco realmente guarda. A pesquisa só pode comparar o que aparece aqui como <strong>histórico permanente</strong>. Os dados "sobrescritos" servem para mostrar no site, mas não deixam rastro para comparar depois.
       </Notice></Strip>
@@ -85,6 +93,7 @@ export function ArmazenamentoView({ ctx }: { ctx: ViewCtx }) {
         </div>
         </Panel>
       )}
+      </>}
     </div>
   );
 }

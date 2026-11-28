@@ -14,20 +14,34 @@ const DAM_STATUS_COLOR: Record<string, string> = {
   normal: STATUS_COLORS.normal, elevada: STATUS_COLORS.atencao, muito_elevada: STATUS_COLORS.alerta, indisponivel: '#8A9199',
 };
 
-export function HidroView({ ctx }: { ctx: ViewCtx }) {
+/** Seções do Hidrológico: uma tela por seção (menu no alto da área, como no Fluviológico) */
+export type HidroSection = 'barragens' | 'cheias' | 'saida' | 'vazao' | 'solo' | 'estado' | 'curva';
+export const HIDRO_SECTIONS: { id: HidroSection; label: string }[] = [
+  { id: 'barragens', label: 'Vazão das barragens' },
+  { id: 'cheias', label: 'Barragens nas cheias' },
+  { id: 'saida', label: 'Água que sai' },
+  { id: 'vazao', label: 'Vazão do rio' },
+  { id: 'solo', label: 'Umidade do solo' },
+  { id: 'estado', label: 'Estado da bacia' },
+  { id: 'curva', label: 'Curva cota-vazão' },
+];
+/** Seções que usam o seletor de período (24 h, 3 dias…) */
+export const HIDRO_PERIOD_SECTIONS: HidroSection[] = ['barragens', 'saida', 'vazao', 'solo'];
+
+export function HidroView({ ctx, section = 'barragens' }: { ctx: ViewCtx; section?: HidroSection }) {
   return (
     <div className="ca-stack">
-      <DamsPanel ctx={ctx} />
-      <FlowPanel ctx={ctx} />
-      <SoilPanel ctx={ctx} />
-      <EstadoBaciaPanel ctx={ctx} />
-      <CurvaChavePanel ctx={ctx} />
+      {(section === 'barragens' || section === 'cheias' || section === 'saida') && <DamsPanel ctx={ctx} part={section} />}
+      {section === 'vazao' && <FlowPanel ctx={ctx} />}
+      {section === 'solo' && <SoilPanel ctx={ctx} />}
+      {section === 'estado' && <EstadoBaciaPanel ctx={ctx} />}
+      {section === 'curva' && <CurvaChavePanel ctx={ctx} />}
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-function DamsPanel({ ctx }: { ctx: ViewCtx }) {
+function DamsPanel({ ctx, part }: { ctx: ViewCtx; part: 'barragens' | 'cheias' | 'saida' }) {
   const { dams, days } = ctx;
   const now = useLoad<DamFlow[]>(() => fetchDamFlow().then((r) => (r.length ? r : null)), []);
   const [mixCode, setMixCode] = useState<string>('UHQJ');
@@ -44,7 +58,9 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
 
   return (
     <>
-      <Panel accent={COLOR.level} kicker="Vazão das" title="barragens do rio das Antas" subtitle="Quanto cada usina libera agora, em relação à média histórica e ao máximo do período.">
+      {part === 'barragens' && <>
+      <Panel accent={COLOR.level} kicker="Vazão das" title="barragens do rio das Antas" subtitle="Quanto cada usina libera agora, em relação à média histórica e ao máximo do período."
+        right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
       <div className="grid auto-rows-fr gap-2.5 md:grid-cols-3">
         {DAM_CODES.map((d) => {
           const flow = now?.find((f) => f.stationCode === d.code);
@@ -66,10 +82,13 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
       </div>
       </Panel>
       {dams && !dams.full && <Strip><Notice tone="warn">Rotas novas ainda não publicadas: mostrando as últimas 30 h.</Notice></Strip>}
+      </>}
 
-      <DamFloodsPanel ctx={ctx} nowFlows={now} />
+      {part === 'cheias' && <DamFloodsPanel ctx={ctx} nowFlows={now} />}
 
-      <Panel accent={COLOR.level} size="half" kicker="Água que sai" title="das barragens" subtitle="Vazão defluente de cada usina (m³/s). É o que alimenta o Taquari acima de Muçum.">
+      {part === 'saida' && <>
+      <Panel accent={COLOR.level} size="half" kicker="Água que sai" title="das barragens" subtitle="Vazão defluente de cada usina (m³/s). É o que alimenta o Taquari acima de Muçum."
+        right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
         {dams === undefined && <Empty loading>Carregando…</Empty>}
         {dams === null && <Empty>Sem leituras de barragens guardadas (ou o servidor não respondeu).</Empty>}
         {dams && chart.length < 2 && <Empty>Sem leituras no período.</Empty>}
@@ -90,6 +109,7 @@ function DamsPanel({ ctx }: { ctx: ViewCtx }) {
           </>
         )}
       </Panel>
+      </>}
     </>
   );
 }
@@ -353,7 +373,8 @@ function FlowPanel({ ctx }: { ctx: ViewCtx }) {
   const last = data[data.length - 1];
   const peak = data.reduce<{ t: number; flow: number } | null>((m, p) => (!m || p.flow > m.flow ? p : m), null);
   return (
-    <Panel accent={COLOR.level} size="half" kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão.">
+    <Panel accent={COLOR.level} kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão."
+      right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
       {station === undefined && <Empty loading>Carregando…</Empty>}
       {station && data.length < 2 && <Empty>Esta estação não tem vazão guardada no período.</Empty>}
       {data.length >= 2 && (
@@ -379,7 +400,8 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
     .map((w) => ({ t: w.t, s: [w.soil0_1, w.soil1_3, w.soil3_9, w.soil9_27].map((v) => (v !== null ? v * 100 : null)) })), [station]);
   const last = rows[rows.length - 1];
   return (
-    <Panel accent={COLOR.level} size="half" kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura).">
+    <Panel accent={COLOR.level} kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura)."
+      right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
       {station === undefined && <Empty loading>Carregando…</Empty>}
       {station && rows.length < 2 && <Empty>Sem leituras de solo guardadas no período{!station.full ? ' (a janela reduzida das rotas antigas não traz o solo)' : ''}.</Empty>}
       {rows.length >= 2 && (
