@@ -533,17 +533,17 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
           return (
             <>
               {/* Modelo 2: nome com o ícone ao lado e três colunas iguais (agora, 24 h e 72 h), no mesmo desenho do cartão de cima */}
-              <div className="flex items-center justify-center gap-1.5 border-b border-[var(--hm-line)] px-2 py-1.5 text-[10.5px] font-extrabold uppercase leading-none tracking-[0.06em] text-[var(--hm-text)] min-[1700px]:text-[11.5px]" title={h.name}>
-                <Icon className="h-[15px] w-[15px] shrink-0 text-[var(--hm-accent,#2F6FA3)]" strokeWidth={1.6} />
+              <div className={`flex items-center justify-center gap-1 border-b border-[var(--hm-line)] px-2 py-[3px] text-[9.5px] font-extrabold uppercase leading-none tracking-[0.05em] min-[1700px]:text-[10.5px] bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]`} title={h.name}>
+                <Icon className={`h-[12px] w-[12px] shrink-0 text-[var(--hm-sel-text)]`} strokeWidth={1.6} />
                 <span className="truncate">{h.name.split(' / ')[0]}</span>
               </div>
               <div className="grid grid-cols-3">
                 {([['Agora', h.rain1h, 'hour'], ['24 h', h.rain24h, 'day'], ['72 h', h.forecast72h, 'd72']] as [string, number | null, 'hour' | 'day' | 'd72'][]).map(([label, v, kind], i) => (
-                  <div key={label} className={`px-0.5 pb-2 pt-1.5 text-center ${i > 0 ? 'border-l border-[var(--hm-line)]' : ''}`}>
-                    <span className="block text-[9.5px] font-semibold uppercase leading-none tracking-wide text-[var(--hm-muted)] min-[1700px]:text-[10.5px]">{label}</span>
-                    <b className={`mt-1 block text-[14px] font-extrabold leading-none min-[1700px]:text-[15.5px] ${lv(v, kind)}`}>
+                  <div key={label} className={`px-0.5 pb-1.5 pt-1 text-center ${i > 0 ? 'border-l border-[var(--hm-line)]' : ''}`}>
+                    <span className="block text-[9px] font-semibold uppercase leading-none tracking-wide text-[var(--hm-muted)] min-[1700px]:text-[10px]">{label}</span>
+                    <b className={`mt-[3px] block text-[13px] font-extrabold leading-none min-[1700px]:text-[14.5px] ${lv(v, kind)}`}>
                       {val(v).replace(' mm', '')}
-                      {val(v) !== 'N/D' && <span className="ml-px text-[9px] font-bold min-[1700px]:text-[10px]"> mm</span>}
+                      {val(v) !== 'N/D' && <span className="ml-px text-[8.5px] font-bold min-[1700px]:text-[9.5px]"> mm</span>}
                     </b>
                   </div>
                 ))}
