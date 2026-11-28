@@ -1,3 +1,4 @@
+import { RULER_AX, axisRuler, numVals } from './charts';
 import React, { useMemo, useState } from 'react';
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from 'recharts';
 import { fetchProjectionScore, type ProjectionScore } from './api-prev';
@@ -39,8 +40,8 @@ export function AcertoProjecoesPanel({ ctx }: { ctx: ViewCtx }) {
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                 <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-                <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} minTickGap={70} tickFormatter={(t) => fmtDateTime(t)} />
-                <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} domain={['auto', 'auto']} tickFormatter={(v) => `${Number(v).toFixed(1)} m`} />
+                <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} minTickGap={70} tickFormatter={(t) => fmtDateTime(t)} />
+                <YAxis {...axisRuler(numVals(rows as any), { width: 54, format: (v) => `${Number(v).toFixed(1)} m` })} />
                 <Tooltip content={({ active, payload }: any) => active && payload?.length ? (
                   <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[
                     { label: 'Previsto', value: `${fmt(payload[0].payload.predicted, 2)} m`, color: COLOR.proj },

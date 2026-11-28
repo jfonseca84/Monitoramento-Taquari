@@ -8,7 +8,7 @@ import { DAM_CODES, DamsData, FloodEvent, fetchDams, fetchFloodEvents } from './
 import { DamMixChart, DamsChart, FlowChart, SOIL_LABELS, SOIL_RAMP, SoilChart, TileChart } from './charts';
 import { ViewCtx, useLoad } from './ctx';
 import { HOUR, fmt, fmtDate, fmtDateTime, fmtInt } from './stats';
-import { COLOR, DAM_COLORS, Empty, Legend, Notice, Panel, Pill, Segmented, Stat, Strip } from './ui';
+import { COLOR, DAM_COLORS, Empty, Legend, Notice, Panel, Pill, Segmented, Stat, Strip, useFillHeight } from './ui';
 
 const DAM_STATUS_COLOR: Record<string, string> = {
   normal: STATUS_COLORS.normal, elevada: STATUS_COLORS.atencao, muito_elevada: STATUS_COLORS.alerta, indisponivel: '#8A9199',
@@ -399,6 +399,9 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
     .filter((w) => w.soil0_1 !== null || w.soil9_27 !== null)
     .map((w) => ({ t: w.t, s: [w.soil0_1, w.soil1_3, w.soil3_9, w.soil9_27].map((v) => (v !== null ? v * 100 : null)) })), [station]);
   const last = rows[rows.length - 1];
+  // não tem nada embaixo: o gráfico usa o que sobra da tela depois dos indicadores e da legenda (sem rolagem)
+  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(260, 0);
+  const chartH = Math.min(320, Math.max(150, fillH - 176));
   return (
     <Panel accent={COLOR.level} kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura)."
       right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
@@ -406,14 +409,14 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
       {station && rows.length < 2 && <Empty>Sem leituras de solo guardadas no período{!station.full ? ' (a janela reduzida das rotas antigas não traz o solo)' : ''}.</Empty>}
       {rows.length >= 2 && (
         <>
-          <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
+          <div ref={fillRef} className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
             {SOIL_LABELS.map((label, i) => (
               <Stat tile key={label} label={label} value={last?.s[i] != null ? fmt(last.s[i] as number, 0) : 'N/D'} unit="%" color={SOIL_RAMP[i]}
                 aside={<TileChart data={rows.map((r) => ({ t: r.t, v: r.s[i] }))} color={SOIL_RAMP[i]} title={`Umidade a ${label} no período`} />} />
             ))}
           </div>
           <Legend items={SOIL_LABELS.map((l, i) => ({ label: l, color: SOIL_RAMP[i] }))} />
-          <SoilChart data={rows} />
+          <SoilChart data={rows} height={chartH} />
         </>
       )}
     </Panel>

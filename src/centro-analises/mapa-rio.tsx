@@ -30,7 +30,7 @@ const mercX = (lon: number) => (lon * Math.PI) / 180;
 const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 
 /** Calha principal (Rio das Antas → Rio Taquari) seguindo a ligação "down" de cada trecho, do ponto mais a montante até o destino */
-function mainCourse(rivers: RFeat[], start: LL, end: LL): { pts: LL[]; ids: Set<number> } | null {
+export function mainCourse(rivers: RFeat[], start: LL, end: LL): { pts: LL[]; ids: Set<number> } | null {
   const prin = rivers.filter((f) => f.properties.principal === 1 && /^Rio (Taquari|das Antas)$/.test(f.properties.nome ?? ''));
   const byId = new Map(prin.map((f) => [f.properties.id, f]));
   let best: RFeat | null = null, bd = Infinity;

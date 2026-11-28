@@ -29,6 +29,54 @@ const NowDot = (color: string) => (props: any) => {
   );
 };
 
+
+/** Régua padrão de todos os gráficos: linha do eixo + marcas + números em divisões redondas (nada de número solto sem régua) */
+const RULER_COLOR = 'var(--hm-muted)';
+export const RULER_AX = { axisLine: { stroke: RULER_COLOR, strokeOpacity: 0.55 }, tickLine: { stroke: RULER_COLOR, strokeOpacity: 0.55 }, tickSize: 5 } as const;
+
+function rulerStep(min: number): number {
+  const p = Math.pow(10, Math.floor(Math.log10(Math.max(min, 1e-9))));
+  // 2,5 só entra quando o passo continua inteiro (25, 250...): "42,5" arredondado para "43" enganaria quem lê a régua
+  for (const k of [1, 2, 2.5, 5, 10]) if (k * p >= min - 1e-9 && (k !== 2.5 || p >= 10)) return k * p;
+  return 10 * p;
+}
+
+/**
+ * Props prontas para um eixo com régua: domínio e marcas em passos redondos (1, 2, 2,5, 5 × 10ⁿ), sempre com o mesmo número de divisões.
+ * Use `<YAxis {...axisRuler(valores, { zero: true, width: 50, format: (v) => `${v} mm` })} />`. Em eixo X numérico, passe `x: true` (sem largura).
+ */
+export function axisRuler(values: (number | null | undefined)[], o: { zero?: boolean; div?: number; width?: number; format?: (v: number) => string; x?: boolean } = {}) {
+  const div = o.div ?? 4;
+  const v = values.filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  let lo = 0, hi = 1, step = 0.25;
+  if (v.length) {
+    const min = Math.min(...v), max = Math.max(...v);
+    if (o.zero) {
+      lo = Math.min(0, min);
+      const range = Math.max(max - lo, 1e-6);
+      step = rulerStep((range * 1.04) / div);
+      lo = Math.floor(lo / step) * step;
+      hi = lo + step * div;
+      while (hi < max - 1e-9) { step = rulerStep(step * 1.01); lo = Math.floor(Math.min(0, min) / step) * step; hi = lo + step * div; }
+    } else {
+      const range = Math.max(max - min, 0.4);
+      step = rulerStep((range * 1.2) / div);
+      lo = Math.floor((min - range * 0.05) / step) * step;
+      hi = lo + step * div;
+      while (hi < max + range * 0.03) { step = rulerStep(step * 1.01); lo = Math.floor((min - range * 0.05) / step) * step; hi = lo + step * div; }
+    }
+  } else { lo = 0; hi = 4; step = 1; }
+  const ticks = Array.from({ length: div + 1 }, (_, i) => +(lo + i * step).toFixed(6));
+  return {
+    ...RULER_AX, tick: AXIS, domain: [ticks[0], ticks[ticks.length - 1]] as [number, number], ticks, allowDataOverflow: true, interval: 0 as const,
+    ...(o.x ? {} : { width: o.width ?? 50 }), ...(o.format ? { tickFormatter: o.format } : {}),
+  };
+}
+
+/** Todos os valores numéricos de linhas {t, a, b...} (exceto o tempo) */
+export const numVals = (rows: Record<string, any>[], skip: string[] = ['t']) =>
+  rows.flatMap((r) => Object.entries(r).filter(([k, v]) => !skip.includes(k) && typeof v === 'number').map(([, v]) => v as number));
+
 const spanOf = (rows: { t: number }[]) => (rows.length ? rows[rows.length - 1].t - rows[0].t : 0);
 const tick = (span: number) => (t: number) => fmtTick(t, span);
 /** Marcas em horários redondos para eixo numérico de tempo */
@@ -224,8 +272,8 @@ export function FlowChart({ data, height = 220 }: { data: { t: number; flow: num
         <AreaChart data={data} margin={MARGIN}>
           <defs><Gradient id={`fl${gid}`} color={COLOR.flow} /></defs>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => fmtInt(Math.round(v))} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
+          <YAxis {...axisRuler(data.map((d) => d.flow), { zero: true, width: 52, format: (v) => fmtInt(Math.round(v)) })} />
           <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[{ label: 'Vazão', value: `${fmt(payload[0].payload.flow, 1)} m³/s`, color: COLOR.flow }]} /> : null} />
           <Area dataKey="flow" type="monotone" stroke={COLOR.flow} strokeWidth={2.4} fill={`url(#fl${gid})`} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} isAnimationActive={false} />
         </AreaChart>
@@ -248,8 +296,8 @@ export function SoilChart({ data, height = 220 }: { data: { t: number; s: (numbe
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={rows} margin={MARGIN}>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(rows)} minTickGap={24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={44} domain={['auto', 'auto']} tickFormatter={(v) => `${Math.round(v)}%`} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(rows)} minTickGap={24} />
+          <YAxis {...axisRuler(numVals(rows), { width: 44, format: (v) => `${Math.round(v)}%` })} />
           <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
             <TipBox title={fmtDateTime(payload[0].payload.t)} rows={SOIL_LABELS.map((l, i) => ({ label: l, value: payload[0].payload[`s${i}`] != null ? `${fmt(payload[0].payload[`s${i}`], 0)}%` : 'N/D', color: SOIL_RAMP[i] }))} />
           ) : null} />
@@ -271,8 +319,8 @@ export function DamsChart({ rows, codes, names, height = 260 }: { rows: Record<s
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={rows} margin={MARGIN}>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => fmtInt(Math.round(v))} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={24} />
+          <YAxis {...axisRuler(numVals(rows as any), { zero: true, width: 52, format: (v) => fmtInt(Math.round(v)) })} />
           <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
             <TipBox title={fmtDateTime(payload[0].payload.t)} rows={codes.filter((c) => payload[0].payload[c] != null).map((c) => ({ label: names[c], value: `${fmtInt(Math.round(payload[0].payload[c]))} m³/s`, color: DAM_COLORS[c] }))} />
           ) : null} />
@@ -293,8 +341,8 @@ export function DamMixChart({ data, height = 200 }: { data: { t: number; turbine
         <AreaChart data={data} margin={MARGIN}>
           <defs><Gradient id={`tb${gid}`} color={COLOR.level} top={0.5} bottom={0.1} /><Gradient id={`sp${gid}`} color={COLOR.proj} top={0.6} bottom={0.15} /></defs>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => fmtInt(Math.round(v))} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
+          <YAxis {...axisRuler(data.map((d) => (d.turbined ?? 0) + (d.spilled ?? 0)), { zero: true, width: 52, format: (v) => fmtInt(Math.round(v)) })} />
           <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
             <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[
               { label: 'Turbinada', value: `${fmtInt(Math.round(payload[0].payload.turbined ?? 0))} m³/s`, color: COLOR.level },
@@ -320,8 +368,8 @@ export function RainBarsChart({ rows, height = 230 }: { rows: { t: number; mm: n
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={MARGIN}>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={catTicks(rows)} interval={0} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} domain={[0, max]} tickFormatter={(v) => `${v} mm`} />
+          <XAxis dataKey="t" tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={catTicks(rows)} interval={0} />
+          <YAxis {...axisRuler([...rows.map((r) => r.mm), max], { zero: true, width: 50, format: (v) => `${+v.toFixed(1)} mm` })} />
           <Tooltip cursor={{ fill: 'var(--hm-line-soft)', opacity: 0.6 }} content={({ active, payload }: any) => active && payload?.length ? <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[{ label: 'Chuva na hora', value: payload[0].payload.mm != null ? `${fmt(payload[0].payload.mm, 1)} mm` : 'N/D', color: COLOR.rain }]} /> : null} />
           <Bar dataKey="mm" fill={COLOR.rain} radius={[4, 4, 0, 0]} maxBarSize={10} isAnimationActive={false} />
         </BarChart>
@@ -340,8 +388,8 @@ export function RainAccumChart({ data, height = 190 }: { data: { t: number; v: n
         <AreaChart data={data} margin={MARGIN}>
           <defs><Gradient id={`ra${gid}`} color={COLOR.rain} /></defs>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} tickFormatter={(v) => `${Math.round(v)} mm`} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
+          <YAxis {...axisRuler(data.map((d) => d.v), { zero: true, width: 50, format: (v) => `${+v.toFixed(1)} mm` })} />
           <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[{ label: 'Chuva em 24 h', value: `${fmt(payload[0].payload.v, 1)} mm`, color: COLOR.rain }]} /> : null} />
           <Area dataKey="v" type="monotone" stroke={COLOR.rain} strokeWidth={2.4} fill={`url(#ra${gid})`} dot={false} activeDot={{ r: 5, stroke: 'var(--hm-a)', strokeWidth: 2 }} isAnimationActive={false} />
         </AreaChart>
@@ -358,8 +406,8 @@ export function ModelRunsChart({ rows, height = 270 }: { rows: Record<string, nu
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={rows} margin={MARGIN}>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} tickFormatter={(v) => `${Math.round(v)} mm`} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={24} />
+          <YAxis {...axisRuler(numVals(rows), { zero: true, width: 50, format: (v) => `${+v.toFixed(1)} mm` })} />
           <Tooltip cursor={CURSOR} content={({ active, payload }: any) => active && payload?.length ? (
             <TipBox title={`Rodada de ${fmtDateTime(payload[0].payload.t)}`} rows={[
               ...Object.keys(MODEL_LABELS).map((m) => ({ label: MODEL_LABELS[m], value: payload[0].payload[m] != null ? `${fmt(payload[0].payload[m], 1)} mm` : 'N/D', color: MODEL_COLORS[m] })),
@@ -435,8 +483,8 @@ export function CompareChart({ rows, series, height = 280, onHover }: { rows: Re
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={rows} margin={MARGIN}>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} tickFormatter={(v) => `${fmtSigned(v, 1)} m`} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={24} />
+          <YAxis {...axisRuler(numVals(rows as any), { width: 52, format: (v) => `${fmtSigned(v, 1)} m` })} />
           <ReferenceLine y={0} stroke="var(--hm-muted)" strokeOpacity={0.5} />
           {onHover ? (
             <Tooltip cursor={CURSOR} content={(p: any) => <HoverReporter active={p.active} payload={p.payload} onHover={onHover} />} />
@@ -489,8 +537,8 @@ export function ProjectionChart({ observed, projection, th, height = 300, compac
         <ComposedChart data={rows} margin={{ top: 22, right: compact ? 30 : 46, bottom: 0, left: 0 }}>
           <defs><Gradient id={`pb${gid}`} color={COLOR.proj} top={0.38} bottom={0.16} /></defs>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={compact ? 20 : 24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={compact ? 38 : 44} domain={domain} tickCount={compact ? 4 : 6} tickFormatter={(v) => fmt(v, 1)} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(rows as any)} minTickGap={compact ? 20 : 24} />
+          <YAxis {...axisRuler(domain, { div: compact ? 3 : 5, width: compact ? 38 : 44, format: (v) => fmt(v, 1) })} />
           <ThresholdMarks domain={domain} th={th} />
           <ReferenceLine x={projection.nowT} stroke="var(--hm-muted)" strokeDasharray="3 4" label={{ value: 'agora', position: 'top', fill: 'var(--hm-muted)', fontSize: 11, fontWeight: 700 }} />
           <Tooltip content={tipC} cursor={CURSOR} />
@@ -522,8 +570,8 @@ export function BasinRainHistoryChart({ data, refs, height = 280 }: {
         <ComposedChart data={data} margin={{ ...MARGIN, right: 44 }}>
           <defs><Gradient id={`bh${gid}`} color={COLOR.rain} /></defs>
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} domain={[0, yMax]} allowDataOverflow tickFormatter={(v) => `${Math.round(v)} mm`} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} tickFormatter={tick(span)} ticks={numTicks(data)} minTickGap={24} />
+          <YAxis {...axisRuler([0, yMax], { zero: true, width: 50, format: (v) => `${Math.round(v)} mm` })} />
           {refs.filter((r) => r.mm <= yMax).map((r, i, arr) => (
             <ReferenceLine key={r.label} y={r.mm} stroke={r.flood ? '#C0392B' : '#8A929B'} strokeDasharray="5 4" strokeOpacity={0.75}
               label={{ value: r.label, position: 'right', dy: i > 0 && r.mm - arr[i - 1].mm < 8 ? -6 * ((i % 3) + 1) : 0, fill: r.flood ? '#C0392B' : '#8A929B', fontSize: 10, fontWeight: 700 }} />
@@ -550,8 +598,8 @@ export function SubBasinRainChart({ rows, basinAvg, height = 260 }: { rows: { na
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={{ ...MARGIN, right: 54, top: 18 }} barGap={3} barCategoryGap="22%">
           <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-          <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} interval={0} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={50} domain={[0, yMax]} tickFormatter={(v) => `${Math.round(v)} mm`} />
+          <XAxis dataKey="name" tick={AXIS} {...RULER_AX} interval={0} />
+          <YAxis {...axisRuler([0, yMax], { zero: true, width: 50, format: (v) => `${Math.round(v)} mm` })} />
           <ReferenceLine y={basinAvg} stroke="var(--hm-text)" strokeDasharray="5 4" strokeOpacity={0.7}
             label={{ value: `média ${Math.round(basinAvg)}`, position: 'right', fill: 'var(--hm-text)', fontSize: 10.5, fontWeight: 700 }} />
           <Tooltip cursor={{ fill: 'var(--hm-line)', opacity: 0.35 }} content={({ active, payload }: any) => active && payload?.length ? (

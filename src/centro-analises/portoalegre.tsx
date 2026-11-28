@@ -1,3 +1,4 @@
+import { RULER_AX, axisRuler, numVals } from './charts';
 import React, { useMemo } from 'react';
 import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BASIN_STATIONS } from '../components/homeTheme';
@@ -64,8 +65,8 @@ export function PortoAlegrePanel({ ctx }: { ctx: ViewCtx }) {
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={w.pts} margin={{ top: 6, right: 12, bottom: 0, left: 0 }}>
                   <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} vertical={false} />
-                  <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} minTickGap={60} tickFormatter={(t) => fmtDateTime(t)} />
-                  <YAxis tick={AXIS} axisLine={false} tickLine={false} width={40} />
+                  <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} {...RULER_AX} minTickGap={60} tickFormatter={(t) => fmtDateTime(t)} />
+                  <YAxis {...axisRuler(numVals(w.pts as any), { zero: true, width: 44, format: (v) => `${Math.round(v)}` })} />
                   <Tooltip content={({ active, payload }: any) => active && payload?.length ? (
                     <TipBox title={fmtDateTime(payload[0].payload.t)} rows={[
                       { label: 'Vento', value: `${fmt(payload[0].payload.speed, 0)} km/h${payload[0].payload.dir != null ? ` do ${compass(payload[0].payload.dir)}` : ''}`, color: COLOR.rain },

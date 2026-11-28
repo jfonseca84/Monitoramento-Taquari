@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowDownRight, ArrowUpRight, CalendarClock, Clock3, Database, Gauge, History, Info, MapPin, Minus, Mountain, Route, Timer, TrendingUp } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowUpRight, CalendarClock, CheckCircle2, Clock3, Database, Gauge, History, Info, MapPin, Minus, Mountain, Route, Timer, TrendingDown, TrendingUp } from 'lucide-react';
 import { BASIN_STATIONS, STATUS_COLORS, STATUS_INK } from '../components/homeTheme';
 import { DAM_STATUS_LABELS, DamFlow, DamFlowStatus, fetchDamFlow } from '../data/damsData';
 import type { LevelStatus } from '../types';
@@ -7,6 +7,9 @@ import { discharge, projectToLajeado } from '../data/estimativaSGB';
 import { SimuladorCheia } from './simulador';
 import { ProjecaoNivel } from './projecao-nivel';
 import { RiverMap, type GuaibaMapData } from './mapa-rio';
+// O mapa com satélite (MapLibre) carrega sob demanda; enquanto isso (ou sem WebGL) vale o desenho em SVG
+const RiverMapGL = React.lazy(() => import('./mapa-rio-gl').then((m) => ({ default: m.RiverMapGL })));
+const RiverMapAuto = (p: React.ComponentProps<typeof RiverMap>) => <React.Suspense fallback={<RiverMap {...p} />}><RiverMapGL {...p} /></React.Suspense>;
 import { analyzeDestination, loadGuaibaGeo } from './rios-grafo';
 import { PROPAGATION_STATIONS, STATION_RIVER, lagsToDestination, upstreamOf } from '../data/propagacaoSGB';
 import { DAM_CODES, StationData, fetchStation } from './api';
@@ -27,7 +30,6 @@ export type FluvioSection = 'agora' | 'onda' | 'lado' | 'nivel';
 export const FLUVIO_SECTIONS: { id: FluvioSection; label: string }[] = [
   { id: 'agora', label: 'Nível agora e chuva por hora' },
   { id: 'onda', label: 'Onda de cheia' },
-  { id: 'nivel', label: 'Projeção do nível' },
   { id: 'lado', label: 'Ondas lado a lado' },
 ];
 
@@ -46,7 +48,27 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
     // Última hora: só compara com uma leitura de até 1 h de diferença (changeOver aceitaria até 3 h)
     const before1 = last ? levelAt(levels, last.t - HOUR, 1) : null;
     const c1 = last && before1 !== null ? { delta: last.level - before1, from: before1, to: last.level } : null;
-    return { last, peak: peakOf(levels), c1, c6: changeOver(levels, 6), c12: changeOver(levels, 12) };
+    const c3 = changeOver(levels, 3);
+    // 24 h: a janela guardada pode começar poucos minutos depois de 24 h atrás; vale a primeira leitura se ela cobre ao menos 20 h
+    let c24 = changeOver(levels, 24);
+    if (!c24 && last && levels.length > 1 && last.t - levels[0].t >= 20 * HOUR) c24 = { delta: last.level - levels[0].level, from: levels[0].level, to: last.level };
+    // Velocidade (m/h) pela variação de 3 h (janelas curtas oscilam com o ruído do sensor) e a das 3 h anteriores, para dizer se acelera ou desacelera
+    const rate = c3 ? c3.delta / 3 : null;
+    const prevFrom = last ? levelAt(levels, last.t - 6 * HOUR, 1) : null;
+    const prevTo = last ? levelAt(levels, last.t - 3 * HOUR, 1) : null;
+    const ratePrev = prevFrom !== null && prevTo !== null ? (prevTo - prevFrom) / 3 : null;
+    // Maior subida em 1 h no período: médias por hora, diferença entre horas seguidas
+    const byHour = new Map<number, { s: number; n: number }>();
+    for (const q of levels) { const hk = Math.floor(q.t / HOUR); const e = byHour.get(hk) ?? { s: 0, n: 0 }; e.s += q.level; e.n++; byHour.set(hk, e); }
+    const hks = [...byHour.keys()].sort((a, b) => a - b);
+    let maxRise: { delta: number; t: number } | null = null;
+    for (let i = 1; i < hks.length; i++) {
+      if (hks[i] - hks[i - 1] !== 1) continue;
+      const a = byHour.get(hks[i - 1])!, b = byHour.get(hks[i])!;
+      const d = b.s / b.n - a.s / a.n;
+      if (d > 0 && (!maxRise || d > maxRise.delta)) maxRise = { delta: d, t: hks[i] * HOUR };
+    }
+    return { last, peak: peakOf(levels), c1, c3, c6: changeOver(levels, 6), c12: changeOver(levels, 12), c24, rate, ratePrev, maxRise };
   }, [levels]);
   // Minigráficos dos blocos: o nível medido em cada janela e quantas leituras entraram em cada hora
   const sparks = useMemo(() => {
@@ -58,11 +80,34 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
       const end = Math.floor(last.t / HOUR) * HOUR;
       for (let i = hoursN - 1; i >= 0; i--) { const a = end - i * HOUR; perHour.push(levels.filter((p) => p.t >= a && p.t < a + HOUR).length); }
     }
-    return { h3: since(3), h6: since(6), h12: since(12), all: levels.map((p) => ({ t: p.t, v: p.level })), perHour };
+    return { h3: since(3), h6: since(6), h12: since(12), h24: since(24), all: levels.map((p) => ({ t: p.t, v: p.level })), perHour };
   }, [levels, days]);
   const rows = useMemo(() => (levels.length ? toHourly(levels, weather, levels[0].t, levels[levels.length - 1].t) : []), [levels, weather]);
   const status = (city?.status_level || 'normal') as LevelStatus;
   const th = { attention: city?.attention_level, alert: city?.alert_level, flood: city?.flood_level };
+  // Indicadores só do rio: mínimo e amplitude do período, quanto falta para a cota de atenção e há quanto tempo foi o pico
+  const minPt = levels.reduce<{ level: number; t: number } | null>((m, q) => (!m || q.level < m.level ? { level: q.level, t: q.t } : m), null);
+  const amp = k.peak && minPt ? k.peak.level - minPt.level : null;
+  const toAtt = typeof city?.attention_level === 'number' && k.last ? city.attention_level - k.last.level : null;
+  const peakAgoH = k.peak && k.last ? (k.last.t - k.peak.t) / HOUR : null;
+  const agoTxt = (h: number | null) => (h === null ? 'N/D' : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`);
+  // Ritmo do rio: classificação automática pela velocidade (m/h, média de 3 h). Régua calibrada em Lajeado (cheias de set/2026: subida de 0,5 a 0,85 m/h,
+  // descida de 0,3 a 0,5 m/h; dias normais até ±0,10). Nas outras cidades a régua é proporcional à distância entre as cotas de atenção e de inundação.
+  const rhythm = (() => {
+    const v = k.rate;
+    if (v === null || v === undefined) return null;
+    const gap = typeof city?.flood_level === 'number' && typeof city?.attention_level === 'number' ? city.flood_level - city.attention_level : 4;
+    const sc = Math.min(3, Math.max(0.5, gap / 4));
+    const a = Math.abs(v) / sc;
+    let label: string, tone: 'ok' | 'mid' | 'warn' | 'bad';
+    if (a < 0.03) { label = 'Estável'; tone = 'ok'; }
+    else if (a < 0.10) { label = 'Oscilação leve'; tone = 'ok'; }
+    else if (v > 0) { if (a < 0.30) { label = 'Elevação moderada'; tone = 'mid'; } else if (a < 0.60) { label = 'Elevação acelerada'; tone = 'warn'; } else { label = 'Elevação crítica'; tone = 'bad'; } }
+    else { label = a < 0.30 ? 'Descendo' : 'Descendo rapidamente'; tone = 'ok'; }
+    const dr = k.ratePrev !== null && k.ratePrev !== undefined ? v - k.ratePrev : null;
+    const accel = dr !== null && Math.abs(dr) / sc >= 0.05 ? (v >= 0 ? (dr > 0 ? 'acelerando' : 'desacelerando') : (dr < 0 ? 'acelerando' : 'desacelerando')) : null;
+    return { label, tone, v, accel };
+  })();
   // Cor da tendência: descendo = verde; subindo = laranja (atenção); subindo com a cidade em inundação = vermelho
   const d6 = k.c6?.delta;
   const trendColor = d6 === undefined ? undefined
@@ -84,89 +129,149 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
 
   const notice = !station.full && <Strip><Notice tone="warn">Rotas novas ainda não publicadas: chuva e vazão aparecem só das últimas 30 a 48 h. O banco guarda mais.</Notice></Strip>;
 
+  // Cabe numa tela só, sem rolagem: a altura disponível (fillH) escolhe o tamanho dos blocos. Notebook 1366x768 = 'tight'.
+  const wide = typeof window !== 'undefined' && window.matchMedia('(min-width:1280px)').matches;
+  const tier: 'tight' | 'medium' | 'full' = !wide ? 'full' : fillH < 560 ? 'tight' : fillH < 720 ? 'medium' : 'full';
+  // Tela menor (altura curta ou largura de notebook): cards da faixa e letras dos indicadores encolhem para nada vazar
+  const narrow = tier !== 'full' || (typeof window !== 'undefined' && window.innerWidth < 1500);
+  const chipPad = narrow ? 'px-2.5 py-1' : 'px-4 py-2';
+  const chipVal = narrow ? 'text-[14px]' : 'text-[19px]';
+  const chipVal2 = narrow ? 'text-[12.5px]' : 'text-[17px]';
+  const chipLbl = narrow ? 'text-[8.5px]' : 'text-[9.5px]';
+  // Nível agora: faixa de situação no topo (a cor do rio conta a história), gráfico à esquerda e indicadores em linhas à direita
+  const att = city?.attention_level, alr = city?.alert_level, fl = city?.flood_level;
+  const lvl = k.last?.level ?? null;
+  const miss = typeof fl === 'number' && lvl !== null ? fl - lvl : null;
+  const above = miss !== null && miss < 0;
+  const pctC = typeof fl === 'number' && lvl !== null ? Math.round((lvl / fl) * 100) : null;
+  const heroC = above ? STATUS_COLORS.inundacao : STATUS_COLORS[status];
+  const heroDark = !above && status === 'atencao'; // o amarelo pede letra escura
+  const heroInk = heroDark ? '#1B222B' : '#FFFFFF';
+  const trendTxt = k.c6 ? (k.c6.delta > 0.05 ? 'Subindo' : k.c6.delta < -0.05 ? 'Descendo' : 'Estável') : 'Sem dado';
+  // Cartinhas da faixa: vidro ESCURO com letra branca (contraste alto); no amarelo da atenção, vidro claro com letra escura
+  const chipStyle = { background: heroDark ? 'rgba(255,255,255,.42)' : 'rgba(8,20,32,.34)', border: `1px solid ${heroDark ? 'rgba(27,34,43,.30)' : 'rgba(255,255,255,.30)'}`, boxShadow: heroDark ? 'none' : 'inset 0 1px 0 rgba(255,255,255,.10)' } as const;
+  // Régua do topo: começa abaixo da cota de atenção (duas vezes a distância atenção→inundação), para as cotas não ficarem coladas
+  const rulerBase = typeof att === 'number' && typeof fl === 'number' ? Math.max(0, att - 2 * (fl - att)) : 0;
+  const pos = (v: number | null | undefined) => (typeof v === 'number' && typeof fl === 'number' && fl > rulerBase ? Math.min(100, Math.max(0, ((v - rulerBase) / (fl - rulerBase)) * 100)) : null);
+
   return (
-    <div ref={fillRef} className="ca-stack xl:h-[var(--fh)] xl:[grid-template-rows:minmax(0,1fr)_auto]" style={{ minHeight: 0, ['--fh' as string]: `${fillH}px` }}>
-      {notice}
+    <div ref={fillRef} className="ca-stack xl:h-[var(--fh)] xl:[grid-template-rows:auto_minmax(0,1fr)]" style={{ ['--fh' as string]: `${fillH}px` }}>
 
-      {/* Nível agora (esquerda) e indicadores do período (direita) */}
-      {/* Área e cidade selecionada, no alto da coluna da esquerda (telas largas); o gráfico da direita começa mais acima */}
-
-      <Panel accent={COLOR.level} className="flex min-h-0 flex-col ca-left xl:!py-2 xl:!px-3 xl:[&>header]:!mb-1.5" title="Indicadores do período" right={<Pill>{days === 1 ? 'Últimas 24 h' : `Últimos ${days} dias`}</Pill>}>
-        <div ref={tilesRef} className="grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-3 xl:[grid-template-rows:repeat(2,minmax(0,1fr))]">
-          <Stat tile centerText={tall} large={tall} dense={!tall} compactAside={!tall} icon={trendIcon(k.c1?.delta)} label="Variação 1 h" value={fmtSigned(k.c1?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={k.c1 ? <FromTo from={k.c1.from} to={k.c1.to} color={k.c1.delta > 0.02 ? COLOR.alert : COLOR.level} /> : 'sem leitura de 1 h atrás'}
-            aside={<TileSpark data={sparks.h3} color={COLOR.level} note="3 h" />} />
-          <Stat tile centerText={tall} large={tall} dense={!tall} compactAside={!tall} icon={trendIcon(k.c6?.delta)} label="Variação 6 h" value={fmtSigned(k.c6?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={k.c6 ? <FromTo from={k.c6.from} to={k.c6.to} color={k.c6.delta > 0.05 ? COLOR.alert : COLOR.level} /> : undefined}
-            aside={<TileSpark data={sparks.h6} color={COLOR.level} note="6 h" />} />
-          <Stat tile centerText={tall} large={tall} dense={!tall} compactAside={!tall} icon={trendIcon(k.c12?.delta)} label="Variação 12 h" value={fmtSigned(k.c12?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={k.c12 ? <FromTo from={k.c12.from} to={k.c12.to} color={COLOR.level} /> : undefined}
-            aside={<TileSpark data={sparks.h12} color={COLOR.level} note="12 h" />} />
-          <Stat tile centerText={tall} large={tall} dense={!tall} compactAside={!tall} icon={<Mountain size={12} />} label={`Pico ${days === 1 ? '24 h' : days + ' dias'}`} value={fmt(k.peak?.level)} unit="m" color={COLOR.proj} valueColor={COLOR.proj} hint={k.peak ? fmtDateTime(k.peak.t) : undefined}
-            aside={<TileSpark data={sparks.all} color={COLOR.proj} note={days === 1 ? '24 h' : `${days} d`} />} />
-          <Stat tile centerText={tall} large={tall} dense={!tall} compactAside={!tall} icon={<Database size={12} />} label={`Leituras ${days === 1 ? '24 h' : days + ' dias'}`} value={String(levels.length)} color={COLOR.flow} valueColor={COLOR.flow} hint={`desde ${fmtDateTime(levels[0].t)}`}
-            aside={<div className="absolute inset-0" title={`Leituras por hora · últimas ${sparks.perHour.length} h`}><MiniBars values={sparks.perHour} color={COLOR.flow} /></div>} />
-          <WeatherNowTile cityId={city?.id ?? null} cityName={city?.name ?? ''} large={tall} />
-        </div>
-      </Panel>
-
-      <Panel accent={STATUS_COLORS[status]} className="flex min-h-0 flex-col ca-left xl:!py-3 xl:[&>header]:!mb-1" kicker="Nível agora" title={city?.name}>
-        {(() => {
-          const att = city?.attention_level, alr = city?.alert_level, fl = city?.flood_level;
-          const lvl = k.last?.level ?? null;
-          const miss = typeof fl === 'number' && lvl !== null ? fl - lvl : null;
-          return (
-            <div className="flex min-h-0 flex-1 flex-col gap-1">
-            <div className="flex min-h-0 flex-1 flex-wrap items-center justify-center gap-x-[clamp(14px,2.4vw,70px)] gap-y-2 px-2 xl:flex-nowrap">
-              <RingGauge width="clamp(130px, 22vh, 190px)" level={lvl} attention={att} alert={alr} flood={fl}>
-                <span className="flex items-start leading-[0.85]" style={{ color: STATUS_COLORS[status] }}>
-                  <span className="text-[clamp(22px,4vh,40px)] font-black tracking-[-0.05em] tabular-nums"><AnimatedText text={fmt(lvl)} /></span>
-                  <span className="ml-1 mt-0.5 text-[clamp(11px,1.6vh,16px)] font-extrabold">m</span>
-                </span>
-                <span className="mt-1 text-[clamp(10px,1.4vh,12px)] font-semibold tabular-nums text-[var(--hm-muted)]">{k.last ? fmtDateTime(k.last.t) : 'N/D'}</span>
-              </RingGauge>
-              <div className="flex w-[clamp(150px,18vw,300px)] min-w-0 shrink flex-col gap-1.5 self-center">
-                <div className={`ca-vivid ${status === 'atencao' ? 'ca-vivid-dark ' : ''}rounded-md border px-3 py-1.5 text-center uppercase`} style={VIVID(STATUS_COLORS[status])}>
-                  <div className="text-[9px] font-bold tracking-[0.1em] opacity-80">Situação</div>
-                  <div className="text-[clamp(14px,2.2vh,20px)] font-black leading-tight tracking-[0.02em]">{STATUS_LABEL[status]}</div>
-                </div>
-                <div className="ca-vivid rounded-md border px-3 py-1.5 text-center uppercase" style={VIVID(k.c6 && k.c6.delta > 0.05 ? STATUS_COLORS.inundacao : k.c6 && k.c6.delta < -0.05 ? STATUS_COLORS.normal : COLOR.level)}>
-                  <div className="text-[9px] font-bold tracking-[0.1em] text-[var(--hm-muted)]">Tendência 6 h</div>
-                  <div className="flex items-center justify-center gap-1.5 text-[clamp(13px,2vh,18px)] font-black leading-tight tracking-[0.02em] text-[var(--hm-text)]">{trendIcon(k.c6?.delta)} {k.c6 ? (k.c6.delta > 0.05 ? 'Subindo' : k.c6.delta < -0.05 ? 'Descendo' : 'Estável') : 'Sem dado'}</div>
-                </div>
-                {miss !== null && (() => {
-                  const above = miss < 0;
-                  const pctC = Math.round(((lvl as number) / (fl as number)) * 100);
-                  // Mesmas cores vivas dos indicadores da página (verde, laranja, vermelho): o amarelo da Situação some no fundo branco
-                  const toneC = above || status === 'inundacao' ? STATUS_COLORS.inundacao : STATUS_COLORS[status];
-                  return (
-                    <div className={`ca-vivid ${toneC === STATUS_COLORS.atencao ? 'ca-vivid-dark ' : ''}grid grid-cols-2 rounded-md border px-1 py-[5px] text-center uppercase`} style={VIVID(toneC)}
-                      title={above ? `${fmt(-miss, 2)} m acima da cota de inundação` : `${fmt(miss, 2)} m para a cota de inundação`}>
-                      <div className="min-w-0 border-r border-current/30 px-1">
-                        <div className="text-[9px] font-bold tracking-[0.1em] text-[var(--hm-muted)]">% da cota</div>
-                        <div className="text-[clamp(14px,2.2vh,20px)] font-black leading-tight tracking-[0.02em]" style={{ color: toneC }}><AnimatedText text={String(pctC)} />%</div>
-                      </div>
-                      <div className="min-w-0 px-1">
-                        <div className="text-[9px] font-bold tracking-[0.1em] text-[var(--hm-muted)]">{above ? 'Acima da cota' : 'Faltam p/ a cota'}</div>
-                        <div className="whitespace-nowrap text-[clamp(14px,2.2vh,20px)] font-black leading-tight tracking-[0.02em]" style={{ color: toneC }}>{fmt(Math.abs(miss), 2)}<span className="ml-0.5 text-[0.6em] font-bold">m</span></div>
-                      </div>
-                    </div>
-                  );
-                })()}
+      {/* Faixa de situação: nível, situação, tendência e quanto falta para a inundação, na cor do alerta (verde = normal) */}
+      <section className={`ca-panel ca-soft relative overflow-hidden rounded-[14px] ${tier === 'tight' ? 'px-5 py-2' : tier === 'medium' ? 'px-5 py-3' : 'px-5 py-4 sm:px-6'}`} style={{ background: heroDark ? `linear-gradient(100deg, color-mix(in srgb, ${heroC} 82%, #000) 0%, ${heroC} 60%, color-mix(in srgb, ${heroC} 86%, #fff) 100%)` : `linear-gradient(100deg, color-mix(in srgb, ${heroC} 64%, #000) 0%, color-mix(in srgb, ${heroC} 84%, #000) 62%, ${heroC} 100%)`, color: heroInk, textShadow: heroDark ? 'none' : '0 1px 2px rgba(0,0,0,.28)' }} aria-label={`Nível agora em ${city?.name ?? ''}`}>
+        <div className={`flex flex-wrap items-center gap-x-6 ${tier === 'tight' ? 'gap-y-1' : 'gap-y-4'}`}>
+          <div className="min-w-0">
+            <div className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] opacity-85">Nível agora · {city?.name} · {k.last ? fmtDateTime(k.last.t) : 'N/D'}</div>
+            <div className="mt-1 flex items-baseline gap-1.5 font-black leading-none tracking-[-0.04em] tabular-nums">
+              <span className={tier === 'tight' ? 'text-[52px]' : tier === 'medium' ? 'text-[68px]' : 'text-[clamp(52px,6.2vw,92px)]'}><AnimatedText text={fmt(lvl)} /></span>
+              <span className={tier === 'tight' ? 'text-[20px]' : 'text-[clamp(20px,2.2vw,32px)]'}>m</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-stretch gap-2.5">
+            <div className={`${narrow ? 'min-w-[88px]' : 'min-w-[108px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
+              <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>Situação</div>
+              <div className={`${chipVal} font-black uppercase leading-tight`}>{above ? 'Inundação' : STATUS_LABEL[status]}</div>
+            </div>
+            <div className={`${narrow ? 'min-w-[108px]' : 'min-w-[132px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
+              <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>Tendência 6 h</div>
+              <div className={`flex items-center justify-center gap-1.5 ${chipVal} font-black uppercase leading-tight`}>{trendIcon(k.c6?.delta)} {trendTxt}</div>
+            </div>
+            {rhythm && (
+              <div className={`${narrow ? 'min-w-[120px]' : 'min-w-[150px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={{ ...chipStyle, ...(rhythm.tone === 'bad' ? { background: 'rgba(0,0,0,.35)', border: '1px solid rgba(255,255,255,.6)' } : {}) }}
+                title="Velocidade do nível (média de 3 h). Régua calibrada em Lajeado nas cheias de set/2026; nas outras cidades é proporcional à distância entre as cotas de atenção e de inundação.">
+                <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>Ritmo do rio</div>
+                <div className={`${chipVal2} font-black uppercase leading-tight`}>{rhythm.label}</div>
+                <div className="text-[10.5px] font-bold tabular-nums opacity-90">{rhythm.v > 0 ? '+' : rhythm.v < 0 ? '−' : ''}{fmt(Math.abs(rhythm.v), 2)} m/h{rhythm.accel ? ` · ${rhythm.accel}` : ''}</div>
               </div>
+            )}
+            {pctC !== null && (
+              <div className={`${narrow ? 'min-w-[70px]' : 'min-w-[88px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
+                <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>% da cota</div>
+                <div className={`${chipVal} font-black leading-tight tabular-nums`}>{pctC}%</div>
+              </div>
+            )}
+            {miss !== null && (
+              <div className={`${narrow ? 'min-w-[104px]' : 'min-w-[128px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle} title={above ? `${fmt(-miss, 2)} m acima da cota de inundação` : `${fmt(miss, 2)} m para a cota de inundação`}>
+                <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>{above ? 'Acima da inundação' : 'Faltam p/ inundação'}</div>
+                <div className={`${chipVal} font-black leading-tight tabular-nums`}>{fmt(Math.abs(miss), 2)} m</div>
+              </div>
+            )}
+          </div>
+          {/* Régua até a cota de inundação, com as três cotas de referência */}
+          {typeof fl === 'number' && lvl !== null && (
+            <div className="ml-auto min-w-[220px] max-w-[440px] flex-1 basis-[250px]">
+              {/* Nomes das cotas EM CIMA da régua, cada um numa linha só (nome e valor juntos); a posição exata fica nas marcas da régua */}
+              <div className={`mb-1 grid grid-cols-3 gap-1 ${narrow ? 'text-[8.5px]' : 'text-[10.5px]'} font-bold leading-none`}>
+                {([['Atenção', att], ['Alerta', alr], ['Inundação', fl]] as const).map(([name, v], i) => (
+                  <span key={name} className={`whitespace-nowrap ${i === 0 ? 'text-left' : i === 1 ? 'text-center' : 'text-right'}`}>{name} <span className="font-extrabold">{typeof v === 'number' ? `${fmt(v, 1)} m` : 'N/D'}</span></span>
+                ))}
+              </div>
+              <div className="relative h-3.5 overflow-hidden rounded-full" style={{ background: heroDark ? 'rgba(27,34,43,.2)' : 'rgba(255,255,255,.28)' }}>
+                <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pos(lvl)}%`, background: heroInk }} />
+                {[att, alr].map((v, i) => { const x = pos(v); return x === null ? null : <span key={i} className="absolute inset-y-0 w-[2px]" style={{ left: `${x}%`, background: heroDark ? 'rgba(27,34,43,.55)' : 'rgba(255,255,255,.75)' }} />; })}
+              </div>
+              {/* espaço do mesmo tamanho dos nomes, embaixo: a barra fica no meio do card */}
+              <div aria-hidden className={narrow ? 'h-[12px]' : 'h-[16px]'} />
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-0.5 pt-1 text-[clamp(10px,1.5vh,12px)] font-semibold text-[var(--hm-soft)]">
-              {([['Atenção', att, COLOR.attention], ['Alerta', alr, COLOR.alert], ['Inundação', fl, COLOR.flood]] as const).map(([name, v, c]) => (
-                <span key={name} className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: c }} />{name} {typeof v === 'number' ? `${fmt(v, 1)} m` : 'N/D'}</span>
-              ))}
-            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Indicadores em linhas: nome e número à esquerda, minigráfico à direita, cada um na sua cor */}
+      <Panel accent={COLOR.level} size="4" className="flex min-h-0 flex-col" title="Indicadores do período" right={<Pill>{days === 1 ? 'Últimas 24 h' : `Últimos ${days} dias`}</Pill>}>
+        {/* Só o comportamento do rio, com os números centralizados e grandes. Em altura pequena (notebook) some o que é enfeite: ondinhas e textos de apoio */}
+        {(() => {
+          const full = tier === 'full', tight = tier === 'tight';
+          const hint = <T,>(h: T) => (tight ? undefined : h);
+          const spark = (el: React.ReactNode) => (full ? el : undefined);
+          const varH = tight ? '[&>div]:h-[56px]' : tier === 'medium' ? '[&>div]:h-[88px]' : '[&>div]:h-[124px]';
+          const perH = tight ? '[&>div]:h-[56px]' : tier === 'medium' ? '[&>div]:h-[72px]' : '[&>div]:h-[84px]';
+          const sz = { large: full, big: !full } as const;
+          return (
+            <div ref={tilesRef} className={`flex min-h-0 flex-1 flex-col ${tight ? 'gap-2' : 'gap-3'}`}>
+              <div>
+                <div className={`${tight ? 'mb-1' : 'mb-1.5'} text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--hm-muted)]`}>Variação do nível</div>
+                <div className={`grid grid-cols-3 gap-1.5 ${varH}`}>
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c1?.delta)} label="1 hora" value={fmtSigned(k.c1?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c1 ? <FromTo from={k.c1.from} to={k.c1.to} color={k.c1.delta > 0.02 ? COLOR.alert : COLOR.level} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h3} color={COLOR.level} note="3 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c3?.delta)} label="3 horas" value={fmtSigned(k.c3?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c3 ? <FromTo from={k.c3.from} to={k.c3.to} color={k.c3.delta > 0.05 ? COLOR.alert : COLOR.level} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h3} color={COLOR.level} note="3 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c6?.delta)} label="6 horas" value={fmtSigned(k.c6?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c6 ? <FromTo from={k.c6.from} to={k.c6.to} color={k.c6.delta > 0.05 ? COLOR.alert : COLOR.level} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h6} color={COLOR.level} note="6 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c12?.delta)} label="12 horas" value={fmtSigned(k.c12?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c12 ? <FromTo from={k.c12.from} to={k.c12.to} color={COLOR.level} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h12} color={COLOR.level} note="12 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c24?.delta)} label="24 horas" value={fmtSigned(k.c24?.delta)} unit="m" color={COLOR.level} valueColor={COLOR.level} hint={hint(k.c24 ? <FromTo from={k.c24.from} to={k.c24.to} color={COLOR.level} /> : undefined)}
+                    aside={spark(<TileSpark data={sparks.h24} color={COLOR.level} note="24 h" />)} />
+                  <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={<ArrowUpRight size={12} />} label="Maior subida" value={k.maxRise ? fmtSigned(k.maxRise.delta) : 'N/D'} unit={k.maxRise ? 'm' : undefined} color={COLOR.proj} valueColor={COLOR.proj} hint={hint(k.maxRise ? `em 1 h · ${fmtDateTime(k.maxRise.t)}` : 'sem subida no período')} />
+                </div>
+              </div>
+              <div>
+                <div className={`${tight ? 'mb-1' : 'mb-1.5'} text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--hm-muted)]`}>No período</div>
+                <div className={`grid grid-cols-3 gap-1.5 ${perH}`}>
+                  <Stat tile tiny={narrow} big dense={tight} centerText icon={<Mountain size={12} />} label={`Pico ${days === 1 ? '24 h' : days + ' dias'}`} value={fmt(k.peak?.level)} unit="m" color={COLOR.proj} valueColor={COLOR.proj} hint={hint(k.peak ? fmtDateTime(k.peak.t) : undefined)} />
+                  <Stat tile tiny={narrow} big dense={tight} centerText icon={<ArrowDownRight size={12} />} label="Mínimo" value={fmt(minPt?.level)} unit="m" color={COLOR.flow} valueColor={COLOR.flow} hint={hint(minPt ? fmtDateTime(minPt.t) : undefined)} />
+                  {!full
+                    ? <Stat tile tiny={narrow} big dense centerText icon={<Gauge size={12} />} label={toAtt !== null && toAtt < 0 ? 'Acima da atenção' : 'Até a atenção'} value={toAtt === null ? 'N/D' : fmt(Math.abs(toAtt), 2)} unit={toAtt === null ? undefined : 'm'} color={COLOR.attention} valueColor={COLOR.attention} />
+                    : <Stat tile tiny={narrow} big centerText icon={<Activity size={12} />} label="Amplitude" value={fmt(amp)} unit="m" color={COLOR.rain} valueColor={COLOR.rain} hint="pico − mínimo" />}
+                </div>
+                {full && (
+                  <div className={`mt-1.5 grid grid-cols-2 gap-1.5 ${perH}`}>
+                    <Stat tile tiny={narrow} big centerText icon={<Gauge size={12} />} label={toAtt !== null && toAtt < 0 ? 'Acima da atenção' : 'Falta p/ a atenção'} value={toAtt === null ? 'N/D' : fmt(Math.abs(toAtt), 2)} unit={toAtt === null ? undefined : 'm'} color={COLOR.attention} valueColor={COLOR.attention} hint={typeof city?.attention_level === 'number' ? `cota ${fmt(city.attention_level, 1)} m` : undefined} />
+                    <Stat tile tiny={narrow} big centerText icon={<Clock3 size={12} />} label="Pico há" value={agoTxt(peakAgoH)} color={COLOR.level} valueColor={COLOR.level} hint={k.peak ? `às ${fmtDateTime(k.peak.t).slice(-5)}` : undefined} />
+                  </div>
+                )}
+              </div>
+              {/* Leituras do período: cartão esticado, com efeito de dados sendo gravados */}
+              <RecordingCard count={levels.length} since={fmtDateTime(levels[0].t)} lastT={k.last?.t ?? null} perHour={sparks.perHour} compact={!full} />
             </div>
           );
         })()}
       </Panel>
 
-      {/* Mesmo quadro: o gráfico ocupa o que sobra da tela abaixo dos dois painéis */}
-      <Panel accent={COLOR.level} className="flex min-h-0 flex-col ca-right3 xl:!px-2.5 xl:!py-3 xl:[&>header]:!mb-2" kicker="Nível do rio" title="e chuva por hora" subtitle={<span className="[@media(max-height:860px)]:hidden">Régua azul (esquerda): nível do rio. Régua verde (direita): chuva de cada hora. Faixas: atenção, alerta e inundação, quando estão perto.</span>}
-        right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}
-        >
-        <div ref={chartRef} className="ca-glow ${kmMode ? 'min-h-[230px]' : 'min-h-[96px]'} flex-1 lg:min-h-0">
+      <Panel accent={COLOR.level} size="8" className="flex min-h-0 flex-col" kicker="Nível do rio" title="e chuva por hora" subtitle={<span className="[@media(max-height:860px)]:hidden">Régua azul (esquerda): nível do rio. Régua verde (direita): chuva de cada hora. Faixas: atenção, alerta e inundação, quando estão perto.</span>}
+        right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
+        {notice}
+        <div ref={chartRef} className="ca-glow h-[clamp(300px,45vh,520px)] min-h-0 xl:h-auto xl:flex-1">
           <LevelRainChart rows={rows} th={th} height={Math.max(120, chartH)} />
         </div>
         {/* Legenda embaixo, centralizada no cartão (as linhas tracejadas ficam sem texto) */}
@@ -180,6 +285,44 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
           ]} />
         </div>
       </Panel>
+
+    </div>
+  );
+}
+
+/** Leituras do período: cartão esticado com a contagem, o ponto "gravando", as leituras por hora e uma linha que varre as barras */
+function RecordingCard({ count, since, lastT, perHour, compact }: { count: number; since: string; lastT: number | null; perHour: number[]; compact: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const ago = lastT === null ? null : Math.max(0, Math.round((now - lastT) / 60000));
+  const agoTxt = ago === null ? 'N/D' : ago < 1 ? 'agora' : ago < 60 ? `há ${ago} min` : `há ${Math.round(ago / 60)} h`;
+  const max = Math.max(1, ...perHour);
+  return (
+    <div className={`relative mt-auto flex shrink-0 items-center gap-3 overflow-hidden rounded-[10px] border ${compact ? 'px-3 py-1.5' : 'px-3.5 py-2.5'}`}
+      style={{ borderColor: 'color-mix(in srgb, var(--c-rain) 45%, var(--hm-line))', background: 'color-mix(in srgb, var(--c-rain) 8%, var(--hm-a))' }}
+      title="Leituras de nível guardadas neste período. A última barra é a hora atual, ainda recebendo dados.">
+      <span aria-hidden className="relative flex h-3 w-3 shrink-0">
+        <span className="ca-rec-ring absolute inline-flex h-full w-full rounded-full" style={{ background: 'var(--c-rain)' }} />
+        <span className="relative inline-flex h-3 w-3 rounded-full" style={{ background: 'var(--c-rain)' }} />
+      </span>
+      <div className="min-w-0 leading-tight">
+        <div className="text-[9px] font-extrabold uppercase tracking-[0.1em]" style={{ color: 'var(--c-rain)' }}>Gravando no banco</div>
+        <div className="flex items-baseline gap-1.5">
+          <b className={`${compact ? 'text-[18px]' : 'text-[24px]'} font-black tabular-nums text-[var(--hm-text)]`}>{count}</b>
+          <span className="truncate text-[11px] text-[var(--hm-muted)]">leituras · desde {compact ? since.slice(-5) : since}</span>
+        </div>
+        <div className="text-[10px] text-[var(--hm-muted)]">última leitura <strong className="text-[var(--hm-soft)]">{agoTxt}</strong></div>
+      </div>
+      {perHour.length > 1 && (
+        <div aria-hidden className={`relative ml-auto ${compact ? 'h-7' : 'h-10'} w-[44%] min-w-[84px] max-w-[260px]`}>
+          <div className="absolute inset-0 flex items-end gap-[2px]">
+            {perHour.map((v, i) => (
+              <div key={i} className={`flex-1 rounded-t-[2px] ${i === perHour.length - 1 ? 'ca-rec-last' : ''}`} style={{ height: `${Math.max(8, (v / max) * 100)}%`, background: 'var(--c-rain)', opacity: i === perHour.length - 1 ? 1 : 0.55 + 0.4 * (i / perHour.length) }} />
+            ))}
+          </div>
+          <span className="ca-rec-scan absolute bottom-0 top-0 w-[2px] rounded-full" style={{ background: 'var(--c-rain)', boxShadow: '0 0 8px 2px var(--c-rain)' }} />
+        </div>
+      )}
     </div>
   );
 }
@@ -355,9 +498,11 @@ function WavePanel({ ctx, part, fillH }: { ctx: ViewCtx; part: 'onda' | 'lado'; 
   const [hoverRow, setHoverRow] = useState<Record<string, number | null> | null>(null);
   // Pouca altura livre (tela de 1366x768 ou janela baixa): tudo se compacta para a projeção caber inteira, sem rolar
   // Na Onda de cheia a lista pode crescer (ex.: Porto Alegre) e a aba rola: sem compactar
-  const compact = part === 'onda' ? false : fillH < 780;
+  // Onda de cheia também compacta em altura pequena (notebook): tem de caber numa tela só, sem rolagem
+  const compact = part === 'onda' ? fillH < 700 : fillH < 780;
   // Altura ainda menor (janela baixa + menu fixo embaixo): mais um passo de compactação
-  const tight = part === 'onda' ? false : fillH < 500;
+  const tight = part === 'onda' ? fillH < 560 : fillH < 500;
+  const slim = fillH < 640; // notebook: Resumo da projeção com o mesmo desenho, só mais enxuto embaixo para o mapa não ficar minúsculo
 
   const series = useLoad<Record<string, StationData | null>>(
     bySlug.size ? async () => Object.fromEntries(await Promise.all(slugs.map(async (s) => [s, bySlug.get(s) ? await fetchStation(bySlug.get(s)!.id, window) : null] as const))) : null,
@@ -484,7 +629,8 @@ function WavePanel({ ctx, part, fillH }: { ctx: ViewCtx; part: 'onda' | 'lado'; 
   const summary = useMemo(() => {
     if (!kpi) return null;
     const rises = stationCards.filter((c) => c.delta !== null && (c.delta as number) > 0.05).sort((a, b) => (b.delta as number) - (a.delta as number));
-    return { top: rises[0] ?? null, rising: kpi.rising.length, n: kpi.n, first: kpi.first };
+    const falls = stationCards.filter((c) => c.delta !== null && (c.delta as number) < -0.05).sort((a, b) => (a.delta as number) - (b.delta as number));
+    return { top: rises[0] ?? null, fall: falls[0] ?? null, falling: falls.length, rising: kpi.rising.length, n: kpi.n, first: kpi.first };
   }, [kpi, stationCards]);
   const lastReadingT = series?.[dest]?.levels?.slice(-1)[0]?.t ?? Date.now();
 
@@ -612,25 +758,36 @@ function WavePanel({ ctx, part, fillH }: { ctx: ViewCtx; part: 'onda' | 'lado'; 
               </div>
             </div>
             {summary && (
-              <article className={`flex min-w-0 flex-col justify-between gap-2 rounded-[12px] border px-3 py-3 text-white ${kmMode ? 'lg:sticky lg:top-2 lg:self-start' : ''}`} style={{ background: 'var(--ops-summary)', borderColor: 'color-mix(in srgb, var(--ops-cyan) 45%, transparent)' }}>
+              <article className={`flex min-w-0 flex-col justify-between gap-2 rounded-[12px] border px-3 ${slim ? 'py-2' : 'py-3'} text-white ${kmMode ? 'lg:sticky lg:top-2 lg:self-start' : ''}`} style={{ background: 'var(--ops-summary)', borderColor: 'color-mix(in srgb, var(--ops-cyan) 45%, transparent)' }}>
                 <div className="flex items-center gap-2 text-[14px] font-extrabold"><Activity size={16} aria-hidden />Resumo da projeção</div>
-                <div className={`relative flex-1 ${kmMode ? 'min-h-[230px]' : 'min-h-[96px]'}`}><RiverMap guaiba={kmMode ? (gData ?? null) : undefined} dest={{ label: destLabel, lat: bySlug.get(dest)?.latitude ?? null, lon: bySlug.get(dest)?.longitude ?? null }} items={stationCards.map((c) => ({ slug: c.slug, label: c.label, tr: trendOf(c), lag: lagShort(c), lat: bySlug.get(c.slug)?.latitude ?? null, lon: bySlug.get(c.slug)?.longitude ?? null, river: c.river, km: kmMode ? c.min : undefined }))} /></div>
-                <div className="flex flex-col gap-1.5 border-t border-white/15 pt-2 text-center">
-                  <div className="flex items-center justify-center gap-2">
-                    {summary.top ? <TrendingUp size={22} aria-hidden className="shrink-0 text-[#7DD3E8]" /> : <Minus size={22} aria-hidden className="shrink-0 text-white/70" />}
-                    <div className="min-w-0">
-                      <div className="text-[24px] font-black leading-none tabular-nums">{summary.top ? `${fmtSigned(summary.top.delta, 2).replace('-', '−')} m` : 'Estável'}</div>
-                      <div className="mt-0.5 text-[11px] leading-tight text-white/80">{summary.top ? `maior subida em 6 h · ${summary.top.label}` : 'nenhum ponto subindo a montante'}</div>
+                <div className={`relative flex-1 ${kmMode ? 'min-h-[230px]' : slim ? 'min-h-[170px]' : 'min-h-[96px]'}`}><RiverMapAuto guaiba={kmMode ? (gData ?? null) : undefined} dest={{ label: destLabel, lat: bySlug.get(dest)?.latitude ?? null, lon: bySlug.get(dest)?.longitude ?? null }} items={stationCards.map((c) => ({ slug: c.slug, label: c.label, tr: trendOf(c), lag: lagShort(c), lat: bySlug.get(c.slug)?.latitude ?? null, lon: bySlug.get(c.slug)?.longitude ?? null, river: c.river, km: kmMode ? c.min : undefined }))} /></div>
+                <div className={`flex flex-col ${slim ? 'gap-1.5 pt-2' : 'gap-2.5 pt-3'} border-t border-white/15`}>
+                  <div className="flex items-center gap-3">
+                    <span aria-hidden className={`flex ${slim ? 'h-8 w-8' : 'h-11 w-11'} shrink-0 items-center justify-center rounded-full border ${summary.top ? 'border-[#F59E0B]/60 bg-[#F59E0B]/20 text-[#FBBF24]' : 'border-[#4ADE80]/50 bg-[#4ADE80]/15 text-[#4ADE80]'}`}>
+                      {summary.top ? <TrendingUp size={22} /> : <CheckCircle2 size={22} />}
+                    </span>
+                    <div className="min-w-0 text-left">
+                      <div className={`${slim ? 'text-[19px]' : 'text-[24px]'} font-black leading-none tabular-nums`}>{summary.top ? `${fmtSigned(summary.top.delta, 2).replace('-', '−')} m` : 'Estável'}</div>
+                      <div className={`mt-1 ${slim ? 'text-[10px] truncate' : 'text-[11.5px]'} leading-tight text-white/80`}>{summary.top ? `maior subida em 6 h · ${summary.top.label}` : (slim ? 'rio acima sem subida' : `rio acima sem subida: ${destLabel} não deve receber água nova`)}</div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-center gap-2.5 text-[11.5px]">
-                    <span className="flex items-center gap-1.5 text-white/80"><Clock3 size={13} aria-hidden />{kmMode ? 'Ponto mais próximo' : 'Chegada estimada'}</span>
-                    <strong className="text-[13.5px] font-extrabold tabular-nums">{lagLong(summary.first)}</strong>
+                  <div className="grid grid-cols-3 gap-1.5 text-center">
+                    <div className={`rounded-lg border border-white/15 bg-white/10 px-1 ${slim ? 'py-1' : 'py-1.5'}`}>
+                      <div className={`${slim ? "text-[14px]" : "text-[17px]"} font-black leading-none tabular-nums ${summary.rising > 0 ? 'text-[#FBBF24]' : ''}`}>{summary.rising}<span className="text-[11px] font-bold text-white/60">/{summary.n}</span></div>
+                      <div className={`${slim ? "mt-0.5 text-[8px]" : "mt-1 text-[9.5px]"} font-bold uppercase tracking-[0.05em] text-white/65`}>subindo</div>
+                    </div>
+                    <div className={`rounded-lg border border-white/15 bg-white/10 px-1 ${slim ? 'py-1' : 'py-1.5'}`}>
+                      <div className={`${slim ? "text-[15px]" : "text-[17px]"} font-black leading-none tabular-nums text-[#4ADE80]`}>{summary.falling}<span className="text-[11px] font-bold text-white/60">/{summary.n}</span></div>
+                      <div className={`${slim ? "mt-0.5 text-[8px]" : "mt-1 text-[9.5px]"} font-bold uppercase tracking-[0.05em] text-white/65`}>descendo</div>
+                    </div>
+                    <div className={`rounded-lg border border-white/15 bg-white/10 px-1 ${slim ? 'py-1' : 'py-1.5'}`}>
+                      <div className={`${slim ? "text-[15px]" : "text-[17px]"} font-black leading-none tabular-nums`}>{lagLong(summary.first)}</div>
+                      <div className={`${slim ? "mt-0.5 text-[8px]" : "mt-1 text-[9.5px]"} font-bold uppercase tracking-[0.05em] text-white/65`}>{kmMode ? 'mais próximo' : 'primeira água'}</div>
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-start gap-1.5 rounded-md border border-white/15 bg-white/10 px-2 py-1.5 text-[10.5px] leading-tight text-white/90">
-                  <Info size={12} aria-hidden className="mt-px shrink-0 text-[#7DD3E8]" />
-                  <span>{summary.rising > 0 ? `${summary.rising} de ${summary.n} pontos a montante estão subindo: ${destLabel} pode subir.` : 'Nenhum ponto a montante está subindo agora.'}</span>
+                  {summary.rising > 0
+                    ? <div className="flex items-start gap-1.5 rounded-md border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-1.5 text-[10.5px] leading-tight text-white/95"><Info size={12} aria-hidden className="mt-px shrink-0 text-[#FBBF24]" /><span>{summary.rising} de {summary.n} pontos a montante estão subindo: {destLabel} pode subir.</span></div>
+                    : !slim && summary.fall && <div className="flex items-start gap-1.5 rounded-md border border-white/15 bg-white/10 px-2 py-1.5 text-[10.5px] leading-tight text-white/90"><TrendingDown size={12} aria-hidden className="mt-px shrink-0 text-[#4ADE80]" /><span>Maior descida em 6 h: <strong>{fmtSigned(summary.fall.delta, 2).replace('-', '−')} m</strong> · {summary.fall.label}</span></div>}
                 </div>
               </article>
             )}

@@ -3,7 +3,7 @@ import { BasinRain, BasinRainHistory, fetchBasinRain, fetchBasinRainHistory } fr
 import { BasinRainHistoryChart } from './charts';
 import { useLoad } from './ctx';
 import { fmt } from './stats';
-import { COLOR, Empty, Legend, Notice, Panel, Stat } from './ui';
+import { COLOR, Empty, Legend, Notice, Panel, Stat, useFillHeight } from './ui';
 
 // Chuva média da bacia ao longo do tempo × as enchentes registradas. As linhas tracejadas são as enchentes já medidas pelo
 // @enchentesnotaquari (pluviômetros do CEMADEN), convertidas para a escala das nossas estações (70%, igual aos avisos do site).
@@ -15,6 +15,9 @@ const dm = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('pt-B
 const dmy = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
 export function ChuvaBaciaPanel() {
+  // espaço até o fim da tela a partir daqui: o gráfico usa o que sobra depois dos indicadores e da legenda (a lista de chuvas fica abaixo, rolando)
+  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(260, 0);
+  const chartH = Math.min(285, Math.max(170, fillH - 150));
   const hist = useLoad<BasinRainHistory>(() => fetchBasinRainHistory(), []);
   const now = useLoad<BasinRain>(() => fetchBasinRain(), []);
   const events = useLoad<FloodDTO[]>(() => fetch('/api/flood-history').then((r) => (r.ok ? r.json() : null)).then((d) => (d && Array.isArray(d.events) ? d.events : null)).catch(() => null), []);
@@ -51,14 +54,14 @@ export function ChuvaBaciaPanel() {
       {hist && chart.length === 0 && <Empty>Ainda não há leituras suficientes (mínimo de 5 estações por hora).</Empty>}
       {hist && chart.length > 0 && (
         <>
-          <div className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
+          <div ref={fillRef} className="mb-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
             <Stat tile label="Agora · 24 h" value={fmt(now?.avg24h, 1)} unit="mm" big color={COLOR.proj} />
             <Stat tile label="Agora · 72 h" value={fmt(now?.avg72h, 1)} unit="mm" big color={COLOR.rain} />
             <Stat tile label="Estações acima de 50 mm" value={now ? `${now.n50}/${now.stations}` : '—'} unit="" big color={COLOR.level} />
             <Stat tile label="Parecida com" value={an ? `${Math.round(an.ratio * 100)}%` : '—'} unit={an ? `de ${dm(an.date)}` : ''} big color={an?.flood ? COLOR.attention : COLOR.level} />
           </div>
           <Legend items={[{ label: 'Média da bacia, últimas 72 h', color: COLOR.rain }, { label: 'Últimas 24 h', color: COLOR.proj }, { label: 'Enchente registrada', color: '#C0392B' }, { label: 'Chuva forte sem enchente', color: '#8A929B' }]} />
-          <BasinRainHistoryChart data={chart} refs={refs} />
+          <BasinRainHistoryChart data={chart} refs={refs} height={chartH} />
           {peaks.length > 0 && (
             <div className="mt-3">
               <div className="mb-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--hm-muted)]">Maiores chuvas guardadas (dias com média de 72 h acima de 50 mm)</div>

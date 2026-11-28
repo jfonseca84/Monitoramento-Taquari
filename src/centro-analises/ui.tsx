@@ -115,6 +115,20 @@ html.light .ca-onblue .ca-footer-white{background:#FFFFFF}
 .ca-ops.ca-panel{background:#F1F4F7;border-color:#D3DBE5}
 /* Fundo dos painéis: cinza bem clarinho, para destacar da página branca */
 .hm-light .ca-panel{--hm-a:#F1F4F7}
+/* Onda de cheia no tema escuro: mesma paleta do site escuro (a aba tem paleta própria, que antes só existia em branco) */
+html.dark .ca-ops{--hm-a:#2B333D;--hm-b:#222931;--hm-text:#FFFFFF;--hm-muted:#B4B9BF;--hm-soft:#D5D9DD;--hm-line:#3A434E;--hm-line-soft:#2E3742;--hm-chip:#343D48;--hm-accent:#4F9BD0;--hm-warn:#F0A43C;color:#fff;
+  --ops-card:#222931;--ops-summary:#0E1A2A;--ops-line:#3A434E;--ops-cyan:#38BDF8;--ops-amber:#F59E0B;--ops-green:#34D399;--ops-red:#F87171;--ops-orange:#FB923C}
+html.dark .ca-ops.ca-panel{background:#2B333D;border-color:#3A434E}
+/* Cartão de leituras "gravando": ponto que pulsa, linha que varre as barras e a última barra piscando (bem abaixo de 3 vezes por segundo) */
+@keyframes ca-rec-ring{0%{transform:scale(1);opacity:.6}100%{transform:scale(2.8);opacity:0}}
+.ca-rec-ring{animation:ca-rec-ring 1.8s ease-out infinite}
+@keyframes ca-rec-scan{0%{left:0;opacity:0}8%{opacity:.95}92%{opacity:.95}100%{left:calc(100% - 2px);opacity:0}}
+.ca-rec-scan{animation:ca-rec-scan 3.6s linear infinite}
+@keyframes ca-rec-bar{0%,100%{opacity:1}50%{opacity:.3}}
+.ca-rec-last{animation:ca-rec-bar 1.3s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.ca-rec-ring,.ca-rec-scan,.ca-rec-last{animation:none}}
+/* tom mais suave (menos saturado) para blocos grandes de cor, como a faixa e os indicadores do Nível agora */
+.ca-soft,.ca-vivid{filter:saturate(.62) brightness(1.06)}
 .ca-vivid,.ca-vivid *{color:#fff !important}
 .ca-vivid .recharts-area-curve{stroke:#fff !important}
 .ca-vivid .recharts-area-area{fill:rgba(255,255,255,.28) !important}
@@ -204,18 +218,18 @@ export const VIVID = (color: string): React.CSSProperties => ({
 
 /** Indicador. `tile` = bloco com fundo (para grades de KPIs); sem `tile` = barra colorida à esquerda. */
 /** `narrow`: bloco em grade apertada (3 por linha num card pequeno); abaixo de 1280 px volta ao número menor para caber */
-export function Stat({ iconCentered, blink, tinted, label, value, unit, hint, color, big, tile, narrow, aside, compactAside, icon, dense, center, small, asideClass, large, centerText, valueColor }: { key?: React.Key; iconCentered?: boolean; blink?: boolean; tinted?: boolean; valueColor?: string; centerText?: boolean; large?: boolean; asideClass?: string; dense?: boolean; center?: boolean; small?: boolean; icon?: React.ReactNode; label: React.ReactNode; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean; tile?: boolean; narrow?: boolean; aside?: React.ReactNode; compactAside?: boolean }) {
+export function Stat({ huge, tiny, iconCentered, blink, tinted, label, value, unit, hint, color, big, tile, narrow, aside, compactAside, icon, dense, center, small, asideClass, large, centerText, valueColor }: { key?: React.Key; huge?: boolean; tiny?: boolean; iconCentered?: boolean; blink?: boolean; tinted?: boolean; valueColor?: string; centerText?: boolean; large?: boolean; asideClass?: string; dense?: boolean; center?: boolean; small?: boolean; icon?: React.ReactNode; label: React.ReactNode; value: string; unit?: string; hint?: React.ReactNode; color?: string; big?: boolean; tile?: boolean; narrow?: boolean; aside?: React.ReactNode; compactAside?: boolean }) {
   return (
     <div className={`${blink ? 'ca-alert-blink ' : ''}${(tinted || tile) && color ? `ca-vivid ${color === '#E9C145' || color === 'var(--c-att)' ? 'ca-vivid-dark ' : ''}` : ''}${compactAside || center ? 'relative' : ''} ${center || centerText ? 'items-center text-center' : ''} ${large ? 'min-h-0 overflow-hidden' : ''} min-w-0 border-l-[3px] ${iconCentered ? 'grid grid-cols-[1fr_auto_1fr] items-center' : 'flex flex-col'} ${aside ? '' : 'justify-center'} ${tile ? `ca-tile rounded-l-[4px] ${center ? (icon && !iconCentered ? 'pl-5 pr-1.5' : iconCentered ? 'pl-0 pr-0' : 'pl-2 pr-1.5') : `${'pl-3'} pr-3`} ${dense ? 'py-1' : compactAside ? 'py-2.5 lg:py-1.5' : 'py-2.5'}` : 'pl-2.5'}`} style={{ borderLeftColor: color || 'var(--hm-line)', ...((tinted || tile) && color ? VIVID(color) : {}) }}>
       {icon && center && !iconCentered && <span aria-hidden className="absolute left-1.5 top-1/2 -translate-y-1/2 shrink-0 opacity-90 [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}
       {icon && iconCentered && <span aria-hidden className="col-start-1 flex shrink-0 items-center justify-center"><span className="ca-vivid-ic flex h-11 w-11 items-center justify-center rounded-full [&>svg]:h-6 [&>svg]:w-6" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span></span>}
       <div className={`flex min-w-0 flex-col ${iconCentered ? 'col-start-2' : ''} ${center || centerText ? 'items-center' : ''} ${dense ? 'gap-0.5' : 'gap-1'}`}>
-        <span className={`flex items-center ${center || centerText ? 'justify-center' : ''} gap-1.5 truncate font-bold uppercase text-[var(--hm-muted)] ${compactAside ? 'text-[10.5px] tracking-[0.06em] lg:text-[9.5px] lg:tracking-[0.02em] 2xl:text-[10.5px] 2xl:tracking-[0.05em]' : large ? 'text-[clamp(10.5px,1.5vh,14px)] tracking-[0.06em]' : 'text-[10.5px] tracking-[0.06em]'}`}>{icon && !center && <span className="shrink-0" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}<span className="truncate">{label}</span></span>
+        <span className={`flex items-center ${center || centerText ? 'justify-center' : ''} gap-1.5 truncate font-bold uppercase text-[var(--hm-muted)] ${tiny ? 'text-[9px] tracking-[0.02em]' : compactAside ? 'text-[10.5px] tracking-[0.06em] lg:text-[9.5px] lg:tracking-[0.02em] 2xl:text-[10.5px] 2xl:tracking-[0.05em]' : large ? 'text-[clamp(10.5px,1.5vh,14px)] tracking-[0.06em]' : 'text-[10.5px] tracking-[0.06em]'}`}>{icon && !center && <span className="shrink-0" style={{ color: color || 'var(--hm-muted)' }}>{icon}</span>}<span className="truncate">{label}</span></span>
         <span className={`flex items-baseline gap-1 ${center || centerText ? 'justify-center' : ''} ${aside && compactAside ? 'lg:max-w-[60%]' : ''}`}>
-          <span className={`font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[var(--hm-text)] ${large ? 'text-[clamp(22px,3.9vh,52px)]' : small ? 'text-[15px]' : big ? 'text-[26px] 2xl:text-[30px]' : tile ? (narrow ? 'text-[18px] xl:text-[24px] 2xl:text-[30px]' : dense ? 'text-[20px]' : compactAside ? 'text-[30px] lg:text-[24px] 2xl:text-[28px]' : 'text-[30px] 2xl:text-[34px]') : 'text-[20px] 2xl:text-[22px]'}`} style={valueColor ? { color: valueColor } : undefined}><AnimatedText text={value} /></span>
-          {unit && value !== 'N/D' && <span className={`font-bold text-[var(--hm-muted)] ${large ? 'text-[clamp(13px,2vh,24px)]' : tile ? 'text-[14px]' : 'text-[12px]'}`}>{unit}</span>}
+          <span className={`font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[var(--hm-text)] ${huge ? 'text-[32px] 2xl:text-[38px]' : tiny ? 'text-[21px]' : large ? 'text-[clamp(22px,3.9vh,52px)]' : small ? 'text-[15px]' : big ? 'text-[26px] 2xl:text-[30px]' : tile ? (narrow ? 'text-[18px] xl:text-[24px] 2xl:text-[30px]' : dense ? 'text-[20px]' : compactAside ? 'text-[30px] lg:text-[24px] 2xl:text-[28px]' : 'text-[30px] 2xl:text-[34px]') : 'text-[20px] 2xl:text-[22px]'}`} style={valueColor ? { color: valueColor } : undefined}><AnimatedText text={value} /></span>
+          {unit && value !== 'N/D' && <span className={`font-bold text-[var(--hm-muted)] ${huge ? 'text-[15px]' : tiny ? 'text-[11px]' : large ? 'text-[clamp(13px,2vh,24px)]' : tile ? 'text-[14px]' : 'text-[12px]'}`}>{unit}</span>}
         </span>
-        {hint && <span className={`text-[11px] text-[var(--hm-muted)] ${aside && compactAside ? 'lg:max-w-[60%]' : ''} ${large ? 'text-[clamp(11px,1.6vh,15px)] leading-snug' : dense ? 'line-clamp-3 text-[10px] leading-tight' : 'leading-snug'}`}>{hint}</span>}
+        {hint && <span className={`text-[11px] text-[var(--hm-muted)] ${aside && compactAside ? 'lg:max-w-[60%]' : ''} ${tiny ? 'text-[9.5px] leading-tight' : large ? 'text-[clamp(11px,1.6vh,15px)] leading-snug' : dense ? 'line-clamp-3 text-[10px] leading-tight' : 'leading-snug'}`}>{hint}</span>}
       </div>
       {/* Minigráfico embaixo do número, ocupando o resto do bloco */}
       {aside && <div className={`${large ? "mt-1 min-h-[18px]" : "mt-2 min-h-[34px]"} flex w-full flex-1 flex-col justify-end ${compactAside ? 'lg:absolute lg:bottom-2 lg:right-2 lg:top-7 lg:mt-0 lg:w-[38%] lg:min-h-0' : ''} ${asideClass ?? ''}`}><div className="relative min-h-[34px] w-full flex-1 lg:max-h-[130px] lg:min-h-0">{aside}</div></div>}

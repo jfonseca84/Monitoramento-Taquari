@@ -8,7 +8,7 @@ import { ChuvaPorRioPanel } from './chuva-por-rio';
 import { ChuvaBaciaPanel } from './chuva-bacia';
 import { ChuvaEnchentesPanel } from './chuva-enchentes';
 import { HOUR, fmt, fmtDateTime, lastWith, rainBetween } from './stats';
-import { COLOR, Empty, Legend, MiniBars, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, ScreenState, Stat, Strip } from './ui';
+import { COLOR, Empty, Legend, MiniBars, MODEL_COLORS, MODEL_LABELS, Notice, Panel, Pill, ScreenState, Stat, Strip, useBoxHeight, useFillHeight } from './ui';
 
 /** Seções do Meteorológico: uma tela por seção (menu no alto da área, como no Fluviológico) */
 export type MeteoSection = 'agora' | 'prevista' | 'bacia' | 'enchentes' | 'rio' | 'cabeceiras' | 'modelos';
@@ -25,9 +25,17 @@ export const METEO_SECTIONS: { id: MeteoSection; label: string }[] = [
 export const METEO_PERIOD_SECTIONS: MeteoSection[] = ['agora', 'modelos'];
 
 export function MeteoView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?: MeteoSection }) {
+  // "Chuva agora" não tem dados embaixo: ocupa exatamente a altura da tela (notebook inclusive), sem rolagem
+  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(420, 0);
+  if (section === 'agora') {
+    return (
+      <div ref={fillRef} className="ca-stack xl:h-[var(--fh)] xl:[grid-template-rows:auto_minmax(0,1fr)]" style={{ ['--fh' as string]: `${fillH}px` }}>
+        <RainPanel ctx={ctx} fillH={fillH} />
+      </div>
+    );
+  }
   return (
     <div className="ca-stack">
-      {section === 'agora' && <RainPanel ctx={ctx} />}
       {section === 'prevista' && <PrevisaoChuvaPanel ctx={ctx} />}
       {section === 'bacia' && <ChuvaBaciaPanel />}
       {section === 'enchentes' && <ChuvaEnchentesPanel />}
@@ -39,8 +47,11 @@ export function MeteoView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?: 
 }
 
 /* ------------------------------------------------------------------ */
-function RainPanel({ ctx }: { ctx: ViewCtx }) {
+function RainPanel({ ctx, fillH }: { ctx: ViewCtx; fillH: number }) {
   const { station, city, days } = ctx;
+  const slim = fillH < 640; // notebook: indicadores mais baixos e sem mini-gráficos, para o gráfico principal caber inteiro
+  const [barsRef, barsH] = useBoxHeight<HTMLDivElement>(48);
+  const [accRef, accH] = useBoxHeight<HTMLDivElement>(48);
   const weather = station?.weather ?? [];
   const k = useMemo(() => ({
     r1: lastWith(weather, (w) => w.rain1h), r24: lastWith(weather, (w) => w.rain24h), r72: lastWith(weather, (w) => w.rain72h), r7: lastWith(weather, (w) => w.rain7d),
@@ -62,25 +73,32 @@ function RainPanel({ ctx }: { ctx: ViewCtx }) {
 
   return (
     <>
-      {!station.full && <Strip><Notice tone="warn">Rotas novas ainda não publicadas: chuva só das últimas 30 h, sem acumulados de 72 h e 7 dias.</Notice></Strip>}
-      <Panel accent={COLOR.level} kicker="Chuva agora" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto choveu na última hora e quanto já acumulou."
+      <Panel accent={COLOR.level} kicker="Chuva agora" title={city ? `em ${city.name}` : 'na estação'} subtitle={slim ? undefined : 'Quanto choveu na última hora e quanto já acumulou.'}
         right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
-      <div className="grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
-        <Stat tile label="Última hora" value={fmt(k.r1?.value, 1)} unit="mm" big color={COLOR.level}
+      {!station.full && <div className="mb-2"><Notice tone="warn">Rotas novas ainda não publicadas: chuva só das últimas 30 h, sem acumulados de 72 h e 7 dias.</Notice></div>}
+      <div className={`grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4 ${slim ? '[&>div]:h-[68px]' : ''}`}>
+        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Última hora" value={fmt(k.r1?.value, 1)} unit="mm" big color={COLOR.level}
           aside={tiles.bars.length ? <div className="absolute inset-0" title={`Chuva de cada hora · últimas ${tiles.bars.length} h`}><MiniBars values={tiles.bars} color={COLOR.rain} /></div> : undefined} />
-        <Stat tile label="Últimas 24 h" value={fmt(k.r24?.value, 1)} unit="mm" big color={COLOR.rain}
+        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimas 24 h" value={fmt(k.r24?.value, 1)} unit="mm" big color={COLOR.rain}
           aside={<TileChart data={tiles.a24} color={COLOR.rain} title="Acumulado de 24 h ao longo do período" />} />
-        <Stat tile label="Últimas 72 h" value={fmt(k.r72?.value, 1)} unit="mm" big color={COLOR.flow}
+        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimas 72 h" value={fmt(k.r72?.value, 1)} unit="mm" big color={COLOR.flow}
           aside={<TileChart data={tiles.a72} color={COLOR.rain} title="Acumulado de 72 h ao longo do período" />} />
-        <Stat tile label="Últimos 7 dias" value={fmt(k.r7?.value, 1)} unit="mm" big color={COLOR.proj}
+        <Stat tile dense={slim} huge compactAside={slim} asideClass={slim ? 'lg:!w-[58%]' : undefined} label="Últimos 7 dias" value={fmt(k.r7?.value, 1)} unit="mm" big color={COLOR.proj}
           aside={<TileChart data={tiles.a7} color={COLOR.rain} title="Acumulado de 7 dias ao longo do período" />} />
       </div>
       </Panel>
-      <Panel accent={COLOR.level} kicker="Chuva" title="hora a hora" subtitle="Cada barra é a chuva de uma hora. Abaixo, o quanto já acumulou nas últimas 24 h."
+      <Panel accent={COLOR.level} className="flex min-h-0 flex-col" kicker="Chuva" title="hora a hora e acumulada em 24 h" subtitle={slim ? undefined : 'À esquerda, cada barra é a chuva de uma hora. À direita, o quanto já acumulou nas últimas 24 h.'}
         right={measured === null ? undefined : <Pill color={measured ? COLOR.level : COLOR.attention}>{measured ? 'Medida em pluviômetro' : 'Estimada por modelo'}</Pill>}>
-        <RainBarsChart rows={bars} height={200} />
-        <div className="mb-1 mt-3 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--hm-muted)]">Acumulado em 24 h</div>
-        {accum.length >= 2 ? <RainAccumChart data={accum} height={150} /> : <Empty height={80}>Sem acumulado de 24 h neste período.</Empty>}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-x-5 gap-y-3 xl:grid-cols-2">
+          <div className="flex min-h-0 flex-col">
+            <div className="mb-1 shrink-0 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--hm-muted)]">Chuva de cada hora</div>
+            <div ref={barsRef} className="h-[200px] min-h-0 xl:h-auto xl:flex-1"><RainBarsChart rows={bars} height={barsH} /></div>
+          </div>
+          <div className="flex min-h-0 flex-col">
+            <div className="mb-1 shrink-0 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--hm-muted)]">Acumulado em 24 h</div>
+            <div ref={accRef} className="h-[200px] min-h-0 xl:h-auto xl:flex-1">{accum.length >= 2 ? <RainAccumChart data={accum} height={accH} /> : <Empty height={80}>Sem acumulado de 24 h neste período.</Empty>}</div>
+          </div>
+        </div>
       </Panel>
     </>
   );

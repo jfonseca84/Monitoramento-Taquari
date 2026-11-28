@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioWaveform, BarChart3, ChartLine, ChevronDown, CloudRain, CloudRainWind, Columns2, Database, Droplets, Gauge, GitBranch, HardDriveDownload, HeartPulse, History, LayoutDashboard, Mountain, Sprout, TrendingUp, Waves, Workflow, Zap } from 'lucide-react';
+import { AudioWaveform, BarChart3, ChartLine, ChevronDown, CloudRain, CloudRainWind, Columns2, Database, Droplets, Gauge, GitBranch, HardDriveDownload, HeartPulse, History, Target, Waypoints, LayoutDashboard, Mountain, Sprout, TrendingUp, Waves, Workflow, Zap } from 'lucide-react';
 
 // Ícone de cada seção do Fluviológico no menu da esquerda
 const SECTION_ICONS: Record<FluvioSection, React.ReactNode> = {
   agora: <Gauge />, onda: <AudioWaveform />, nivel: <ChartLine />, lado: <Columns2 />,
 };
+// Ícone de cada seção das Projeções
+const PROJ_ICONS: Record<ProjSection, React.ReactNode> = { acertos: <Target />, historico: <History />, agua: <Waves />, baixo: <Waypoints /> };
 // Ícone de cada seção do Banco de dados
 const ARMAZ_ICONS: Record<ArmazSection, React.ReactNode> = { saude: <HeartPulse />, inventario: <Database /> };
 // Ícone de cada seção do Hidrológico
@@ -24,7 +26,7 @@ import { ViewCtx, useLoad } from './ctx';
 import { FLUVIO_SECTIONS, FluvioView, type FluvioSection } from './fluvio';
 import { HIDRO_PERIOD_SECTIONS, HIDRO_SECTIONS, HidroView, type HidroSection } from './hidro';
 import { METEO_PERIOD_SECTIONS, METEO_SECTIONS, MeteoView, type MeteoSection } from './meteo';
-import { ProjecoesView } from './projecoes';
+import { PROJ_SECTIONS, ProjecoesView, type ProjSection } from './projecoes';
 import { SalaView } from './sala';
 import { ARMAZ_SECTIONS, ArmazenamentoView, type ArmazSection } from './armazenamento';
 import { DataLongaCtx, Segmented, THEME_CSS } from './ui';
@@ -89,6 +91,14 @@ const readTab = (): TabId => {
   return 'fluvio';
 };
 
+const readProjSub = (): ProjSection => {
+  try {
+    const v = sessionStorage.getItem('ca-sub-proj');
+    if (v && PROJ_SECTIONS.some((s) => s.id === v)) return v as ProjSection;
+  } catch { /* sem armazenamento: usa o padrão */ }
+  return 'acertos';
+};
+
 const readArmazSub = (): ArmazSection => {
   try {
     const v = sessionStorage.getItem('ca-sub-armaz');
@@ -130,7 +140,9 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   // Tema: acompanha o do site (claro/escuro). Antes ficava sempre escuro.
   const dark = true; // aba sempre no preto da página inicial (teste)
   // Com o menu azul à esquerda, a página é uma área sólida (branca/escura) cercada por uma moldura azul fina (2 px) que sai do menu
-  const pageBg = dark ? 'hm-light bg-white' : MENU_LEFT ? 'bg-white' : 'bg-[var(--hm-b)]';
+  // A página (a área de conteúdo) acompanha o tema escolhido no site: claro = branca, escuro = grafite. Os menus ficam escuros nos dois.
+  const siteDark = theme === 'dark';
+  const pageBg = siteDark ? 'hm-dark bg-[#222931]' : dark ? 'hm-light bg-white' : MENU_LEFT ? 'bg-white' : 'bg-[var(--hm-b)]';
   // Menus: abas escuras presas à borda, com cantos grandes e suaves (sem curvas côncavas) e o item ativo em azul
   const barBg = dark ? 'hm-dark bg-[#222931]' : 'bg-[var(--hm-b)]';
   const tabColor = dark ? '[--ca-tab:#2E3844]' : '[--ca-tab:#222931]';
@@ -143,6 +155,8 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   useEffect(() => { try { sessionStorage.setItem('ca-tab', tab); } catch { /* ignora */ } }, [tab]);
   // Submenu do Fluviológico: uma seção por tela; ao trocar, volta ao topo da área de conteúdo
   const [sub, setSub] = useState<FluvioSection>(readSub);
+  const [subProj, setSubProj] = useState<ProjSection>(readProjSub);
+  useEffect(() => { try { sessionStorage.setItem('ca-sub-proj', subProj); } catch { /* ignora */ } }, [subProj]);
   const [subArmaz, setSubArmaz] = useState<ArmazSection>(readArmazSub);
   useEffect(() => { try { sessionStorage.setItem('ca-sub-armaz', subArmaz); } catch { /* ignora */ } }, [subArmaz]);
   const [subHidro, setSubHidro] = useState<HidroSection>(readHidroSub);
@@ -160,7 +174,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
   }, [fluvOpen]);
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => { try { sessionStorage.setItem('ca-sub-fluvio', sub); } catch { /* ignora */ } }, [sub]);
-  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [sub, subMeteo, subHidro, subArmaz, tab]);
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [sub, subMeteo, subHidro, subArmaz, subProj, tab]);
 
   const apiCities = useLoad<CityLite[]>(() => fetchCities().then((c) => (c.length ? c : null)), []);
   const bySlug = useMemo(() => new Map((apiCities || []).map((c) => [c.slug, c])), [apiCities]);
@@ -356,12 +370,12 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
 
   // Controle segmentado das seções (barra no topo da área de conteúdo): Fluviológico e Meteorológico
   const renderSections = (label: string, items: { id: string; label: string; short?: string }[], value: string, onPick: (id: string) => void, icons: Record<string, React.ReactNode>) => (
-    <div role="tablist" aria-label={label} className="no-scrollbar flex max-w-full overflow-x-auto overflow-y-hidden rounded-lg border-[1.5px] border-[#1B222B] bg-white">
+    <div role="tablist" aria-label={label} className={`no-scrollbar flex max-w-full overflow-x-auto overflow-y-hidden rounded-lg border-[1.5px] ${siteDark ? 'border-white/25 bg-[#2B333D]' : 'border-[#1B222B] bg-white'}`}>
       {items.map((x, idx) => {
         const sOn = x.id === value;
         return (
           <button key={x.id} type="button" role="tab" onClick={() => onPick(x.id)} aria-selected={sOn} aria-label={x.label} title={x.label}
-            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? 'border-l-[1.5px] border-[#1B222B]' : ''} ${sOn ? 'bg-[#1B222B] text-white' : 'bg-white text-[#1B222B] hover:bg-[#EEF0F3]'}`}>
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? (siteDark ? 'border-l-[1.5px] border-white/25' : 'border-l-[1.5px] border-[#1B222B]') : ''} ${sOn ? (siteDark ? 'bg-white text-[#1B222B]' : 'bg-[#1B222B] text-white') : (siteDark ? 'bg-[#2B333D] text-white hover:bg-[#343D48]' : 'bg-white text-[#1B222B] hover:bg-[#EEF0F3]')}`}>
             <span className="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">{icons[x.id]}</span>
             <span className="whitespace-nowrap">{x.short ?? x.label}</span>
           </button>
@@ -370,6 +384,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
     </div>
   );
   const sectionsControl = renderSections('Seções do Fluviológico', FLUVIO_SECTIONS.map((x) => ({ ...x, short: x.id === 'agora' ? 'Nível agora' : x.label })), sub, (id) => setSub(id as FluvioSection), SECTION_ICONS);
+  const projSectionsControl = renderSections('Seções das Projeções', PROJ_SECTIONS, subProj, (id) => setSubProj(id as ProjSection), PROJ_ICONS);
   const armazSectionsControl = renderSections('Seções do Banco de dados', ARMAZ_SECTIONS, subArmaz, (id) => setSubArmaz(id as ArmazSection), ARMAZ_ICONS);
   const hidroSectionsControl = renderSections('Seções do Hidrológico', HIDRO_SECTIONS, subHidro, (id) => setSubHidro(id as HidroSection), HIDRO_ICONS);
   const meteoSectionsControl = renderSections('Seções do Meteorológico', METEO_SECTIONS, subMeteo, (id) => setSubMeteo(id as MeteoSection), METEO_ICONS);
@@ -390,6 +405,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
               {SECTIONS_BOTTOM && tab === 'meteo' && meteoSectionsControl}
               {SECTIONS_BOTTOM && tab === 'hidro' && hidroSectionsControl}
               {SECTIONS_BOTTOM && tab === 'armaz' && armazSectionsControl}
+              {SECTIONS_BOTTOM && tab === 'proj' && projSectionsControl}
             </div>
           )}
           <div className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-4 pt-4 sm:px-5 lg:flex-nowrap lg:px-6 lg:pt-4 lg:pb-3 xl:justify-end ${MENU_LEFT ? 'lg:justify-end' : ''} [@media(max-height:860px)]:lg:pb-2 [@media(max-height:860px)]:lg:pt-2.5 ${showPeriod && !periodInCard ? '' : 'xl:hidden'}`}>
@@ -424,6 +440,18 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
               </button>
             ))}
           </div>
+          {/* Celular e tablet: seções das Projeções numa segunda faixa */}
+          {tab === 'proj' && (
+            <div className="no-scrollbar -mt-2 flex gap-1 overflow-x-auto px-5 pb-4 lg:hidden" role="tablist" aria-label="Seções das Projeções">
+              {PROJ_SECTIONS.map((x) => (
+                <button key={x.id} type="button" role="tab" aria-selected={x.id === subProj} onClick={() => setSubProj(x.id)}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[12px] font-bold ${x.id === subProj ? 'border-[var(--hm-accent)] text-[var(--hm-text)]' : 'border-[var(--hm-line)] text-[var(--hm-muted)]'}`}
+                  style={x.id === subProj ? { background: 'color-mix(in srgb, var(--hm-accent) 14%, transparent)' } : undefined}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
           {/* Celular e tablet: seções do Banco de dados numa segunda faixa */}
           {tab === 'armaz' && (
             <div className="no-scrollbar -mt-2 flex gap-1 overflow-x-auto px-5 pb-4 lg:hidden" role="tablist" aria-label="Seções do Banco de dados">
@@ -477,7 +505,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
         {tab === 'fluvio' && <FluvioView ctx={ctx} section={sub} />}
         {tab === 'hidro' && <HidroView ctx={ctx} section={subHidro} />}
         {tab === 'meteo' && <MeteoView ctx={ctx} section={subMeteo} />}
-        {tab === 'proj' && <ProjecoesView ctx={ctx} />}
+        {tab === 'proj' && <ProjecoesView ctx={ctx} section={subProj} />}
         {tab === 'sala' && <SalaView ctx={ctx} />}
         {tab === 'armaz' && <ArmazenamentoView ctx={ctx} section={subArmaz} />}
       </div>

@@ -3,7 +3,8 @@ import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Scatter, Toolt
 import { fetchStation, type StationData } from './api';
 import { ViewCtx, useLoad } from './ctx';
 import { fmt } from './stats';
-import { AXIS, COLOR, Empty, GRID, GRID_DASH, Notice, Panel, Pill, Stat, TipBox } from './ui';
+import { axisRuler } from './charts';
+import { AXIS, COLOR, Empty, GRID, GRID_DASH, Notice, Panel, Pill, Stat, TipBox, useFillHeight } from './ui';
 
 /**
  * Curva cota-vazão ajustada aos pares (nível, vazão) medidos pela telemetria da ANA e guardados: Q = a · (h − h0)^b.
@@ -39,6 +40,9 @@ function fitRating(pairs: { h: number; q: number }[]): Fit | null {
 const qAt = (f: Fit, h: number) => (h > f.h0 ? f.a * Math.pow(h - f.h0, f.b) : null);
 
 export function CurvaChavePanel({ ctx }: { ctx: ViewCtx }) {
+  // sem nada embaixo: o gráfico usa o que sobra da tela depois dos indicadores (sem rolagem)
+  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(260, 0);
+  const chartH = Math.min(300, Math.max(150, fillH - 215));
   const { city } = ctx;
   const st = useLoad<StationData>(city ? () => fetchStation(city.id, WINDOW_DAYS) : null, [city?.id]);
   const fit = useMemo(() => (st ? fitRating(st.flow.filter((f) => f.level !== null && f.flowM3s !== null).map((f) => ({ h: f.level as number, q: f.flowM3s as number }))) : null), [st]);
@@ -60,19 +64,19 @@ export function CurvaChavePanel({ ctx }: { ctx: ViewCtx }) {
       {fit && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-1.5"><Pill>{fit.n} pares medidos</Pill><Pill>ajuste R² {fit.r2.toFixed(3).replace('.', ',')}</Pill><Pill>níveis medidos: {fmt(fit.hMin, 1)} a {fmt(fit.hMax, 1)} m</Pill></div>
-          <div className="grid auto-rows-fr grid-cols-1 gap-2.5 md:grid-cols-3">
+          <div ref={fillRef} className="grid auto-rows-fr grid-cols-1 gap-2.5 md:grid-cols-3">
             {marks.map((m, i) => (
               <Stat key={m.label} tile center label={`Vazão em ${m.label.toLowerCase()} (${fmt(m.h, 1)} m)`} value={m.q !== null ? fmt(m.q, 0) : 'N/D'} unit="m³/s" color={[COLOR.attention, COLOR.alert, COLOR.flood][i]}
                 hint={m.outside ? 'estimada: acima do maior nível já medido' : 'estimada, dentro do medido'} />
             ))}
           </div>
           {marks.some((m) => m.outside) && <Notice tone="warn">Valores acima do maior nível medido ({fmt(fit.hMax, 1)} m) são extrapolação da curva: quanto mais longe do medido, menos confiável.</Notice>}
-          <div style={{ height: 240 }}>
+          <div style={{ height: chartH }}>
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                 <CartesianGrid stroke={GRID} strokeDasharray={GRID_DASH} />
-                <XAxis dataKey="h" type="number" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} tickFormatter={(v) => `${Number(v).toFixed(1)} m`} />
-                <YAxis dataKey="q" type="number" tick={AXIS} axisLine={false} tickLine={false} width={56} tickFormatter={(v) => `${Math.round(v)}`} label={{ value: 'm³/s', angle: -90, position: 'insideLeft', fill: 'var(--hm-muted)', fontSize: 11 }} />
+                <XAxis dataKey="h" type="number" {...axisRuler([...fit.pts.map((p) => p.h), ...curve.map((p: any) => p.h)], { x: true, div: 5, format: (v) => `${Number(v).toFixed(1)} m` })} />
+                <YAxis dataKey="q" type="number" {...axisRuler([...fit.pts.map((p) => p.q), ...curve.map((p: any) => p.q)], { zero: true, width: 56, format: (v) => `${Math.round(v)}` })} label={{ value: 'm³/s', angle: -90, position: 'insideLeft', fill: 'var(--hm-muted)', fontSize: 11 }} />
                 <Tooltip content={({ active, payload }: any) => active && payload?.length ? <TipBox title={`${fmt(payload[0].payload.h, 2)} m`} rows={[{ label: 'Vazão', value: `${fmt(payload[0].payload.q, 0)} m³/s`, color: COLOR.flow }]} /> : null} />
                 <Scatter data={fit.pts} fill={COLOR.level} fillOpacity={0.5} isAnimationActive={false} />
                 <Line data={curve} dataKey="q" type="monotone" stroke={COLOR.flow} strokeWidth={2.6} dot={false} isAnimationActive={false} />
