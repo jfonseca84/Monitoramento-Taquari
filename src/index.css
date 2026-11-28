@@ -500,3 +500,6 @@ html:not(.light) .hm-menu-inv {
 /* Onda da situação "inundação": no celular fica no bloco de cima (situação + variação); em tela maior, na faixa inteira */
 @media (max-width: 639px) { .flood-badge-wave-xs { animation: floodBadgeWave 1.8s ease-out infinite; } }
 @media (min-width: 640px) { .flood-badge-wave-sm { animation: floodBadgeWave 1.8s ease-out infinite; } }
+
+/* Faixa de cidades que passa sozinha (chuva nas cabeceiras, cabeçalho da página inicial) */
+@keyframes nrt-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
