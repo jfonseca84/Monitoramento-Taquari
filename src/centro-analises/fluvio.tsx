@@ -262,7 +262,7 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
                 )}
               </div>
               {/* Leituras do período: cartão esticado, com efeito de dados sendo gravados */}
-              <RecordingCard count={levels.length} since={fmtDateTime(levels[0].t)} lastT={k.last?.t ?? null} perHour={sparks.perHour} compact={!full} />
+              <RecordingCard count={levels.length} since={fmtDateTime(levels[0].t)} lastT={k.last?.t ?? null} everyMin={collectEvery(levels.map((l) => l.t))} perHour={sparks.perHour} compact={!full} />
             </div>
           );
         })()}
@@ -290,28 +290,36 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
   );
 }
 
-/** Leituras do período: cartão esticado com a contagem, o ponto "gravando", as leituras por hora e uma linha que varre as barras */
-function RecordingCard({ count, since, lastT, perHour, compact }: { count: number; since: string; lastT: number | null; perHour: number[]; compact: boolean }) {
+/** De quanto em quanto tempo a coleta acontece: o intervalo mais comum entre as últimas leituras (em minutos, arredondado) */
+function collectEvery(ts: number[]): number | null {
+  const t = ts.slice(-60);
+  const gaps: number[] = [];
+  for (let i = 1; i < t.length; i++) { const g = (t[i] - t[i - 1]) / 60000; if (g > 0 && g <= 180) gaps.push(g); }
+  if (gaps.length < 3) return null;
+  gaps.sort((a, b) => a - b);
+  return Math.max(1, Math.round(gaps[Math.floor(gaps.length / 2)]));
+}
+
+/** Última coleta: data e hora da última leitura guardada, há quanto tempo foi e de quanto em quanto tempo o site coleta (com o efeito de gravação) */
+function RecordingCard({ count, since, lastT, everyMin, perHour, compact }: { count: number; since: string; lastT: number | null; everyMin: number | null; perHour: number[]; compact: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const ago = lastT === null ? null : Math.max(0, Math.round((now - lastT) / 60000));
   const agoTxt = ago === null ? 'N/D' : ago < 1 ? 'agora' : ago < 60 ? `há ${ago} min` : `há ${Math.round(ago / 60)} h`;
+  const lastTxt = lastT === null ? 'N/D' : new Date(lastT).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
   const max = Math.max(1, ...perHour);
   return (
     <div className={`relative mt-auto flex shrink-0 items-center gap-3 overflow-hidden rounded-[10px] border ${compact ? 'px-3 py-1.5' : 'px-3.5 py-2.5'}`}
       style={{ borderColor: 'color-mix(in srgb, var(--c-rain) 45%, var(--hm-line))', background: 'color-mix(in srgb, var(--c-rain) 8%, var(--hm-a))' }}
-      title="Leituras de nível guardadas neste período. A última barra é a hora atual, ainda recebendo dados.">
+      title={`${count} leituras guardadas neste período, desde ${since}. As barras mostram quantas leituras chegaram em cada hora; a última é a hora atual.`}>
       <span aria-hidden className="relative flex h-3 w-3 shrink-0">
         <span className="ca-rec-ring absolute inline-flex h-full w-full rounded-full" style={{ background: 'var(--c-rain)' }} />
         <span className="relative inline-flex h-3 w-3 rounded-full" style={{ background: 'var(--c-rain)' }} />
       </span>
       <div className="min-w-0 leading-tight">
-        <div className="text-[9px] font-extrabold uppercase tracking-[0.1em]" style={{ color: 'var(--c-rain)' }}>Gravando no banco</div>
-        <div className="flex items-baseline gap-1.5">
-          <b className={`${compact ? 'text-[18px]' : 'text-[24px]'} font-black tabular-nums text-[var(--hm-text)]`}>{count}</b>
-          <span className="truncate text-[11px] text-[var(--hm-muted)]">leituras · desde {compact ? since.slice(-5) : since}</span>
-        </div>
-        <div className="text-[10px] text-[var(--hm-muted)]">última leitura <strong className="text-[var(--hm-soft)]">{agoTxt}</strong></div>
+        <div className="text-[9px] font-extrabold uppercase tracking-[0.1em]" style={{ color: 'var(--c-rain)' }}>Última coleta</div>
+        <b className={`${compact ? 'text-[17px]' : 'text-[22px]'} block font-black tabular-nums leading-tight text-[var(--hm-text)]`}>{lastTxt}</b>
+        <div className="text-[10px] text-[var(--hm-muted)]"><strong className="text-[var(--hm-soft)]">{agoTxt}</strong>{everyMin ? ` · coleta a cada ${everyMin} min` : ''}</div>
       </div>
       {perHour.length > 1 && (
         <div aria-hidden className={`relative ml-auto ${compact ? 'h-7' : 'h-10'} w-[44%] min-w-[84px] max-w-[260px]`}>
