@@ -29,6 +29,7 @@ import { WeatherCacheService } from './services/weather-cache.service.js';
 import { WeatherModelsService } from './services/weather-models.service.js';
 import { AnalysisService } from './services/analysis.service.js';
 import { AnalysisExtraService } from './services/analysis-extra.service.js';
+import { startAnalysisWarmup } from './services/analysis-warm.js';
 import { ProjectionLogService } from './services/projection-log.service.js';
 import { NewsCollector } from './collectors/news.collector.js';
 
@@ -928,6 +929,7 @@ function startHttpServer() {
   // Fila de conexões maior (padrão 511): picos de milhares de visitantes chegando juntos não são recusados
   server.listen({ port: PORT, host: '0.0.0.0', backlog: 4096 }, () => {
     LoggerService.info('HTTP', `Servidor HTTP rodando na porta ${PORT} (0.0.0.0:${PORT})`);
+    startAnalysisWarmup(); // Centro de Análises: cache mantido pelo servidor (só leitura, nada de coleta)
   });
 
   return server;

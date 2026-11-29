@@ -142,6 +142,11 @@ export class CacheService {
         // Só o tempo passou: ninguém espera, o dado atual segue sendo servido enquanto renova
         void this.refreshEntry(store, key, o, load, entry).catch(() => undefined);
         return entry.data;
+      }      // Chegou leitura nova, mas já existe uma cópia (de até SAFETY_MAX_AGE_MS): ninguém espera o banco. Serve a cópia e renova em
+      // segundo plano; o aquecimento do servidor (warmCityCaches) costuma renová-la antes de alguém pedir.
+      if (!sameVersion && o.versioned && now - entry.cachedAt < this.SAFETY_MAX_AGE_MS) {
+        void this.refreshEntry(store, key, o, load, entry).catch(() => undefined);
+        return entry.data;
       }
     }
     if (!entry && o.coldWaitMs && o.fallback !== undefined) {
@@ -203,6 +208,25 @@ export class CacheService {
         throw err;
       }
     });
+  }
+
+  /**
+   * Aquecimento do histórico de nível das cidades (o que a página inicial usa: "rios acima", tabela por hora, gráficos). Renova, uma de
+   * cada vez, as cópias que ficaram para trás depois de leitura nova, SEM esperar alguém pedir. Só lê; não altera coleta nem banco.
+   */
+  public static async warmCityCaches(cityIds: string[], gapMs = 120): Promise<void> {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const one = async (storeName: string, key: string, call: () => Promise<unknown>) => {
+      try {
+        await call();
+        await this.flight.run(`${storeName}:${key}`, async () => undefined); // se a renovação ficou em segundo plano, espera ela terminar
+      } catch { /* a próxima rodada tenta de novo */ }
+      await wait(gapMs);
+    };
+    for (const id of cityIds) {
+      for (const tf of ['12h', '7d', '6h']) await one(this.historyCache.name, `${id}_${tf}`, () => this.getCityHistory(id, tf));
+      for (const tf of ['24h', '7d']) await one(this.seriesCache.name, `${id}_${tf}`, () => this.getCitySeries(id, tf));
+    }
   }
 
   // ---- Cópia em disco do último dado válido (melhor esforço): o site volta a responder mesmo se o

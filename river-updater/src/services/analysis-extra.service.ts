@@ -1,23 +1,14 @@
 import { SupabaseService } from './supabase.service.js';
-import { BoundedCache, SingleFlight } from './cache-kit.js';
+import { swrCached } from './analysis-cache.js';
 import { BASIN_SLUGS } from './basin-rain.js';
 
 /**
  * Leituras extras do Centro de Análises (só leitura, acrescentadas sem mexer em analysis.service.ts):
  *  - getRainForecast(): previsão horária de chuva (próximos 5 dias) de uma cidade: 3 modelos + Open-Meteo com probabilidade.
  */
-const cache = new BoundedCache<{ at: number; value: any }>('analysis-extra', 60, 6);
-const flights = new SingleFlight();
 
-async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
-  return flights.run(key, async () => {
-    const value = await load();
-    cache.set(key, { at: Date.now(), value }, JSON.stringify(value).length * 3);
-    return value;
-  });
-}
+/** Cache do Centro: serve na hora o que já está guardado e o servidor renova sozinho (ver analysis-cache.ts) */
+const cached = swrCached;
 
 const num = (v: any) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 const ms = (iso: any) => (iso ? new Date(iso).getTime() : NaN);

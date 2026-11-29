@@ -1,5 +1,5 @@
 import { SupabaseService } from './supabase.service.js';
-import { BoundedCache, SingleFlight } from './cache-kit.js';
+import { swrCached } from './analysis-cache.js';
 import { isQueryStamped } from './reading-time.js';
 
 /**
@@ -12,22 +12,13 @@ import { isQueryStamped } from './reading-time.js';
  *  - getDams(): vazão das barragens (CERAN) guardada, em uma janela de dias.
  *  - getRainRuns(): o que cada modelo previa de chuva em cada rodada (rain_forecast_runs).
  */
-const cache = new BoundedCache<{ at: number; value: any }>('analysis', 120, 12);
-const flights = new SingleFlight();
 
 export const ANALYSIS_MAX_DAYS = 60;
 const PAGE = 1000;
 const MAX_PAGES = 12;
 
-async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
-  return flights.run(key, async () => {
-    const value = await load();
-    cache.set(key, { at: Date.now(), value }, JSON.stringify(value).length * 3);
-    return value;
-  });
-}
+/** Cache do Centro: serve na hora o que já está guardado e o servidor renova sozinho (ver analysis-cache.ts) */
+const cached = swrCached;
 
 async function paged(build: (from: number, to: number) => any): Promise<any[]> {
   const out: any[] = [];
