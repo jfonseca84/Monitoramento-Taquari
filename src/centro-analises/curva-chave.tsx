@@ -69,7 +69,7 @@ export function CurvaChavePanel({ ctx, chartHeight, compact }: { ctx: ViewCtx; c
             <div className="flex flex-col gap-2" style={{ height: chartH }}>
               {marks.map((m, i) => compact ? (
                 <div key={m.label} className="flex flex-1 items-center justify-between gap-2 rounded-l-[4px] border-l-[3px] px-2.5 text-[#14212F]"
-                  style={{ borderLeftColor: [COLOR.attention, COLOR.alert, COLOR.flood][i], background: `linear-gradient(135deg, color-mix(in srgb, ${[COLOR.attention, COLOR.alert, COLOR.flood][i]} 55%, #fff), color-mix(in srgb, ${[COLOR.attention, COLOR.alert, COLOR.flood][i]} 85%, #000))` }}
+                  style={{ borderLeftColor: [COLOR.attention, COLOR.alert, COLOR.flood][i], background: `linear-gradient(100deg, color-mix(in srgb, ${[COLOR.attention, COLOR.alert, COLOR.flood][i]} 96%, #fff) 0%, ${[COLOR.attention, COLOR.alert, COLOR.flood][i]} 38%, color-mix(in srgb, ${[COLOR.attention, COLOR.alert, COLOR.flood][i]} 70%, #000) 100%)` }}
                   title={m.outside ? 'estimada: acima do maior nível medido' : 'estimada, dentro do medido'}>
                   <span className="text-[10px] font-extrabold uppercase leading-tight tracking-[0.03em]">{m.label}<br /><span className="font-semibold normal-case tracking-normal opacity-80">{fmt(m.h, 1)} m</span></span>
                   <span className="text-[19px] font-black tabular-nums leading-none">{m.q !== null ? fmt(m.q, 0) : 'N/D'}<span className="ml-0.5 text-[10px] font-bold">m³/s</span></span>

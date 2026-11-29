@@ -173,7 +173,7 @@ html.dark .ca-ops.ca-panel{background:#2B333D;border-color:#3A434E}
 .ca-rec-prog{animation:ca-rec-prog 1.6s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.ca-rec-ring,.ca-rec-scan,.ca-rec-last,.ca-rec-arrow,.ca-rec-prog{animation:none}}
 /* tom mais suave (menos saturado) para blocos grandes de cor, como a faixa e os indicadores do Nível agora */
-.ca-soft,.ca-vivid{filter:saturate(.62) brightness(1.06)}
+.ca-soft,.ca-vivid{filter:none} /* cores de situação exatas (verde, amarelo, laranja, vermelho): sem dessaturar */
 .ca-vivid,.ca-vivid *{color:#fff !important}
 .ca-vivid .recharts-area-curve{stroke:#fff !important}
 .ca-vivid .recharts-area-area{fill:rgba(255,255,255,.28) !important}
@@ -257,7 +257,8 @@ export function Strip({ children }: { children: React.ReactNode }) {
 
 /** Cartão de indicador "vivo": cor cheia em degradê, texto branco (paleta do exemplo de painel escuro do João) */
 export const VIVID = (color: string): React.CSSProperties => ({
-  background: `linear-gradient(135deg, color-mix(in srgb, ${color} 88%, #fff) 0%, color-mix(in srgb, ${color} 78%, #000) 100%)`,
+  // cor verdadeira à esquerda, escurecendo para a direita (acabamento do card)
+  background: `linear-gradient(100deg, color-mix(in srgb, ${color} 96%, #fff) 0%, ${color} 38%, color-mix(in srgb, ${color} 70%, #000) 100%)`,
   borderTopColor: `color-mix(in srgb, ${color} 70%, #fff)`, borderRightColor: `color-mix(in srgb, ${color} 70%, #fff)`, borderBottomColor: `color-mix(in srgb, ${color} 70%, #fff)`,
 });
 
@@ -318,13 +319,39 @@ export function Spinner({ size = 18 }: { size?: number }) {
 }
 
 /**
- * `loading`: o texto é um aviso de carregamento/cálculo. Aparece no MEIO do quadro: o círculo girando em cima, maior, e o texto embaixo.
+ * Andamento ESTIMADO da espera (0 a 95%): o servidor responde cada tela numa busca só, sem informar etapas, então o número vem do
+ * tempo decorrido (sobe rápido no começo e devagar depois, como numa espera típica de 3 a 10 s). Quando os dados chegam, o bloco some.
+ * Passou de ~12 s: avisa que está demorando mais que o normal.
+ */
+function useEstimatedProgress(): { pct: number; slow: boolean } {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    const id = setInterval(() => setS((Date.now() - t0) / 1000), 120);
+    return () => clearInterval(id);
+  }, []);
+  return { pct: Math.min(95, 100 * (1 - Math.exp(-s / 3.2))), slow: s > 12 };
+}
+
+/**
+ * `loading`: espera por dados. Aparece no MEIO do quadro: o círculo girando em cima, o aviso "Aguarde, realizando consultas no
+ * servidor…" (com o que está sendo feito, em letra menor) e uma barra de 0 a 100% com o andamento estimado.
  */
 function LoadingBlock({ children, minHeight, size, status }: { children: React.ReactNode; minHeight?: number | string; size: number; status?: boolean }) {
+  const { pct, slow } = useEstimatedProgress();
+  const compact = typeof minHeight === 'number' && minHeight < 120;
   return (
-    <div role={status ? 'status' : undefined} className="flex flex-col items-center justify-center gap-3 text-center" style={{ minHeight }}>
-      <Spinner size={size} />
-      <span>{children}</span>
+    <div role={status ? 'status' : undefined} aria-live="polite" className={`flex flex-col items-center justify-center text-center ${compact ? 'gap-2' : 'gap-3'}`} style={{ minHeight }}>
+      <Spinner size={compact ? Math.min(size, 28) : size} />
+      <div className="font-extrabold text-[var(--hm-text)]">Aguarde, realizando consultas no servidor…</div>
+      <div className="text-[12.5px] font-semibold text-[var(--hm-muted)]">{children}</div>
+      <div className="flex w-full max-w-[360px] items-center gap-2.5">
+        <div role="progressbar" aria-label="Andamento estimado da consulta" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--hm-chip)]">
+          <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #3b9bf0, #6fb8f7)', transition: 'width .15s linear' }} />
+        </div>
+        <span className="w-9 text-right text-[12px] font-extrabold tabular-nums text-[var(--hm-soft)]">{Math.round(pct)}%</span>
+      </div>
+      {slow ? <div className="text-[12px] font-semibold text-[var(--hm-warn,#b7791f)]">Está demorando mais que o normal. Continue aguardando.</div> : <div className="text-[11px] text-[var(--hm-muted)]">Percentual estimado pelo tempo de espera</div>}
     </div>
   );
 }
