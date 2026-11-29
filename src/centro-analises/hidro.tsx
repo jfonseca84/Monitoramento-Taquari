@@ -39,6 +39,28 @@ function damTotalState(sum: number | null, pctAvg: number | null, series: { t: n
   return { label, detail: riseTxt, color, level };
 }
 
+/** Vazão máxima já vista nas turbinas de cada usina (m³/s), tomada dos dados guardados desde 26/09/2026: serve de referência do limite das máquinas */
+const DAM_TURBINE_MAX: Record<string, number> = { UHCA: 159, UHMC: 355, UHQJ: 379 };
+
+/**
+ * Tendência da água que sai de UMA usina nas últimas 3 h, com a mesma regra do total das 3 usinas:
+ * subida de 15% ou mais é "em curso" e de 40% ou mais é "acelerada" (só vale a partir de 300 m³/s, para não alarmar com vazão baixa).
+ */
+function damTrend3h(pts: { t: number; outflow: number | null }[], current?: { t: number; outflow: number } | null): { delta: number; pct: number | null; level: 0 | 1 | 2; text: string } | null {
+  const arr = pts.filter((p): p is { t: number; outflow: number } => p.outflow !== null);
+  // parte do mesmo valor mostrado no cartão (a leitura de agora), quando ele é mais novo (até 2 h) que o último ponto guardado; fora disso usa só a série
+  if (current && Number.isFinite(current.t) && arr.length && current.t > arr[arr.length - 1].t && current.t - arr[arr.length - 1].t <= 2 * HOUR) arr.push(current);
+  const last = arr[arr.length - 1];
+  if (!last) return null;
+  const ref = [...arr].reverse().find((p) => last.t - p.t >= 3 * HOUR);
+  if (!ref) return null;
+  const delta = last.outflow - ref.outflow;
+  const pct = ref.outflow > 0 ? (delta / ref.outflow) * 100 : null;
+  const level: 0 | 1 | 2 = pct !== null && last.outflow >= 300 ? (pct >= 40 ? 2 : pct >= 15 ? 1 : 0) : 0;
+  const text = pct !== null && Math.abs(pct) < 3 ? 'estável em 3 h' : `${delta > 0 ? '+' : '−'}${fmtInt(Math.round(Math.abs(delta)))} m³/s em 3 h`;
+  return { delta, pct, level, text };
+}
+
 /** Seções do Hidrológico: uma tela por seção (menu no alto da área, como no Fluviológico) */
 export type HidroSection = 'barragens' | 'cheias' | 'saida' | 'vazao' | 'solo' | 'estado' | 'curva';
 export const HIDRO_SECTIONS: { id: HidroSection; label: string }[] = [
@@ -98,12 +120,24 @@ function DamsPanel({ ctx, part }: { ctx: ViewCtx; part: 'barragens' | 'cheias' |
           const pctAvg = flow?.avgM3s && value !== null ? (value / flow.avgM3s) * 100 : null;
           // cor = situação da usina (padrão do site: verde normal, amarelo atenção, laranja alerta); sem a leitura oficial, usa a mesma regra de 1.000 m³/s
           const st = flow?.status ?? (value === null ? 'indisponivel' : value >= 1000 ? 'elevada' : 'normal');
-          const stColor = DAM_STATUS_COLOR[st];
+          // tendência de 3 h da usina: subida em curso/acelerada tira o cartão do "normal", como no total das 3 usinas
+          const nowT = flow?.recordedAt ? new Date(flow.recordedAt).getTime() : NaN;
+          const trend = damTrend3h(pts, value !== null && Number.isFinite(nowT) ? { t: nowT, outflow: value } : null);
+          const baseColor = DAM_STATUS_COLOR[st];
+          const stColor = st === 'normal' && trend && trend.level > 0 ? (trend.level === 2 ? STATUS_COLORS.alerta : STATUS_COLORS.atencao) : baseColor;
+          const stLabel = trend && trend.level === 2 ? 'Subida acelerada' : trend && trend.level === 1 ? 'Subida em curso' : DAM_STATUS_LABELS[st];
+          // turbinas no limite: a usina não segura mais a água, o que chegar a mais vai para o rio
+          const turbNow = flow?.turbinadaM3s ?? last?.turbined ?? null;
+          const turbMax = Math.max(DAM_TURBINE_MAX[d.code] ?? 0, ...pts.map((p) => p.turbined ?? 0));
+          const atLimit = turbNow !== null && turbMax > 0 && turbNow >= 0.95 * turbMax;
           return (
-            <Stat key={d.code} label={`Usina ${d.name}`} value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" tile huge center color={stColor}
-              hint={<span className={`flex items-center justify-center gap-1.5 text-[10.5px] leading-tight ${slimDams ? 'flex-row' : 'flex-col'}`}>
-                <span className="rounded-full px-2.5 py-[2px] text-[12px] font-extrabold" style={{ background: 'rgba(255,255,255,.24)' }}>{DAM_STATUS_LABELS[st]}</span>
-                <span>{pctAvg !== null ? `${fmt(pctAvg, 0)}% da média` : 'média N/D'} · máx. {days === 1 ? '24 h' : days + ' d'}: {peak !== null ? `${fmtInt(Math.round(peak))}` : 'N/D'}</span>
+            <Stat key={d.code} label={`Usina ${d.name}`} value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" tile huge center color={stColor} blink={st === 'normal' && trend?.level === 2}
+              hint={<span className="flex flex-col items-center justify-center gap-1.5 text-[10.5px] leading-tight" title={`Máxima de ${days === 1 ? '24 h' : days + ' dias'}: ${peak !== null ? fmtInt(Math.round(peak)) + ' m³/s' : 'N/D'}`}>
+                <span className="flex flex-wrap items-center justify-center gap-1">
+                  <span className="whitespace-nowrap rounded-full px-2.5 py-[2px] text-[12px] font-extrabold" style={{ background: 'rgba(255,255,255,.24)' }}>{stLabel}</span>
+                  {atLimit && <span className="whitespace-nowrap rounded-full px-2 py-[2px] text-[10.5px] font-extrabold" style={{ background: 'rgba(0,0,0,.22)' }} title="As turbinas estão perto da vazão máxima já vista: o que chegar a mais passa pelo vertedouro">turbinas no limite</span>}
+                </span>
+                <span>{trend ? `${trend.text} · ` : ''}{pctAvg !== null ? `${fmt(pctAvg, 0)}% da média` : 'média N/D'}</span>
               </span>} />
           );
         })}

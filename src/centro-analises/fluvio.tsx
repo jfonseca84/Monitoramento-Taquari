@@ -19,7 +19,7 @@ import { WeatherBundle, fetchWeatherBundle } from '../lib/supabase';
 import { ViewCtx, useLoad } from './ctx';
 import { SIT, SIT_COLORS, levelColor, riseColor } from './situacao';
 import { HOUR, changeOver, estimateLag, fmt, fmtDateTime, fmtInt, fmtSigned, levelAt, peakOf, toHourly } from './stats';
-import { AnimatedText, COLOR, Empty, ScreenState, Legend, MiniBars, Notice, Panel, Pill, RingGauge, Stat, Strip, VIVID, useBoxHeight, useFillHeight } from './ui';
+import { AnimatedText, SubtleNumber, COLOR, Empty, ScreenState, Legend, MiniBars, Notice, Panel, Pill, RingGauge, Stat, Strip, VIVID, useBoxHeight, useFillHeight } from './ui';
 
 const STATUS_LABEL: Record<string, string> = { normal: 'Normal', atencao: 'Atenção', alerta: 'Alerta', inundacao: 'Inundação' };
 
@@ -169,7 +169,7 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
           <div className="min-w-0">
             <div className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] opacity-85">Nível agora · {city?.name} · {k.last ? fmtDateTime(k.last.t) : 'N/D'}</div>
             <div className="mt-1 flex items-baseline gap-1.5 font-black leading-none tracking-[-0.04em] tabular-nums">
-              <span className={tier === 'tight' ? 'text-[52px]' : tier === 'medium' ? 'text-[68px]' : 'text-[clamp(52px,4.4vw,72px)]'}><AnimatedText text={fmt(lvl)} /></span>
+              <span className={tier === 'tight' ? 'text-[52px]' : tier === 'medium' ? 'text-[68px]' : 'text-[clamp(52px,4.4vw,72px)]'}><SubtleNumber text={fmt(lvl)} /></span>
               <span className={tier === 'tight' ? 'text-[20px]' : 'text-[clamp(20px,1.7vw,26px)]'}>m</span>
             </div>
           </div>

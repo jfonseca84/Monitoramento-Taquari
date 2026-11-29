@@ -29,7 +29,7 @@ import { METEO_PERIOD_SECTIONS, METEO_SECTIONS, MeteoView, type MeteoSection } f
 import { PROJ_SECTIONS, ProjecoesView, type ProjSection } from './projecoes';
 import { SalaView } from './sala';
 import { ARMAZ_SECTIONS, ArmazenamentoView, type ArmazSection } from './armazenamento';
-import { DataLongaCtx, Segmented, THEME_CSS } from './ui';
+import { DataLongaCtx, Segmented, THEME_CSS, useSlidePill } from './ui';
 
 interface Props {
   theme?: 'dark' | 'light';
@@ -130,6 +130,26 @@ const readSub = (): FluvioSection => {
   } catch { /* sem armazenamento: usa o padrão */ }
   return 'agora';
 };
+
+/** Barra segmentada das seções, com o indicador que desliza entre as opções (computador) */
+function SectionsBar({ label, items, value, onPick, icons, siteDark }: { label: string; items: { id: string; label: string; short?: string }[]; value: string; onPick: (id: string) => void; icons: Record<string, React.ReactNode>; siteDark: boolean }) {
+  const { barRef, pillRef } = useSlidePill<HTMLDivElement>(value);
+  return (
+    <div ref={barRef} role="tablist" aria-label={label} className={`no-scrollbar relative flex max-w-full overflow-x-auto overflow-y-hidden rounded-lg border-[1.5px] ${siteDark ? 'border-white/25 bg-[#2B333D]' : 'border-[#1B222B] bg-white'}`}>
+      <span ref={pillRef} aria-hidden className={`t-tabs-pill absolute left-0 top-0 opacity-0 max-lg:hidden ${siteDark ? 'bg-white' : 'bg-[#1B222B]'}`} />
+      {items.map((x, idx) => {
+        const sOn = x.id === value;
+        return (
+          <button key={x.id} type="button" role="tab" onClick={() => onPick(x.id)} aria-selected={sOn} aria-label={x.label} title={x.label} data-pill-on={sOn ? 'true' : undefined}
+            className={`relative z-10 inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? (siteDark ? 'border-l-[1.5px] border-white/25' : 'border-l-[1.5px] border-[#1B222B]') : ''} ${sOn ? (siteDark ? 'text-[#1B222B] max-lg:bg-white' : 'text-white max-lg:bg-[#1B222B]') : (siteDark ? 'text-white hover:bg-[#343D48]' : 'text-[#1B222B] hover:bg-[#EEF0F3]')}`}>
+            <span className="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">{icons[x.id]}</span>
+            <span className="whitespace-nowrap">{x.short ?? x.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basin, onChangeBasin, damFlows, selectedDamName, onSelectDam, headwaterRain, lastUpdatedText }: Props) {
   const updDate = (lastUpdatedText || '').match(/(\d{2})\/(\d{2})\/\d{4}/);
@@ -370,18 +390,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
 
   // Controle segmentado das seções (barra no topo da área de conteúdo): Fluviológico e Meteorológico
   const renderSections = (label: string, items: { id: string; label: string; short?: string }[], value: string, onPick: (id: string) => void, icons: Record<string, React.ReactNode>) => (
-    <div role="tablist" aria-label={label} className={`no-scrollbar flex max-w-full overflow-x-auto overflow-y-hidden rounded-lg border-[1.5px] ${siteDark ? 'border-white/25 bg-[#2B333D]' : 'border-[#1B222B] bg-white'}`}>
-      {items.map((x, idx) => {
-        const sOn = x.id === value;
-        return (
-          <button key={x.id} type="button" role="tab" onClick={() => onPick(x.id)} aria-selected={sOn} aria-label={x.label} title={x.label}
-            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-[11.5px] font-bold transition-colors duration-150 ${idx > 0 ? (siteDark ? 'border-l-[1.5px] border-white/25' : 'border-l-[1.5px] border-[#1B222B]') : ''} ${sOn ? (siteDark ? 'bg-white text-[#1B222B]' : 'bg-[#1B222B] text-white') : (siteDark ? 'bg-[#2B333D] text-white hover:bg-[#343D48]' : 'bg-white text-[#1B222B] hover:bg-[#EEF0F3]')}`}>
-            <span className="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">{icons[x.id]}</span>
-            <span className="whitespace-nowrap">{x.short ?? x.label}</span>
-          </button>
-        );
-      })}
-    </div>
+    <SectionsBar label={label} items={items} value={value} onPick={onPick} icons={icons} siteDark={siteDark} />
   );
   const sectionsControl = renderSections('Seções do Fluviológico', FLUVIO_SECTIONS.map((x) => ({ ...x, short: x.id === 'agora' ? 'Nível agora' : x.label })), sub, (id) => setSub(id as FluvioSection), SECTION_ICONS);
   const projSectionsControl = renderSections('Seções das Projeções', PROJ_SECTIONS, subProj, (id) => setSubProj(id as ProjSection), PROJ_ICONS);

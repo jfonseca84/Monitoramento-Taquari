@@ -31,6 +31,33 @@ export function AnimatedText({ text }: { text: React.ReactNode }) {
   return <>{m[1]}{shown.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec })}</>;
 }
 
+/**
+ * Troca sutil de número: só os dígitos que mudaram se dissolvem no lugar (o antigo sobe/desce e some, o novo entra), sem contar de zero.
+ * Transição "Number subtle change" do transitions.dev (https://transitions.dev) — mantido o crédito conforme a licença.
+ * Texto que não for número aparece como veio. Respeita "reduzir movimento" (a regra .t-subtle-* no THEME_CSS).
+ */
+export function SubtleNumber({ text }: { text: string }) {
+  const prev = useRef<string>(text);
+  const before = prev.current;
+  useEffect(() => { prev.current = text; }, [text]);
+  const num = (v: string) => Number(v.replace(/\./g, '').replace(',', '.').replace('−', '-'));
+  const changed = before !== text && before.length === text.length;
+  const dir = num(text) >= num(before) ? 1 : -1;
+  return (
+    <span className={`t-subtle-number${changed ? ' is-animating' : ''}`} style={{ ['--subtle-dir' as string]: dir }}>
+      {text.split('').map((ch, i) => {
+        if (!changed || ch === before[i]) return <React.Fragment key={`${i}-${ch}`}>{ch}</React.Fragment>;
+        return (
+          <span key={`${i}-${ch}-${before[i]}`} className="t-subtle-slot">
+            <span className="t-subtle-new">{ch}</span>
+            <span className="t-subtle-old" aria-hidden>{before[i]}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 /** Altura atual (px) de um bloco que se estica no espaço livre; usada para o gráfico preencher o bloco */
 export function useBoxHeight<T extends HTMLElement>(min = 200): [(el: T | null) => void, number] {
   const [el, setEl] = useState<T | null>(null);
@@ -126,6 +153,20 @@ html.dark .ca-ops.ca-panel{background:#2B333D;border-color:#3A434E}
 .ca-rec-scan{animation:ca-rec-scan 3.6s linear infinite}
 @keyframes ca-rec-bar{0%,100%{opacity:1}50%{opacity:.3}}
 .ca-rec-last{animation:ca-rec-bar 1.3s ease-in-out infinite}
+/* Troca sutil de número (transitions.dev · Number subtle change) */
+:root{--subtle-dur:455ms;--subtle-distance:.14em;--subtle-blur:.042em;--subtle-ease:cubic-bezier(.22,1,.36,1)}
+.t-subtle-number{display:inline-flex;align-items:baseline;font-variant-numeric:tabular-nums}
+.t-subtle-slot{position:relative;display:inline-block}
+.t-subtle-new{display:inline-block}
+.t-subtle-old{position:absolute;inset:0;display:flex;align-items:baseline;justify-content:center;pointer-events:none}
+@keyframes t-subtle-in{from{transform:translateY(calc(var(--subtle-distance)*var(--subtle-dir,1)));opacity:0;filter:blur(var(--subtle-blur))}to{transform:none;opacity:1;filter:blur(0)}}
+@keyframes t-subtle-out{from{transform:none;opacity:1;filter:blur(0)}to{transform:translateY(calc(var(--subtle-distance)*var(--subtle-dir,1)*-1));opacity:0;filter:blur(var(--subtle-blur))}}
+.t-subtle-number.is-animating .t-subtle-new{animation:t-subtle-in var(--subtle-dur) var(--subtle-ease) both}
+.t-subtle-number.is-animating .t-subtle-old{animation:t-subtle-out var(--subtle-dur) var(--subtle-ease) both}
+@media (prefers-reduced-motion:reduce){.t-subtle-new{animation:none!important}.t-subtle-old{display:none}}
+/* Abas deslizantes (transitions.dev · Tabs sliding): o indicador anda até a opção marcada */
+.t-tabs-pill{transition:transform var(--tabs-dur,250ms) var(--tabs-ease,cubic-bezier(.22,1,.36,1)),width var(--tabs-dur,250ms) var(--tabs-ease,cubic-bezier(.22,1,.36,1)),height var(--tabs-dur,250ms) var(--tabs-ease,cubic-bezier(.22,1,.36,1)),top var(--tabs-dur,250ms) var(--tabs-ease,cubic-bezier(.22,1,.36,1));will-change:transform,width;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.t-tabs-pill{transition:none!important}}
 @keyframes ca-rec-arrow{0%{transform:translateY(7px);opacity:0}25%{opacity:1}70%{opacity:1}100%{transform:translateY(-6px);opacity:0}}
 .ca-rec-arrow{animation:ca-rec-arrow 1.6s ease-in-out infinite}
 @keyframes ca-rec-prog{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
@@ -364,15 +405,53 @@ export function TipBox({ title, rows }: { title: string; rows: { label: string; 
   );
 }
 
+/**
+ * Indicador que desliza entre as opções de um controle segmentado (só no computador; no celular cada botão se pinta sozinho).
+ * Transição "Tabs sliding" do transitions.dev (https://transitions.dev) — mantido o crédito conforme a licença.
+ * Mede o botão marcado com data-pill-on="true" (offsetLeft/offsetWidth) e anima transform e width; na primeira pintura e ao redimensionar, encaixa sem animar.
+ */
+export function useSlidePill<B extends HTMLElement>(activeKey: string | number) {
+  const barRef = useRef<B>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const bar = barRef.current, pill = pillRef.current;
+    if (!bar || !pill) return;
+    const move = (animate: boolean) => {
+      const on = bar.querySelector<HTMLElement>('[data-pill-on="true"]');
+      if (!on || !window.matchMedia('(min-width:1024px)').matches) { pill.style.opacity = '0'; return; }
+      const prev = pill.style.transition;
+      if (!animate) pill.style.transition = 'none';
+      pill.style.opacity = '1';
+      pill.style.transform = `translateX(${on.offsetLeft}px)`;
+      pill.style.top = `${on.offsetTop}px`;
+      pill.style.width = `${on.offsetWidth}px`;
+      pill.style.height = `${on.offsetHeight}px`;
+      if (!animate) { void pill.offsetWidth; pill.style.transition = prev; }
+    };
+    move(!first.current && pill.style.opacity === '1');
+    first.current = false;
+    const snap = () => move(false);
+    window.addEventListener('resize', snap);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(snap) : null;
+    ro?.observe(bar);
+    return () => { window.removeEventListener('resize', snap); ro?.disconnect(); };
+  }, [activeKey]);
+  return { barRef, pillRef };
+}
+
 export function Segmented<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  const { barRef, pillRef } = useSlidePill<HTMLDivElement>(String(value));
   return (
-    <div className="ca-light inline-flex rounded-lg border border-[var(--hm-line)] bg-[var(--hm-chip)] p-0.5 lg:p-px">
+    <div ref={barRef} className="ca-light relative inline-flex rounded-lg border border-[var(--hm-line)] bg-[var(--hm-chip)] p-0.5 lg:p-px">
+      <span ref={pillRef} aria-hidden className="t-tabs-pill absolute left-0 top-0 rounded-md bg-[var(--hm-sel-bg)] opacity-0 shadow-sm max-lg:hidden" />
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
           onClick={() => onChange(o.value)}
-          className={`rounded-md px-3 py-1.5 text-[12px] font-extrabold transition-colors lg:px-2.5 lg:py-1 lg:text-[11px] ${o.value === value ? 'bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)] shadow-sm' : 'text-[var(--hm-soft)] hover:text-[var(--hm-text)]'}`}
+          data-pill-on={o.value === value ? 'true' : undefined}
+          className={`relative z-10 rounded-md px-3 py-1.5 text-[12px] font-extrabold transition-colors lg:px-2.5 lg:py-1 lg:text-[11px] ${o.value === value ? 'text-[var(--hm-sel-text)] max-lg:bg-[var(--hm-sel-bg)] max-lg:shadow-sm' : 'text-[var(--hm-soft)] hover:text-[var(--hm-text)]'}`}
         >
           {o.label}
         </button>
