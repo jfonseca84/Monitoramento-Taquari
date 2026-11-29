@@ -133,7 +133,7 @@ export const CitySearchHeader: React.FC<CitySearchHeaderProps> = ({ selectedCity
           </button>
         </div>
       ) : (
-        <h1 className="m-0 text-[23px] max-md:pr-[82px] sm:text-[50px] font-black tracking-[-0.03em] leading-[1.15] truncate notranslate" translate="no">
+        <h1 className="m-0 text-[23px] max-md:pr-[88px] sm:text-[50px] font-black tracking-[-0.03em] leading-[1.15] truncate notranslate" translate="no">
           {selectedCity.name}, RS
         </h1>
       )}

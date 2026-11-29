@@ -139,8 +139,22 @@ transition:transform var(--tabs-dur) var(--tabs-ease),width var(--tabs-dur) var(
 .wd-box-cell[data-level="1"] .wd-box-val{color:#D9770A}.wd-box-cell[data-level="2"] .wd-box-val{color:#C0392B}
 html.dark .wd-box-cell[data-level="1"] .wd-box-val{color:#F2A65A}html.dark .wd-box-cell[data-level="2"] .wd-box-val{color:#F27A6B}
 .wd-box-u{margin-left:2px;font-size:8.5px;font-weight:600;color:var(--wd-muted)}
+.wd-st{width:100%}
+.wd-st-head{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:7px 6px 4px;text-align:center}
+.wd-st-place{min-width:0;max-width:100%;font-size:10.5px;line-height:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wd-st-ic{flex:none;width:18px;height:18px}
+.wd-st-ic.wd-icon-swap{display:inline-grid}
+.wd-st-ic .wd-icon{width:18px;height:18px}
+.wd-st-ic .wd-idle{width:18px!important;height:18px!important}
+.wd-st-rows{position:relative;display:flex;flex-direction:column;gap:2px;padding:2px;margin:0 4px 4px;border-radius:9px;background:var(--wd-bar)}
+.wd-st-row{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;height:38px;border-radius:7px;color:var(--wd-muted);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;transition:color var(--tabs-dur) var(--tabs-ease),transform var(--press-dur) var(--ease-smooth-out)}
+.wd-st-row:active{transform:scale(var(--press-scale))}
+.wd-st-row[aria-selected="true"]{color:var(--wd-fg)}
+.wd-st-day{font-size:9px;line-height:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.wd-st-mm{font-size:14px;line-height:16px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wd-st-pill{position:absolute;left:2px;right:2px;top:0;height:38px;background:var(--wd-pill);box-shadow:var(--wd-pill-shadow);border-radius:7px;transform:translateY(0);transition:transform var(--tabs-dur) var(--tabs-ease),height var(--tabs-dur) var(--tabs-ease);will-change:transform;z-index:0;pointer-events:none}
 @media (min-width:1700px){.wd-box{border-radius:16px}.wd-box-head{font-size:11px;padding:8px 12px 5px}.wd-box-lab{font-size:9.5px;line-height:11px}.wd-box-val{font-size:16px;line-height:19px}.wd-box-u{font-size:9.5px}.wd-box-cell{padding:5px 2px}}
-@media (min-width:768px) and (max-width:1499px){
+@media (max-width:1499px){
 .wd{border-radius:14px}.wd-body{padding:8px 12px 0}.wd-place{font-size:12px;line-height:15px}.wd-day{font-size:10px;line-height:13px}
 .wd-hero{margin-top:0}.wd-temp{font-size:30px;line-height:34px}.wd-unit{font-size:12px;margin-left:3px}
 .wd-big{width:36px;height:36px;margin-top:7px}.wd-big .wd-idle{width:32px!important;height:32px!important}.wd-drops{top:24px;width:16px;margin-left:-8px}
@@ -155,7 +169,7 @@ html.dark .wd-box-cell[data-level="1"] .wd-box-val{color:#F2A65A}html.dark .wd-b
 .wd-blob,.wd-rain>span,.wd-idle,.wd-drops>span{animation:none!important}.wd-rain{display:none}.wd-drops>span{opacity:1}
 .wd-icon-swap .wd-icon{transition:opacity var(--icon-swap-dur) linear!important;filter:none!important;transform:none!important}
 .wd-digit-group .wd-digit{animation:none!important}.wd-text-swap{transition:none!important}
-.wd-morph-swap,.wd-morph-swap>span{transition:none!important}.wd-pill,.wd-tab{transition:none!important}.wd-tab:active{transform:none}}
+.wd-morph-swap,.wd-morph-swap>span{transition:none!important}.wd-pill,.wd-tab,.wd-st-pill,.wd-st-row{transition:none!important}.wd-tab:active{transform:none}}
 `;
 
 let cssInjected = false;
@@ -243,6 +257,35 @@ const IconOf: Record<WdIcon, React.ReactNode> = {
   rain: <CloudRain width="100%" height="100%" strokeWidth={1.6} />,
 };
 
+/** Fundo do céu (cores por situação, nuvens, gotas), usado pelo card dos dias e pelo formato estreito do celular */
+const WdSky: React.FC<{ sky: WdSky }> = ({ sky }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelectorAll<HTMLElement>('.wd-rain').forEach((rain) => {
+      if (rain.childElementCount) return;
+      const n = parseInt(rain.getAttribute('data-count') || '12', 10);
+      for (let i = 0; i < n; i++) {
+        const sp = document.createElement('span');
+        const x = ((i * 37) % 100) + (i % 3) * 2;
+        sp.style.setProperty('--x', Math.min(x, 112) + '%');
+        sp.style.setProperty('--d', ((i * 0.618) % 1).toFixed(3));
+        sp.style.setProperty('--len', 12 + ((i * 7) % 10) + 'px');
+        rain.appendChild(sp);
+      }
+    });
+  }, []);
+  return (
+    <div ref={ref} className="wd-bg" data-wx={sky} aria-hidden="true">
+      <div className="wd-sky" data-key="clear"><span className="wd-blob wd-blob--cool" /><span className="wd-blob wd-blob--glow" /></div>
+      <div className="wd-sky" data-key="cloudy"><span className="wd-blob wd-blob--cloud1" /><span className="wd-blob wd-blob--cloud2" /></div>
+      <div className="wd-sky" data-key="rain"><span className="wd-blob wd-blob--mist" /><span className="wd-rain" data-count="14" /></div>
+      <div className="wd-sky" data-key="storm"><span className="wd-blob wd-blob--storm" /><span className="wd-rain" data-count="20" /></div>
+      <div className="wd-sky" data-key="heavy"><span className="wd-blob wd-blob--storm" /><span className="wd-rain" data-count="20" /></div>
+      <div className="wd-sky" data-key="extreme"><span className="wd-blob wd-blob--storm" /><span className="wd-rain" data-count="24" /></div>
+    </div>
+  );
+};
+
 export const WeatherDaySwitcher: React.FC<{ place: string; days: WdDay[]; ariaLabel?: string }> = ({ place, days, ariaLabel = 'Previsão dos próximos dias' }) => {
   const [sel, setSel] = useState(0);
   const idx = Math.min(sel, Math.max(0, days.length - 1));
@@ -258,22 +301,6 @@ export const WeatherDaySwitcher: React.FC<{ place: string; days: WdDay[]; ariaLa
   const started = useRef(false);
 
   useEffect(ensureCss, []);
-
-  // Gotas de chuva do fundo (espalhadas de forma fixa)
-  useEffect(() => {
-    rootRef.current?.querySelectorAll<HTMLElement>('.wd-rain').forEach((rain) => {
-      if (rain.childElementCount) return;
-      const n = parseInt(rain.getAttribute('data-count') || '12', 10);
-      for (let i = 0; i < n; i++) {
-        const s = document.createElement('span');
-        const x = ((i * 37) % 100) + (i % 3) * 2;
-        s.style.setProperty('--x', Math.min(x, 112) + '%');
-        s.style.setProperty('--d', ((i * 0.618) % 1).toFixed(3));
-        s.style.setProperty('--len', 12 + ((i * 7) % 10) + 'px');
-        rain.appendChild(s);
-      }
-    });
-  }, []);
 
   const ms = (name: string, fb: number) => {
     const v = parseFloat(getComputedStyle(rootRef.current as Element).getPropertyValue(name));
@@ -332,14 +359,7 @@ export const WeatherDaySwitcher: React.FC<{ place: string; days: WdDay[]; ariaLa
 
   return (
     <div ref={rootRef} className="wd" data-tone={d.sky} role="group" aria-label={ariaLabel}>
-      <div className="wd-bg" data-wx={d.sky} aria-hidden="true">
-        <div className="wd-sky" data-key="clear"><span className="wd-blob wd-blob--cool" /><span className="wd-blob wd-blob--glow" /></div>
-        <div className="wd-sky" data-key="cloudy"><span className="wd-blob wd-blob--cloud1" /><span className="wd-blob wd-blob--cloud2" /></div>
-        <div className="wd-sky" data-key="rain"><span className="wd-blob wd-blob--mist" /><span className="wd-rain" data-count="14" /></div>
-        <div className="wd-sky" data-key="storm"><span className="wd-blob wd-blob--storm" /><span className="wd-rain" data-count="20" /></div>
-        <div className="wd-sky" data-key="heavy"><span className="wd-blob wd-blob--storm" /><span className="wd-rain" data-count="20" /></div>
-        <div className="wd-sky" data-key="extreme"><span className="wd-blob wd-blob--storm" /><span className="wd-rain" data-count="24" /></div>
-      </div>
+      <WdSky sky={d.sky} />
 
       <div className="wd-body" role="tabpanel" id="wd-panel" aria-live="polite">
         <div className="wd-place" title={place}>{place}</div>
@@ -411,6 +431,75 @@ export const WdRainBox: React.FC<{ name: string; icon: React.ReactNode; cols: Wd
             <span className="wd-box-lab">{c.label}</span>
             <b className="wd-box-val"><span className="wd-digit-group" ref={(el) => { valRefs.current[i] = el; }} />{c.value !== 'N/D' && <span className="wd-box-u">mm</span>}</b>
           </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/** Formato estreito para o celular: nome da cidade com o ícone pequeno da chuva ao lado e os dias empilhados (Hoje, Amanhã, Terça), um acima do outro */
+export const WeatherDayStack: React.FC<{ place: string; days: WdDay[]; ariaLabel?: string }> = ({ place, days, ariaLabel = 'Previsão dos próximos dias' }) => {
+  const [sel, setSel] = useState(0);
+  const idx = Math.min(sel, Math.max(0, days.length - 1));
+  const d = days[idx];
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const started = useRef(false);
+  useEffect(ensureCss, []);
+  useLayoutEffect(() => {
+    const pill = pillRef.current;
+    if (!pill) return;
+    const move = (animate: boolean) => {
+      const r = rowRefs.current[idx];
+      if (!r) return;
+      const prev = pill.style.transition;
+      if (!animate) pill.style.transition = 'none';
+      pill.style.transform = `translateY(${r.offsetTop}px)`;
+      pill.style.height = `${r.offsetHeight}px`;
+      if (!animate) { void pill.offsetWidth; pill.style.transition = prev; }
+    };
+    move(started.current);
+    started.current = true;
+    const snap = () => move(false);
+    window.addEventListener('resize', snap);
+    return () => window.removeEventListener('resize', snap);
+  }, [idx, days.length]);
+  if (!d) return null;
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const next = (idx + (e.key === 'ArrowDown' ? 1 : -1) + days.length) % days.length;
+    setSel(next);
+    rowRefs.current[next]?.focus();
+  };
+  return (
+    <div className="wd wd-st" data-tone={d.sky} role="group" aria-label={ariaLabel}>
+      <WdSky sky={d.sky} />
+      <div className="wd-st-head">
+        <span className="wd-st-ic wd-icon-swap" data-state={d.icon} aria-hidden="true">
+          <span className="wd-icon" data-key="sun" style={{ color: 'var(--wd-sun)' }}><span className="wd-idle wd-idle--spin">{IconOf.sun}</span></span>
+          <span className="wd-icon" data-key="cloud" style={{ color: 'var(--wd-cloud)' }}><span className="wd-idle wd-idle--float">{IconOf.cloud}</span></span>
+          <span className="wd-icon" data-key="rain" style={{ color: 'var(--wd-rain)' }}><span className="wd-idle wd-idle--float">{IconOf.rain}</span></span>
+        </span>
+        <span className="wd-st-place" title={place}>{place}</span>
+      </div>
+      <div className="wd-st-rows" role="tablist" aria-orientation="vertical" aria-label="Dias da previsão" onKeyDown={onKey}>
+        <span ref={pillRef} className="wd-st-pill" aria-hidden="true" />
+        {days.map((x, i) => (
+          <button
+            key={x.key}
+            ref={(el) => { rowRefs.current[i] = el; }}
+            type="button"
+            role="tab"
+            aria-selected={i === idx}
+            aria-label={`${x.tab}: ${x.cond}, ${x.value} mm`}
+            tabIndex={i === idx ? 0 : -1}
+            className="wd-st-row"
+            onClick={() => setSel(i)}
+          >
+            <span className="wd-st-day">{x.tab}</span>
+            <span className="wd-st-mm">{x.value}<span className="wd-box-u"> mm</span></span>
+          </button>
         ))}
       </div>
     </div>

@@ -4,7 +4,7 @@ import { City } from '../types';
 import { fetchWeatherForecast, fetchLatestWeatherReading, fetchWeatherBundle, fetchWeatherModels, WeatherModelsBundle, WeatherForecastRow, WeatherReadingRow } from '../lib/supabase';
 import { Loader2, CloudRain, CloudDrizzle, Cloud, CloudSun, CloudMoon, Sun, Moon, Droplet, History, CalendarDays, Clock, Mountain, Sprout, TrendingUp, TrendingDown, Minus, LucideIcon } from 'lucide-react';
 import { SECTION_PAD, basinOfCity } from './homeTheme';
-import { WeatherDaySwitcher, WdRainBox, WdDay } from './WeatherDaySwitcher';
+import { WeatherDaySwitcher, WeatherDayStack, WdRainBox, WdDay } from './WeatherDaySwitcher';
 import { buildForecastOutlook, trendOfRate, ModelsInput } from '../lib/forecastOutlook';
 import { fetchHeadwaterRain, fetchBasinRain, BasinRain, HeadwaterRainSummary } from '../data/headwaterRainData';
 
@@ -560,7 +560,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
         })()}
       </div>
     ) : null;
-    // Computador: card com troca animada entre os dias (fundo branco). Celular: mantém o card antigo, em pé
+    // Card com troca animada entre os dias (fundo branco), no computador e no celular (156 px). O card antigo, em pé, fica escondido (hidden) só para comparação
     const switcherDays: WdDay[] = few.map((d, i) => {
       const c = dayCondition(d);
       const rain = c.label.startsWith('Chuva');
@@ -573,6 +573,9 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     });
     return (
       <div className="relative">
+      <div className="w-[78px] md:hidden">
+        <WeatherDayStack place={title} days={switcherDays} />
+      </div>
       <div className="hidden w-[204px] min-[1500px]:w-[236px] min-[1700px]:w-[276px] md:block">
         <WeatherDaySwitcher place={title} days={switcherDays} />
       </div>
@@ -583,7 +586,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
         onMouseLeave={() => setPaused(false)}
         onFocus={() => setPaused(true)}
         onBlur={() => setPaused(false)}
-        className="relative w-[72px] md:hidden overflow-hidden rounded-md border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]"
+        className="relative hidden w-[72px] overflow-hidden rounded-md border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]"
       >
         <div className="flex items-center justify-center border-b border-[var(--hm-line)] bg-[var(--hm-b)] px-1.5 py-[3px] text-[8.5px] font-extrabold uppercase tracking-[0.06em] text-[var(--hm-text)] min-[1700px]:text-[9.5px]">
           <span className="min-w-0 truncate" title={title}>{title}</span>
