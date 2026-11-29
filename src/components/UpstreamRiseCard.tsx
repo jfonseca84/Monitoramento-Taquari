@@ -28,7 +28,8 @@ export const UpstreamRiseCard: React.FC<UpstreamRiseCardProps> = ({ stations, ch
   useEffect(() => {
     if (!showDams) { setDams([]); return; }
     let alive = true;
-    const load = () => fetchDamFlow().then((d) => { if (alive) setDams(d); });
+    // só a última usina (14 de Julho): as três estão em fila no mesmo rio e a água dela já inclui a das de cima
+    const load = () => fetchDamFlow().then((d) => { if (alive) setDams(d.filter((x) => x.stationCode === 'UHQJ')); });
     load();
     const t = setInterval(load, 60_000);
     return () => { alive = false; clearInterval(t); };
@@ -65,7 +66,7 @@ export const UpstreamRiseCard: React.FC<UpstreamRiseCardProps> = ({ stations, ch
     >
       <div className="max-w-full whitespace-nowrap text-[9px] font-extrabold uppercase tracking-[0.03em] leading-tight text-[#9FB3CC]" data-testid="upstream-title">{dam ? 'Barragens' : 'Rios acima'}</div>
       <div key={dam ? `dam-${dam.stationCode}` : c.id} className="hm-swap flex flex-col items-center gap-0.5 w-full min-h-[44px]" data-testid="upstream-rise">
-        <span className="text-[18px] [@media(max-height:820px)_and_(min-width:640px)]:text-[16px] font-extrabold leading-tight max-w-full truncate notranslate" translate="no">{dam ? dam.name : c.name}</span>
+        <span className="text-[18px] [@media(max-height:820px)_and_(min-width:640px)]:text-[16px] font-extrabold leading-tight max-w-full truncate notranslate" translate="no">{dam ? 'Saída das barragens' : c.name}</span>
         {dam ? (
           <span className="text-[13px] [@media(max-height:820px)_and_(min-width:640px)]:text-[12px] font-extrabold whitespace-nowrap" style={{ color: DAM_COLORS[dam.status] ?? '#A9BBD3' }} data-testid="upstream-note">
             {damVazaoFmt(dam.vazaoM3s)} m³/s{dam.status !== 'indisponivel' ? ` · ${dam.status === 'muito_elevada' ? 'Muito alta' : DAM_STATUS_LABELS[dam.status]}` : ''}

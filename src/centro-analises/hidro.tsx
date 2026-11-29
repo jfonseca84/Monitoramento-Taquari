@@ -21,7 +21,7 @@ const DAM_STATUS_COLOR: Record<string, string> = {
  * level: 0 baixa/normal, 1 atenção, 2 alerta, 3 muito alto.
  */
 function damTotalState(sum: number | null, pctAvg: number | null, series: { t: number; v: number }[], statuses: string[]): { label: string; detail: string; color: string; level: number } {
-  if (sum === null) return { label: 'Sem leitura', detail: 'aguardando as três usinas', color: '#8A9199', level: 0 };
+  if (sum === null) return { label: 'Sem leitura', detail: 'aguardando a leitura da usina', color: '#8A9199', level: 0 };
   // variação nas últimas 3 h (compara com a leitura mais próxima de 3 h atrás)
   const last = series[series.length - 1];
   const ref = last ? [...series].reverse().find((p) => last.t - p.t >= 3 * HOUR) : undefined;
@@ -142,18 +142,18 @@ function DamsPanel({ ctx, part }: { ctx: ViewCtx; part: 'barragens' | 'cheias' |
           );
         })}
         {(() => {
-          // soma das vazões liberadas pelas três usinas: valor de agora e a série (só nos instantes em que as três têm leitura)
-          const vals = DAM_CODES.map((d) => { const f = now?.find((x) => x.stationCode === d.code); const pts = (dams?.byCode[d.code] ?? []).filter((p) => p.outflow !== null); return f?.vazaoM3s ?? (pts[pts.length - 1]?.outflow ?? null); });
-          const sum = vals.every((v) => v !== null) ? (vals as number[]).reduce((a, b) => a + b, 0) : null;
-          const series = chart.filter((r) => DAM_CODES.every((d) => typeof r[d.code] === 'number')).map((r) => ({ t: r.t, v: DAM_CODES.reduce((a, d) => a + r[d.code], 0) }));
-          const peak = series.reduce<number | null>((m, p) => (m === null || p.v > m ? p.v : m), null);
-          const avgs = DAM_CODES.map((d) => now?.find((x) => x.stationCode === d.code)?.avgM3s ?? null);
-          const avgSum = avgs.every((v) => v !== null) ? (avgs as number[]).reduce((a, b) => a + b, 0) : null;
-          const pct = avgSum && sum !== null ? (sum / avgSum) * 100 : null;
-          const state = damTotalState(sum, pct, series, DAM_CODES.map((d) => now?.find((x) => x.stationCode === d.code)?.status ?? 'indisponivel'));
+          // As três usinas estão em fila no mesmo rio (Castro Alves → Monte Claro → 14 de Julho): a água da última já inclui a das de cima.
+          // Por isso o que sai do complexo é a defluência de 14 de Julho; somar as três contaria a mesma água mais de uma vez.
+          const lastDam = DAM_CODES[DAM_CODES.length - 1];
+          const lastFlow = now?.find((x) => x.stationCode === lastDam.code);
+          const lastPts = (dams?.byCode[lastDam.code] ?? []).filter((p) => p.outflow !== null);
+          const value = lastFlow?.vazaoM3s ?? (lastPts[lastPts.length - 1]?.outflow ?? null);
+          const series = lastPts.map((p) => ({ t: p.t, v: p.outflow as number }));
+          const pct = lastFlow?.avgM3s && value !== null ? (value / lastFlow.avgM3s) * 100 : null;
+          const state = damTotalState(value, pct, series, [lastFlow?.status ?? 'indisponivel']);
           return (
-            <Stat key="total" label="Total das 3 usinas" value={sum !== null ? fmtInt(Math.round(sum)) : 'N/D'} unit="m³/s" tile huge center color={state.color} blink={state.level >= 2}
-              hint={<span className={`flex items-center justify-center gap-1.5 text-[10.5px] leading-tight flex-col`}>
+            <Stat key="total" label="Saída das barragens" value={value !== null ? fmtInt(Math.round(value)) : 'N/D'} unit="m³/s" tile huge center color={state.color} blink={state.level >= 2}
+              hint={<span className="flex flex-col items-center justify-center gap-1.5 text-[10.5px] leading-tight" title="Vazão que sai da última usina, 14 de Julho. Já inclui a água das usinas de cima, por isso não se somam.">
                 <span className="whitespace-nowrap rounded-full px-2.5 py-[2px] text-[12px] font-extrabold" style={{ background: 'rgba(255,255,255,.24)' }}>{state.label}</span>
                 <span>{state.detail}{pct !== null ? ` · ${fmt(pct, 0)}% da média` : ''}</span>
               </span>} />
@@ -300,7 +300,8 @@ function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] |
       if (h !== null) leads.push(h);
     }
     const nowVals = DAM_CODES.map((d) => nowRow?.cells[d.code].v ?? null);
-    const nowSum = nowVals.every((v) => v === null) ? null : nowVals.reduce<number>((a, v) => a + (v ?? 0), 0);
+    // saída do complexo = a da última usina (14 de Julho); as três estão em fila no mesmo rio, então não se somam
+    const nowSum = nowVals[nowVals.length - 1];
     const lead = leads.length ? Math.round(leads.reduce((a, b) => a + b, 0) / leads.length) : null;
     return { top, lead, nowVals, nowSum };
   }, [rows]);
@@ -314,7 +315,7 @@ function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] |
   const maxRiver = Math.max(1, ...floodRows.map((r) => r.peak ?? 0));
   const times = (v: number, now: number | null) => (now ? v / now : null);
   const fmtTimes = (x: number) => `${x >= 10 ? fmtInt(Math.round(x)) : fmt(x, 1)}×`;
-  const sumOf = (r: DamFloodRow) => { const vs = DAM_CODES.map((d) => r.cells[d.code].v); return vs.every((v) => v === null) ? null : vs.reduce<number>((a, v) => a + (v ?? 0), 0); };
+  const sumOf = (r: DamFloodRow) => r.cells[DAM_CODES[DAM_CODES.length - 1].code].v;
 
   const Kpi = ({ label, value, unit, hint }: { label: string; value: React.ReactNode; unit?: string; hint?: React.ReactNode }) => (
     <div className="ca-tile flex flex-col items-center justify-center px-4 py-3.5 text-center">
@@ -339,7 +340,7 @@ function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] |
               hint="quanto tempo antes do pico do rio as usinas chegaram ao máximo" />
             <Kpi label="Cheias com leitura das usinas" value={withData.length} unit={`de ${floodRows.length}`}
               hint={floodRows.length - withData.length > 0 ? `${floodRows.length - withData.length} aguardando histórico` : 'todas com leitura'} />
-            <Kpi label="Soma das usinas agora" value={kpi.nowSum !== null ? fmtInt(Math.round(kpi.nowSum)) : '—'} unit={kpi.nowSum !== null ? 'm³/s' : undefined}
+            <Kpi label="Saída das barragens agora" value={kpi.nowSum !== null ? fmtInt(Math.round(kpi.nowSum)) : '—'} unit={kpi.nowSum !== null ? 'm³/s' : undefined}
               hint={DAM_CODES.map((d, i) => `${d.name.split(' ')[0]} ${kpi.nowVals[i] !== null ? fmtInt(Math.round(kpi.nowVals[i] as number)) : 'N/D'}`).join(' · ')} />
           </div>
 
@@ -350,7 +351,7 @@ function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] |
                   <th className="px-3 pb-1 font-extrabold">Cheia</th>
                   <th className="px-3 pb-1 font-extrabold whitespace-nowrap">Rio no pico{events ? ` (${events.place})` : ''}</th>
                   {DAM_CODES.map((d) => <th key={d.code} className="px-1.5 pb-1 text-center font-extrabold whitespace-nowrap">{d.name}</th>)}
-                  <th className="px-3 pb-1 font-extrabold">Soma das usinas</th>
+                  <th className="px-3 pb-1 font-extrabold">Saída das barragens</th>
                   <th className="px-3 pb-1 font-extrabold" title="Quantas horas antes do pico do rio cada usina chegou ao máximo">Antecedência</th>
                 </tr>
               </thead>
@@ -409,7 +410,7 @@ function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] |
                         {sum !== null && (
                           <>
                             <div className="whitespace-nowrap text-[19px] font-extrabold tabular-nums text-[var(--hm-text)]">{r.reference && DAM_CODES.some((d) => r.cells[d.code].atLeast) ? '≥ ' : ''}{fmtInt(Math.round(sum))} <span className="text-[13px] font-bold text-[var(--hm-muted)]">m³/s</span></div>
-                            {kpi.nowSum ? <div className="text-[12.5px] text-[var(--hm-muted)]">{fmtTimes(sum / kpi.nowSum)} a soma de agora</div> : null}
+                            {kpi.nowSum ? <div className="text-[12.5px] text-[var(--hm-muted)]">{fmtTimes(sum / kpi.nowSum)} a saída de agora</div> : null}
                           </>
                         )}
                       </td>
