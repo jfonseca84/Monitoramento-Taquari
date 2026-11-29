@@ -33,7 +33,7 @@ export function EstadoBaciaPanel({ ctx }: { ctx: ViewCtx }) {
   // sem nada embaixo: o gráfico usa o que sobra da tela depois dos cartões (notebook inclusive)
   const [fillRef, fillH] = useFillHeight<HTMLDivElement>(260, 0);
   const slim = fillH < 520;
-  const chartH = Math.min(380, Math.max(130, fillH - (slim ? 104 : 150) - 82));
+  const chartH = Math.min(900, Math.max(130, fillH - (slim ? 104 : 150) - (fillH > 600 ? 118 : 82)));
   const st = useLoad<StationData>(city ? () => fetchStation(city.id, WINDOW_DAYS) : null, [city?.id]);
   const m = useMemo(() => (st ? build(st) : null), [st]);
   const state = m ? basinState(m.apiPct, m.soilPct) : null;

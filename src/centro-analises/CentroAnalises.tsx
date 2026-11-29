@@ -318,10 +318,10 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
         aria-haspopup={hasSub ? 'menu' : undefined}
         aria-label={`${t.label}: ${t.short}`}
         title={`${t.label} · ${t.short}`}
-        className={`group relative flex shrink-0 cursor-pointer flex-col items-center ${vertical ? `-mr-px w-[calc(100%+1px)] gap-1 self-start px-0.5 py-2.5 text-center transition-colors ${on ? sb.on : sb.off}` : 'w-[94px] gap-px px-0.5 pb-0.5'}`}
+        className={`group relative flex shrink-0 cursor-pointer flex-col items-center ${vertical ? `-mr-px w-[calc(100%+1px)] gap-1 self-start px-0.5 py-2.5 text-center transition-colors min-[1600px]:gap-1.5 min-[1600px]:py-3.5 ${on ? sb.on : sb.off}` : 'w-[94px] gap-px px-0.5 pb-0.5'}`}
       >
-        <span className={vertical ? 'flex h-6 w-6 items-center justify-center [&>svg]:h-[20px] [&>svg]:w-[20px]' : `flex h-7 w-7 items-center justify-center rounded-xl transition-colors ${on ? `${mn.circleOn} shadow-[0_2px_8px_rgba(0,0,0,0.25)] [&>svg]:h-[15px] [&>svg]:w-[15px]` : `${mn.iconOff} [&>svg]:h-[20px] [&>svg]:w-[20px]`}`}>{t.icon}</span>
-        <span className={vertical ? `flex max-w-full items-center justify-center text-center text-[9.5px] leading-none ${on ? 'font-extrabold' : 'font-semibold'}` : `flex max-w-full items-center gap-0.5 leading-none text-[11.5px] ${on ? `font-extrabold ${mn.labelOn}` : `font-semibold ${mn.labelOff}`}`}>
+        <span className={vertical ? 'flex h-6 w-6 items-center justify-center [&>svg]:h-[20px] [&>svg]:w-[20px] min-[1600px]:h-8 min-[1600px]:w-8 min-[1600px]:[&>svg]:h-[26px] min-[1600px]:[&>svg]:w-[26px]' : `flex h-7 w-7 items-center justify-center rounded-xl transition-colors ${on ? `${mn.circleOn} shadow-[0_2px_8px_rgba(0,0,0,0.25)] [&>svg]:h-[15px] [&>svg]:w-[15px]` : `${mn.iconOff} [&>svg]:h-[20px] [&>svg]:w-[20px]`}`}>{t.icon}</span>
+        <span className={vertical ? `flex max-w-full items-center justify-center text-center text-[9.5px] leading-[1.1] min-[1600px]:text-[12.5px] ${on ? 'font-extrabold' : 'font-semibold'}` : `flex max-w-full items-center gap-0.5 leading-none text-[11.5px] ${on ? `font-extrabold ${mn.labelOn}` : `font-semibold ${mn.labelOff}`}`}>
           <span className="truncate">{t.label}</span>
           {hasSub && <ChevronDown aria-hidden className={`h-2.5 w-2.5 shrink-0 transition-transform duration-200 ${vertical ? (open ? '-rotate-90' : 'rotate-90') : (open ? '' : 'rotate-180')}`} strokeWidth={3} />}
         </span>
@@ -391,7 +391,7 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
 
   return (
     <DataLongaCtx.Provider value={dataLonga}>
-    <div className={`${HOME_FONT} ca-root ${MENU_LEFT ? 'ca-onblue' : ''} ${dark ? 'hm-dark bg-[#222931]' : MENU_LEFT ? 'bg-white' : 'bg-[var(--hm-b)]'} flex flex-col lg:grid lg:h-[calc(100vh-56px)] ${MENU_LEFT ? 'lg:grid-cols-[76px_minmax(0,1fr)]' : sideOn ? 'lg:grid-cols-[66px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]'} lg:grid-rows-[minmax(0,1fr)_auto] lg:overflow-hidden`} style={MENU_LEFT ? SIDEBAR_BG : undefined}> 
+    <div className={`${HOME_FONT} ca-root ${MENU_LEFT ? 'ca-onblue' : ''} ${dark ? 'hm-dark bg-[#222931]' : MENU_LEFT ? 'bg-white' : 'bg-[var(--hm-b)]'} flex flex-col lg:grid lg:h-[calc(100vh-56px)] ${MENU_LEFT ? 'lg:grid-cols-[76px_minmax(0,1fr)] 2xl:grid-cols-[112px_minmax(0,1fr)]' : sideOn ? 'lg:grid-cols-[66px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]'} lg:grid-rows-[minmax(0,1fr)_auto] lg:overflow-hidden`} style={MENU_LEFT ? SIDEBAR_BG : undefined}> 
       <style>{THEME_CSS}</style>
 
       {/* CENTRO: conteúdo rolável, na mesma superfície da página inicial */}
@@ -537,10 +537,10 @@ export function CentroAnalises({ theme, cities, selectedCity, onSelectCity, basi
             <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto pb-4 pt-5 no-scrollbar">
               {/* Título do menu, no alto da coluna */}
               <div className="mb-1 w-full text-center leading-[1.1]">
-                <div className={`text-[10px] font-semibold ${sb.sub}`}>Dados</div>
-                <div className={`text-[12.5px] font-extrabold ${sb.title}`}>Analisados</div>
+                <div className={`text-[10px] min-[1600px]:text-[12px] font-semibold ${sb.sub}`}>Dados</div>
+                <div className={`text-[12.5px] min-[1600px]:text-[16px] font-extrabold ${sb.title}`}>Analisados</div>
               </div>
-              <div aria-hidden className={`mb-1 h-px w-9 ${sb.line}`} />
+              <div aria-hidden className={`mb-1 h-px w-9 min-[1600px]:w-14 ${sb.line}`} />
               {renderMenuItems(true)}
             </div>
             {monitorMini}

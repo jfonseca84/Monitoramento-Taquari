@@ -137,10 +137,10 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
   const tier: 'tight' | 'medium' | 'full' = !wide ? 'full' : fillH < 560 ? 'tight' : fillH < 720 ? 'medium' : 'full';
   // Tela menor (altura curta ou largura de notebook): cards da faixa e letras dos indicadores encolhem para nada vazar
   const narrow = tier !== 'full' || (typeof window !== 'undefined' && window.innerWidth < 1500);
-  const chipPad = narrow ? 'px-2.5 py-1' : 'px-4 py-2';
-  const chipVal = narrow ? 'text-[14px]' : 'text-[19px]';
-  const chipVal2 = narrow ? 'text-[12.5px]' : 'text-[17px]';
-  const chipLbl = narrow ? 'text-[8.5px]' : 'text-[9.5px]';
+  const chipPad = narrow ? 'px-3 py-1.5' : 'px-5 py-2.5';
+  const chipVal = narrow ? 'text-[15.5px]' : 'text-[21px]';
+  const chipVal2 = narrow ? 'text-[13.5px]' : 'text-[18.5px]';
+  const chipLbl = narrow ? 'text-[9px]' : 'text-[10px]';
   // Nível agora: faixa de situação no topo (a cor do rio conta a história), gráfico à esquerda e indicadores em linhas à direita
   const att = city?.attention_level, alr = city?.alert_level, fl = city?.flood_level;
   const lvl = k.last?.level ?? null;
@@ -165,25 +165,25 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
 
       {/* Faixa de situação: nível, situação, tendência e quanto falta para a inundação, na cor do alerta (verde = normal) */}
       <section className={`ca-panel ca-soft relative overflow-hidden rounded-[14px] ${tier === 'tight' ? 'px-5 py-2' : tier === 'medium' ? 'px-5 py-2.5' : 'px-5 py-2.5 sm:px-6'}`} style={{ background: heroDark ? `linear-gradient(100deg, color-mix(in srgb, ${heroC} 82%, #000) 0%, ${heroC} 50%, color-mix(in srgb, ${heroC} 40%, #fff) 100%)` : `linear-gradient(100deg, color-mix(in srgb, ${heroC} 64%, #000) 0%, color-mix(in srgb, ${heroC} 84%, #000) 38%, color-mix(in srgb, ${heroC} 34%, #16262F) 100%)`, color: heroInk, textShadow: heroDark ? 'none' : '0 1px 2px rgba(0,0,0,.28)' }} aria-label={`Nível agora em ${city?.name ?? ''}`}>
-        <div className={`flex flex-wrap items-center gap-x-6 ${tier === 'tight' ? 'gap-y-1' : 'gap-y-4'}`}>
+        <div className={`flex flex-wrap items-center gap-x-6 xl:gap-x-3 xl:grid xl:grid-cols-[1fr_auto_1fr] ${tier === 'tight' ? 'gap-y-1' : 'gap-y-4'}`}>
           <div className="min-w-0">
             <div className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] opacity-85">Nível agora · {city?.name} · {k.last ? fmtDateTime(k.last.t) : 'N/D'}</div>
             <div className="mt-1 flex items-baseline gap-1.5 font-black leading-none tracking-[-0.04em] tabular-nums">
-              <span className={tier === 'tight' ? 'text-[52px]' : tier === 'medium' ? 'text-[68px]' : 'text-[clamp(52px,6.2vw,92px)]'}><AnimatedText text={fmt(lvl)} /></span>
-              <span className={tier === 'tight' ? 'text-[20px]' : 'text-[clamp(20px,2.2vw,32px)]'}>m</span>
+              <span className={tier === 'tight' ? 'text-[52px]' : tier === 'medium' ? 'text-[68px]' : 'text-[clamp(52px,4.4vw,72px)]'}><AnimatedText text={fmt(lvl)} /></span>
+              <span className={tier === 'tight' ? 'text-[20px]' : 'text-[clamp(20px,1.7vw,26px)]'}>m</span>
             </div>
           </div>
-          <div className="flex flex-wrap items-stretch gap-2.5">
-            <div className={`${narrow ? 'min-w-[88px]' : 'min-w-[108px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
+          <div className="flex flex-wrap items-stretch justify-center gap-2.5">
+            <div className={`${narrow ? 'min-w-[96px]' : 'min-w-[116px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
               <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>Situação</div>
               <div className={`${chipVal} font-black uppercase leading-tight`}>{above ? 'Inundação' : STATUS_LABEL[status]}</div>
             </div>
-            <div className={`${narrow ? 'min-w-[108px]' : 'min-w-[132px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
+            <div className={`${narrow ? 'min-w-[118px]' : 'min-w-[140px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
               <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>Tendência 6 h</div>
               <div className={`flex items-center justify-center gap-1.5 ${chipVal} font-black uppercase leading-tight`}>{trendIcon(k.c6?.delta)} {trendTxt}</div>
             </div>
             {rhythm && (
-              <div className={`${narrow ? 'min-w-[120px]' : 'min-w-[150px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={{ ...chipStyle, ...(rhythm.tone === 'bad' ? { background: 'rgba(0,0,0,.35)', border: '1px solid rgba(255,255,255,.6)' } : {}) }}
+              <div className={`${narrow ? 'min-w-[130px]' : 'min-w-[158px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={{ ...chipStyle, ...(rhythm.tone === 'bad' ? { background: 'rgba(0,0,0,.35)', border: '1px solid rgba(255,255,255,.6)' } : {}) }}
                 title="Velocidade do nível (média de 3 h). Régua calibrada em Lajeado nas cheias de set/2026; nas outras cidades é proporcional à distância entre as cotas de atenção e de inundação.">
                 <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>Ritmo do rio</div>
                 <div className={`${chipVal2} font-black uppercase leading-tight`}>{rhythm.label}</div>
@@ -191,42 +191,23 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
               </div>
             )}
             {pctC !== null && (
-              <div className={`${narrow ? 'min-w-[70px]' : 'min-w-[88px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
+              <div className={`${narrow ? 'min-w-[76px]' : 'min-w-[94px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle}>
                 <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>% da cota</div>
                 <div className={`${chipVal} font-black leading-tight tabular-nums`}>{pctC}%</div>
               </div>
             )}
             {miss !== null && (
-              <div className={`${narrow ? 'min-w-[104px]' : 'min-w-[128px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle} title={above ? `${fmt(-miss, 2)} m acima da cota de inundação` : `${fmt(miss, 2)} m para a cota de inundação`}>
+              <div className={`${narrow ? 'min-w-[112px]' : 'min-w-[136px]'} flex flex-col items-center justify-center rounded-[11px] ${chipPad} text-center`} style={chipStyle} title={above ? `${fmt(-miss, 2)} m acima da cota de inundação` : `${fmt(miss, 2)} m para a cota de inundação`}>
                 <div className={`${chipLbl} font-extrabold uppercase tracking-[0.1em] opacity-85`}>{above ? 'Acima da inundação' : 'Faltam p/ inundação'}</div>
                 <div className={`${chipVal} font-black leading-tight tabular-nums`}>{fmt(Math.abs(miss), 2)} m</div>
               </div>
             )}
           </div>
-          {/* Régua até a cota de inundação, com as três cotas de referência */}
-          {typeof fl === 'number' && lvl !== null && (
-            <div className="ml-auto min-w-[220px] max-w-[440px] flex-1 basis-[250px]">
-              {/* Régua colorida pelas faixas (verde normal, amarelo atenção, laranja alerta), traços nas cotas com a cor de cada uma e a guia que se move em branco. A legenda fica embaixo, cada nome sobre a sua marca */}
-              <div className="relative h-2 rounded-full" style={{ background: 'rgba(0,0,0,.28)' }}>
-                {(() => {
-                  const pa = pos(att), pl = pos(alr), pf = pos(fl);
-                  const bands: [number, number, string][] = [[0, pa ?? 100, 'linear-gradient(180deg, #A8F5C4 0%, #5BE08F 45%, #34C26F 100%)'], ...(pa !== null && pl !== null && pf !== null ? [[pa, pl, STATUS_COLORS.atencao], [pl, pf, STATUS_COLORS.alerta], [pf, 100, STATUS_COLORS.inundacao]] as [number, number, string][] : [])];
-                  return <div className="absolute inset-0 overflow-hidden rounded-full">{bands.map(([x0, x1, c], i) => <span key={i} className="absolute inset-y-0" style={{ left: `${x0}%`, width: `${Math.max(0, x1 - x0)}%`, background: c, boxShadow: i === 0 ? 'inset 0 1px 0 rgba(255,255,255,.55)' : 'inset 0 1px 0 rgba(255,255,255,.35)' }} />)}</div>;
-                })()}
-                {[[att, STATUS_COLORS.atencao], [alr, STATUS_COLORS.alerta], [fl, STATUS_COLORS.inundacao]].map(([v, c], i) => { const x = pos(v as number); return x === null ? null : <span key={i} className="absolute -inset-y-[2px] w-[2px] -translate-x-1/2" style={{ left: `${x}%`, background: c as string }} />; })}
-                {pos(lvl) !== null && <span aria-hidden className="absolute -inset-y-[4px] w-[4px] -translate-x-1/2 rounded-full bg-white" style={{ left: `${pos(lvl)}%`, boxShadow: '0 0 0 1.5px rgba(0,0,0,.45), 0 0 8px 2px rgba(255,255,255,.7)' }} />}
-              </div>
-            </div>
-          )}
-        </div>
-        {/* Legenda no rodapé do card: as cotas da régua, cada uma na sua cor */}
-        {typeof fl === 'number' && (
-          <div className={`absolute bottom-1 right-5 flex flex-wrap items-center justify-end gap-x-4 gap-y-0.5 sm:right-6 ${tier === 'tight' ? 'text-[9.5px]' : 'text-[11px]'} font-bold`}>
-            {([['Atenção', att, STATUS_COLORS.atencao], ['Alerta', alr, STATUS_COLORS.alerta], ['Inundação', fl, STATUS_COLORS.inundacao]] as const).map(([name, v, c]) => (
-              <span key={name} className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="h-[10px] w-[3px]" style={{ background: c }} />{name} <span className="font-extrabold">{typeof v === 'number' ? `${fmt(v, 1)} m` : 'N/D'}</span></span>
-            ))}
+          {/* Última coleta no canto direito da faixa, onde sobrava espaço */}
+          <div className="w-full max-w-[280px] xl:justify-self-end" style={{ textShadow: 'none' }}>
+            <RecordingCard count={levels.length} since={fmtDateTime(levels[0].t)} lastT={k.last?.t ?? null} everyMin={collectEvery(levels.map((l) => l.t))} perHour={sparks.perHour} compact={tier !== 'full'} />
           </div>
-        )}
+        </div>
       </section>
 
       {/* Indicadores em linhas: nome e número à esquerda, minigráfico à direita, cada um na sua cor */}
@@ -236,14 +217,15 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
           const full = tier === 'full', tight = tier === 'tight';
           const hint = <T,>(h: T) => (tight ? undefined : h);
           const spark = (el: React.ReactNode) => (full ? el : undefined);
-          const varH = tight ? '[&>div]:h-[56px]' : tier === 'medium' ? '[&>div]:h-[88px]' : '[&>div]:h-[124px]';
-          const perH = tight ? '[&>div]:h-[56px]' : tier === 'medium' ? '[&>div]:h-[72px]' : '[&>div]:h-[84px]';
+          // altura mínima de cada linha de cards (a de antes); o que sobrar da tela é dividido entre as linhas, sem espaço vazio embaixo
+          const varMin = tight ? 56 : tier === 'medium' ? 88 : 124;
+          const perMin = tight ? 56 : tier === 'medium' ? 72 : 84;
           const sz = { large: full, big: !full } as const;
           return (
             <div ref={tilesRef} className={`flex min-h-0 flex-1 flex-col ${tight ? 'gap-2' : 'gap-3'}`}>
-              <div>
+              <div className="flex min-h-0 flex-col" style={{ flexGrow: 2 }}>
                 <div className={`${tight ? 'mb-1' : 'mb-1.5'} text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--hm-muted)]`}>Variação do nível</div>
-                <div className={`grid grid-cols-3 gap-1.5 ${varH}`}>
+                <div className="grid flex-1 auto-rows-fr grid-cols-3 gap-1.5" style={{ minHeight: varMin * 2 + 6 }}>
                   <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c1?.delta)} label="1 hora" value={fmtSigned(k.c1?.delta)} unit="m" color={riseColor(k.c1?.delta, 1)} valueColor={riseColor(k.c1?.delta, 1)} hint={hint(k.c1 ? <FromTo from={k.c1.from} to={k.c1.to} color={riseColor(k.c1.delta, 1)} /> : undefined)}
                     aside={spark(<TileSpark data={sparks.h3} color={riseColor(k.c1?.delta, 1)} note="3 h" />)} />
                   <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={trendIcon(k.c3?.delta)} label="3 horas" value={fmtSigned(k.c3?.delta)} unit="m" color={riseColor(k.c3?.delta, 3)} valueColor={riseColor(k.c3?.delta, 3)} hint={hint(k.c3 ? <FromTo from={k.c3.from} to={k.c3.to} color={riseColor(k.c3.delta, 3)} /> : undefined)}
@@ -257,9 +239,9 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
                   <Stat tile tiny={narrow} {...sz} dense={tight} centerText icon={<ArrowUpRight size={12} />} label="Maior subida" value={k.maxRise ? fmtSigned(k.maxRise.delta) : 'N/D'} unit={k.maxRise ? 'm' : undefined} color={riseColor(k.maxRise?.delta, 1)} valueColor={riseColor(k.maxRise?.delta, 1)} hint={hint(k.maxRise ? `em 1 h · ${fmtDateTime(k.maxRise.t)}` : 'sem subida no período')} />
                 </div>
               </div>
-              <div>
+              <div className="flex min-h-0 flex-col" style={{ flexGrow: full ? 2 : 1 }}>
                 <div className={`${tight ? 'mb-1' : 'mb-1.5'} text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--hm-muted)]`}>No período</div>
-                <div className={`grid grid-cols-3 gap-1.5 ${perH}`}>
+                <div className={`grid flex-1 auto-rows-fr ${full ? 'grid-cols-3' : 'grid-cols-[1fr_1fr_1.4fr]'} gap-1.5`} style={{ minHeight: perMin }}>
                   <Stat tile tiny={narrow} big dense={tight} centerText icon={<Mountain size={12} />} label={`Pico ${days === 1 ? '24 h' : days + ' dias'}`} value={fmt(k.peak?.level)} unit="m" color={levelColor(k.peak?.level, th)} valueColor={levelColor(k.peak?.level, th)} hint={hint(k.peak ? fmtDateTime(k.peak.t) : undefined)} />
                   <Stat tile tiny={narrow} big dense={tight} centerText icon={<ArrowDownRight size={12} />} label="Mínimo" value={fmt(minPt?.level)} unit="m" color={levelColor(minPt?.level, th)} valueColor={levelColor(minPt?.level, th)} hint={hint(minPt ? fmtDateTime(minPt.t) : undefined)} />
                   {!full
@@ -267,14 +249,12 @@ export function FluvioView({ ctx, section = 'agora' }: { ctx: ViewCtx; section?:
                     : <Stat tile tiny={narrow} big centerText icon={<Activity size={12} />} label="Amplitude" value={fmt(amp)} unit="m" color={riseColor(amp, 24)} valueColor={riseColor(amp, 24)} hint="pico − mínimo" />}
                 </div>
                 {full && (
-                  <div className={`mt-1.5 grid grid-cols-2 gap-1.5 ${perH}`}>
+                  <div className="mt-1.5 grid flex-1 auto-rows-fr grid-cols-2 gap-1.5" style={{ minHeight: perMin }}>
                     <Stat tile tiny={narrow} big centerText icon={<Gauge size={12} />} label={toAtt !== null && toAtt < 0 ? 'Acima da atenção' : 'Falta p/ a atenção'} value={toAtt === null ? 'N/D' : fmt(Math.abs(toAtt), 2)} unit={toAtt === null ? undefined : 'm'} color={toAttColor} valueColor={toAttColor} hint={typeof city?.attention_level === 'number' ? `cota ${fmt(city.attention_level, 1)} m` : undefined} />
                     <Stat tile tiny={narrow} big centerText icon={<Clock3 size={12} />} label="Pico há" value={agoTxt(peakAgoH)} color={levelColor(k.peak?.level, th)} valueColor={levelColor(k.peak?.level, th)} hint={k.peak ? `às ${fmtDateTime(k.peak.t).slice(-5)}` : undefined} />
                   </div>
                 )}
               </div>
-              {/* Leituras do período: cartão esticado, com efeito de dados sendo gravados */}
-              <RecordingCard count={levels.length} since={fmtDateTime(levels[0].t)} lastT={k.last?.t ?? null} everyMin={collectEvery(levels.map((l) => l.t))} perHour={sparks.perHour} compact={!full} />
             </div>
           );
         })()}
@@ -321,7 +301,7 @@ function RecordingCard({ count, since, lastT, everyMin, perHour, compact }: { co
   const lastTxt = lastT === null ? 'N/D' : new Date(lastT).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
   const max = Math.max(1, ...perHour);
   return (
-    <div className={`relative mt-auto flex shrink-0 items-center gap-3 overflow-hidden rounded-[10px] border ${compact ? 'px-3 py-1.5' : 'px-3.5 py-2.5'}`}
+    <div className={`relative flex shrink-0 items-center gap-3 overflow-hidden rounded-[11px] border ${compact ? 'min-h-[60px] px-2.5 py-1' : 'min-h-[76px] px-4 py-2'}`}
       style={{ borderColor: 'color-mix(in srgb, var(--c-rain) 45%, var(--hm-line))', background: 'color-mix(in srgb, var(--c-rain) 8%, var(--hm-a))' }}
       title={`${count} leituras guardadas neste período, desde ${since}. As barras mostram quantas leituras chegaram em cada hora; a última é a hora atual.`}>
       <span aria-hidden className="relative flex h-3 w-3 shrink-0">
@@ -329,20 +309,20 @@ function RecordingCard({ count, since, lastT, everyMin, perHour, compact }: { co
         <span className="relative inline-flex h-3 w-3 rounded-full" style={{ background: 'var(--c-rain)' }} />
       </span>
       <div className="min-w-0 leading-tight">
-        <div className="text-[9px] font-extrabold uppercase tracking-[0.1em]" style={{ color: 'var(--c-rain)' }}>Última coleta</div>
-        <b className={`${compact ? 'text-[17px]' : 'text-[22px]'} block font-black tabular-nums leading-tight text-[var(--hm-text)]`}>{lastTxt}</b>
-        <div className="text-[10px] text-[var(--hm-muted)]"><strong className="text-[var(--hm-soft)]">{agoTxt}</strong>{everyMin ? ` · coleta a cada ${everyMin} min` : ''}</div>
+        <div className={`${compact ? 'text-[8.5px]' : 'text-[9.5px]'} font-extrabold uppercase tracking-[0.1em]`} style={{ color: 'var(--c-rain)' }}>Última coleta</div>
+        <b className={`${compact ? 'text-[14px]' : 'text-[19px]'} block font-black tabular-nums leading-tight text-[var(--hm-text)]`}>{lastTxt}</b>
+        <div className={`${compact ? 'text-[9px]' : 'text-[10px]'} whitespace-nowrap text-[var(--hm-muted)]`}><strong className="text-[var(--hm-soft)]">{agoTxt}</strong>{everyMin ? ` · coleta a cada ${everyMin} min` : ''}</div>
       </div>
-      {perHour.length > 1 && (
-        <div aria-hidden className={`relative ml-auto ${compact ? 'h-7' : 'h-10'} w-[44%] min-w-[84px] max-w-[260px]`}>
-          <div className="absolute inset-0 flex items-end gap-[2px]">
-            {perHour.map((v, i) => (
-              <div key={i} className={`flex-1 rounded-t-[2px] ${i === perHour.length - 1 ? 'ca-rec-last' : ''}`} style={{ height: `${Math.max(8, (v / max) * 100)}%`, background: 'var(--c-rain)', opacity: i === perHour.length - 1 ? 1 : 0.55 + 0.4 * (i / perHour.length) }} />
-            ))}
-          </div>
-          <span className="ca-rec-scan absolute bottom-0 top-0 w-[2px] rounded-full" style={{ background: 'var(--c-rain)', boxShadow: '0 0 8px 2px var(--c-rain)' }} />
+      {/* Envio dos dados: a seta sobe para dentro da nuvem em loop e uma barrinha de progresso corre embaixo */}
+      <div aria-hidden className="ml-auto flex shrink-0 flex-col items-center justify-center gap-1">
+        <svg viewBox="0 0 34 24" className={compact ? 'h-[22px] w-[31px]' : 'h-6 w-[34px]'} style={{ overflow: 'visible' }}>
+          <path d="M9 20h16a6 6 0 0 0 .6-11.97A8 8 0 0 0 10.2 7.6 6.2 6.2 0 0 0 9 20z" fill="none" stroke="var(--c-rain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          <g className="ca-rec-arrow" fill="none" stroke="var(--c-rain)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M17 17V8" /><path d="M13.5 11.5 17 8l3.5 3.5" /></g>
+        </svg>
+        <div className="h-[3px] w-[60px] overflow-hidden rounded-full" style={{ background: 'color-mix(in srgb, var(--c-rain) 22%, transparent)' }}>
+          <i className="ca-rec-prog block h-full w-[40%] rounded-full" style={{ background: 'var(--c-rain)' }} />
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -412,8 +392,8 @@ function FloodTile({ above, miss, pct, tone }: { above: boolean; miss: number; p
   return (
     <div ref={boxRef} className={`ca-tile flex min-h-0 min-w-0 flex-col items-center overflow-hidden border-l-[3px] px-2 pb-1.5 text-center ${tall ? 'pt-1.5' : 'pt-1'}`} style={{ borderLeftColor: tone }}>
       {/* Título colado no alto do quadro, como nos outros */}
-      <span className="flex items-center gap-1.5 truncate font-bold uppercase tracking-[0.06em] text-[var(--hm-muted)]" style={{ fontSize: tall ? 'clamp(10.5px,1.5vh,14px)' : '9.5px' }}>
-        <span className="shrink-0" style={{ color: tone }}><Gauge size={12} /></span><span className="truncate">Cota de inundação</span>
+      <span className="relative flex w-full items-center justify-center gap-1.5 truncate px-4 font-bold uppercase tracking-[0.06em] text-[var(--hm-muted)]" style={{ fontSize: tall ? 'clamp(10.5px,1.5vh,14px)' : '9.5px' }}>
+        <span className="absolute left-0 top-1/2 -translate-y-1/2" style={{ color: tone }}><Gauge size={12} /></span><span className="truncate">Cota de inundação</span>
       </span>
       <div className="mt-1 flex min-h-0 flex-1 flex-col items-center justify-start gap-0.5">
         <span className="font-extrabold leading-none tracking-[-0.02em] tabular-nums" style={{ color: tone, fontSize: tall ? 'clamp(24px,4.1vh,52px)' : '20px' }}>

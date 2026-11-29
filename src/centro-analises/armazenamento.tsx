@@ -4,7 +4,7 @@ import { STATUS_COLORS } from '../components/homeTheme';
 import { ViewCtx } from './ctx';
 import { SaudeDadosPanel } from './saude-dados';
 import { daysBetween, fmt, fmtDate, fmtDateTime, fmtInt } from './stats';
-import { COLOR, Empty, Notice, Panel, Pill, Stat, Strip } from './ui';
+import { COLOR, Empty, Notice, Panel, Pill, Stat, Strip, useFillHeight } from './ui';
 
 const ICON: Record<string, React.ReactNode> = {
   river_levels: <Waves size={18} />, river_flow_readings: <Gauge size={18} />, dam_levels: <Droplets size={18} />,
@@ -95,8 +95,10 @@ function InventarioTela({ coverage, maxRows, gMin, gMax, pos }: { coverage: NonN
   const total = ok.reduce((a, r) => a + (r.rows ?? 0), 0);
   const lastAt = ok.map((r) => (r.lastAt ? new Date(r.lastAt).getTime() : 0)).reduce((a, b) => Math.max(a, b), 0);
   const permanent = ok.filter((r) => r.retention === 'permanente').length;
+  // em telas altas o painel ocupa a altura toda (os cartões crescem junto), sem sobrar vazio embaixo
+  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(420, 12);
   return (
-    <div className="inv-root relative overflow-hidden rounded-[20px] border border-[var(--iv-line)] text-[var(--iv-text)]" style={{ background: 'var(--iv-bg)', boxShadow: 'var(--iv-shadow)' }}>
+    <div ref={fillRef} style={{ ['--fh' as string]: `${fillH}px`, background: 'var(--iv-bg)', boxShadow: 'var(--iv-shadow)' }} className="inv-root relative flex flex-col overflow-hidden rounded-[20px] border border-[var(--iv-line)] text-[var(--iv-text)] lg:min-h-[var(--fh)]">
       <style>{INV_CSS}</style>
       <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/3 opacity-[.07]" style={{ background: 'linear-gradient(90deg,transparent,var(--iv-acc),transparent)', animation: 'inv-scan 9s linear infinite' }} />
       <div className="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-3 sm:px-7">
@@ -119,15 +121,15 @@ function InventarioTela({ coverage, maxRows, gMin, gMax, pos }: { coverage: NonN
           <div className="mt-0.5 text-[11px] text-[var(--iv-muted)]">{ok.length} conjuntos · {permanent} permanentes{lastAt > 0 ? ` · última gravação ${new Date(lastAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</div>
         </div>
       </div>
-      <div className="relative grid grid-cols-1 gap-2 border-t border-[var(--iv-line)] bg-[var(--iv-band)] p-3 sm:grid-cols-2 sm:px-5 xl:grid-cols-3">
+      <div className="relative grid flex-1 grid-cols-1 gap-2 border-t border-[var(--iv-line)] bg-[var(--iv-band)] p-3 sm:grid-cols-2 sm:px-5 xl:auto-rows-fr xl:grid-cols-3 xl:gap-3">
         {coverage.map((r, i) => {
           const span = daysBetween(r.firstAt, r.lastAt);
           const keep = r.retention === 'permanente';
           const accent = r.kind === 'medido' ? '#3B9BF0' : '#A78BFA';
           return (
-            <div key={r.table} className="rounded-xl border border-[var(--iv-line)] bg-[var(--iv-card)] px-3 py-2" style={{ borderLeft: `3px solid ${accent}`, animation: `inv-rise .5s cubic-bezier(.2,.7,.2,1) ${0.05 + i * 0.05}s both` }} title={r.note}>
+            <div key={r.table} className="flex flex-col justify-center rounded-xl border border-[var(--iv-line)] bg-[var(--iv-card)] px-3 py-2 xl:px-4" style={{ borderLeft: `3px solid ${accent}`, animation: `inv-rise .5s cubic-bezier(.2,.7,.2,1) ${0.05 + i * 0.05}s both` }} title={r.note}>
               <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-bold text-[var(--iv-text)]">
+                <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-bold text-[var(--iv-text)] xl:text-[clamp(12px,1.7vh,15px)]">
                   <span className="shrink-0" style={{ color: accent }}>{ICON[r.table] ?? <Database size={16} />}</span>
                   <span className="truncate">{r.label}</span>
                 </div>
@@ -136,13 +138,13 @@ function InventarioTela({ coverage, maxRows, gMin, gMax, pos }: { coverage: NonN
               {r.available ? (
                 <>
                   <div className="mt-1 flex items-end justify-between gap-2">
-                    <Counter value={r.rows ?? 0} className="text-[24px] font-black leading-none tabular-nums text-[var(--iv-text)]" />
-                    <div className="text-right text-[10.5px] leading-tight text-[var(--iv-muted)]"><b className="text-[var(--iv-soft)]">{span === null ? 'N/D' : `${fmt(span, 0)} dias`}</b> · {r.kind === 'medido' ? 'medido' : 'previsto'}<br />último {fmtDateTime(r.lastAt)}</div>
+                    <Counter value={r.rows ?? 0} className="text-[24px] font-black leading-none tabular-nums text-[var(--iv-text)] xl:text-[clamp(24px,3.8vh,44px)]" />
+                    <div className="text-right text-[10.5px] xl:text-[clamp(10.5px,1.5vh,13px)] leading-tight text-[var(--iv-muted)]"><b className="text-[var(--iv-soft)]">{span === null ? 'N/D' : `${fmt(span, 0)} dias`}</b> · {r.kind === 'medido' ? 'medido' : 'previsto'}<br />último {fmtDateTime(r.lastAt)}</div>
                   </div>
-                  <div className="relative mt-1.5 h-1.5 rounded-full bg-[var(--iv-track)]" title={`de ${fmtDateTime(r.firstAt)} até ${fmtDateTime(r.lastAt)}`}>
+                  <div className="relative mt-1.5 h-1.5 rounded-full bg-[var(--iv-track)] xl:mt-[1.2vh] xl:h-[clamp(6px,.9vh,10px)]" title={`de ${fmtDateTime(r.firstAt)} até ${fmtDateTime(r.lastAt)}`}>
                     <div className="absolute inset-y-0 origin-left rounded-full" style={{ left: `${pos(r.firstAt)}%`, width: `${Math.max(1.5, pos(r.lastAt) - pos(r.firstAt))}%`, background: accent, animation: 'inv-grow 1.2s ease-out both' }} />
                   </div>
-                  <div className="mt-0.5 flex justify-between text-[9px] font-semibold tabular-nums text-[var(--iv-muted)]"><span>{fmtDate(new Date(gMin).toISOString())}</span><span>{fmt(((r.rows ?? 0) / maxRows) * 100, 0)}% da maior tabela</span><span>{fmtDate(new Date(gMax).toISOString())}</span></div>
+                  <div className="mt-0.5 flex justify-between text-[9px] xl:text-[clamp(9px,1.3vh,12px)] font-semibold tabular-nums text-[var(--iv-muted)]"><span>{fmtDate(new Date(gMin).toISOString())}</span><span>{fmt(((r.rows ?? 0) / maxRows) * 100, 0)}% da maior tabela</span><span>{fmtDate(new Date(gMax).toISOString())}</span></div>
                 </>
               ) : (
                 <div className="mt-2 text-[11.5px] text-[var(--iv-muted)]" title={r.error}>Tabela ainda não criada no banco{r.table === 'rain_forecast_runs' ? ' (aplicar a migração 033)' : ''}.</div>

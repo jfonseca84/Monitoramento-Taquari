@@ -283,9 +283,9 @@ function DamFloodsPanel({ ctx, nowFlows }: { ctx: ViewCtx; nowFlows: DamFlow[] |
   const sumOf = (r: DamFloodRow) => { const vs = DAM_CODES.map((d) => r.cells[d.code].v); return vs.every((v) => v === null) ? null : vs.reduce<number>((a, v) => a + (v ?? 0), 0); };
 
   const Kpi = ({ label, value, unit, hint }: { label: string; value: React.ReactNode; unit?: string; hint?: React.ReactNode }) => (
-    <div className="ca-tile px-4 py-3.5">
+    <div className="ca-tile flex flex-col items-center justify-center px-4 py-3.5 text-center">
       <div className="text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-[var(--hm-muted)]">{label}</div>
-      <div className="mt-1 flex items-baseline gap-1.5"><span className="text-[30px] font-extrabold leading-none tracking-[-0.02em] tabular-nums text-[var(--hm-text)]">{value}</span>{unit && <span className="text-[14px] font-bold text-[var(--hm-muted)]">{unit}</span>}</div>
+      <div className="mt-1 flex items-baseline justify-center gap-1.5"><span className="text-[30px] font-extrabold leading-none tracking-[-0.02em] tabular-nums text-[var(--hm-text)]">{value}</span>{unit && <span className="text-[14px] font-bold text-[var(--hm-muted)]">{unit}</span>}</div>
       {hint && <div className="mt-1.5 text-[12.5px] leading-snug text-[var(--hm-muted)]">{hint}</div>}
     </div>
   );
@@ -420,6 +420,8 @@ function FlowPanel({ ctx }: { ctx: ViewCtx }) {
   const last = data[data.length - 1];
   const peak = data.reduce<{ t: number; flow: number } | null>((m, p) => (!m || p.flow > m.flow ? p : m), null);
   const riverColor = STATUS_COLORS[(city?.status_level || 'normal') as keyof typeof STATUS_COLORS] ?? STATUS_COLORS.normal; // cor da situação do rio na cidade
+  // o gráfico usa o que sobra da tela (telas altas não ficam com vazio embaixo)
+  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(220, 34);
   return (
     <Panel accent={COLOR.level} kicker="Vazão do rio" title={city ? `em ${city.name}` : 'na estação'} subtitle="Volume de água que passa pela estação, medido pela telemetria da ANA. Nem todas as estações medem vazão."
       right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
@@ -433,7 +435,7 @@ function FlowPanel({ ctx }: { ctx: ViewCtx }) {
             <Stat tile label="Máxima no período" value={peak ? fmtInt(Math.round(peak.flow)) : 'N/D'} unit="m³/s" color={riverColor} hint={peak ? fmtDateTime(peak.t) : undefined}
               aside={<TileChart data={data.map((p) => ({ t: p.t, v: p.flow }))} color={riverColor} title="Vazão no período" />} />
           </div>
-          <FlowChart data={data} />
+          <div ref={fillRef}><FlowChart data={data} height={Math.min(900, Math.max(220, fillH))} /></div>
         </>
       )}
     </Panel>
@@ -451,8 +453,7 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
   const soilPct = (i: number) => { const v = last?.s[i]; const all = rows.map((r) => r.s[i]).filter((x): x is number => x != null); return v != null && all.length > 24 ? (all.filter((x) => x < v).length / all.length) * 100 : null; };
   const soilState = pctColor(Math.max(0, ...[0, 1, 2, 3].map((i) => soilPct(i) ?? 0)));
   // não tem nada embaixo: o gráfico usa o que sobra da tela depois dos indicadores e da legenda (sem rolagem)
-  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(260, 0);
-  const chartH = Math.min(320, Math.max(150, fillH - 176));
+  const [fillRef, fillH] = useFillHeight<HTMLDivElement>(220, 34);
   return (
     <Panel accent={COLOR.level} kicker="Umidade do solo" title={city ? `em ${city.name}` : 'na estação'} subtitle="Quanto mais úmido o solo, mais da chuva escorre para o rio. Quatro profundidades, da superfície (clara) ao fundo (escura)."
       right={<span className="hidden xl:inline-block">{ctx.periodControl}</span>}>
@@ -460,14 +461,14 @@ function SoilPanel({ ctx }: { ctx: ViewCtx }) {
       {station && rows.length < 2 && <Empty>Sem leituras de solo guardadas no período{!station.full ? ' (a janela reduzida das rotas antigas não traz o solo)' : ''}.</Empty>}
       {rows.length >= 2 && (
         <>
-          <div ref={fillRef} className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
+          <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2.5 md:grid-cols-4">
             {SOIL_LABELS.map((label, i) => (
               <Stat tile key={label} label={label} value={last?.s[i] != null ? fmt(last.s[i] as number, 0) : 'N/D'} unit="%" color={soilState}
                 aside={<TileChart data={rows.map((r) => ({ t: r.t, v: r.s[i] }))} color={soilState} title={`Umidade a ${label} no período`} />} />
             ))}
           </div>
           <Legend items={SOIL_LABELS.map((l, i) => ({ label: l, color: SOIL_RAMP[i] }))} />
-          <SoilChart data={rows} />
+          <div ref={fillRef}><SoilChart data={rows} height={Math.min(900, Math.max(220, fillH))} /></div>
         </>
       )}
     </Panel>

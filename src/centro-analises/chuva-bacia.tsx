@@ -18,7 +18,7 @@ const dmy = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('pt-
 export function ChuvaBaciaPanel() {
   // espaço até o fim da tela a partir daqui: o gráfico usa o que sobra depois dos indicadores e da legenda (a lista de chuvas fica abaixo, rolando)
   const [fillRef, fillH] = useFillHeight<HTMLDivElement>(260, 0);
-  const chartH = Math.min(285, Math.max(170, fillH - 150));
+  const chartH = Math.min(fillH > 560 ? 345 : 285, Math.max(170, fillH - 150));
   const hist = useLoad<BasinRainHistory>(() => fetchBasinRainHistory(), []);
   const now = useLoad<BasinRain>(() => fetchBasinRain(), []);
   const events = useLoad<FloodDTO[]>(() => fetch('/api/flood-history').then((r) => (r.ok ? r.json() : null)).then((d) => (d && Array.isArray(d.events) ? d.events : null)).catch(() => null), []);
