@@ -10,6 +10,8 @@ interface UpstreamRiseCardProps {
   changes: Record<string, HourChange>;
   /** Inclui as barragens do rio das Antas (acima de Lajeado) no rodízio do card */
   showDams?: boolean;
+  /** Mostra o nome do rio de cada estação no título (usado em Porto Alegre, onde chegam vários rios) */
+  showRiver?: boolean;
 }
 
 const DAM_COLORS: Record<string, string> = { normal: '#7DCB9A', elevada: '#F2A65A', muito_elevada: '#F27A6B', indisponivel: '#A9BBD3' };
@@ -19,7 +21,7 @@ const SWAP_MS = 3200;
 
 // Card dos rios acima: troca sozinho de estação mostrando quanto o nível dela variou na última hora (mesma regra do topo, do menu e da tabela).
 // Estação sem leitura na última hora mostra "sem leitura" (nunca uma variação velha). Pausa com o mouse em cima ou com o foco.
-export const UpstreamRiseCard: React.FC<UpstreamRiseCardProps> = ({ stations, changes, showDams = false }) => {
+export const UpstreamRiseCard: React.FC<UpstreamRiseCardProps> = ({ stations, changes, showDams = false, showRiver = false }) => {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const [dams, setDams] = useState<DamFlow[]>([]);
@@ -64,7 +66,7 @@ export const UpstreamRiseCard: React.FC<UpstreamRiseCardProps> = ({ stations, ch
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      <div className="max-w-full whitespace-nowrap text-[9px] font-extrabold uppercase tracking-[0.03em] leading-tight text-[#9FB3CC]" data-testid="upstream-title">{dam ? 'Barragens' : 'Rios acima'}</div>
+      <div className="max-w-full whitespace-nowrap text-[9px] font-extrabold uppercase tracking-[0.03em] leading-tight text-[#9FB3CC]" data-testid="upstream-title">{dam ? 'Barragens' : showRiver && c.river ? c.river.replace(/\s*\(.*\)\s*$/, '') : 'Rios acima'}</div>
       <div key={dam ? `dam-${dam.stationCode}` : c.id} className="hm-swap flex flex-col items-center gap-0.5 w-full min-h-[44px]" data-testid="upstream-rise">
         <span className="text-[18px] [@media(max-height:820px)_and_(min-width:640px)]:text-[16px] font-extrabold leading-tight max-w-full truncate notranslate" translate="no">{dam ? 'Saída das barragens' : c.name}</span>
         {dam ? (

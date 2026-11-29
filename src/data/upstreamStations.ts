@@ -15,5 +15,8 @@ export const UPSTREAM_STATIONS: Record<string, string[]> = {
   encantado: ['mucum', 'santatereza', 'passocarreiro'],
   mucum: ['santatereza', 'passocarreiro'],
   santatereza: ['linhajosejulio', 'passotainhas'],
-  barradofao: ['forqueta']
+  barradofao: ['forqueta'],
+  // Porto Alegre (Guaíba): os rios que chegam até ele, dois pontos acima por rio (o mais perto primeiro):
+  // Jacuí, Taquari (que deságua no Jacuí), Caí, Sinos e Gravataí
+  portoalegre: ['riopardo', 'cachoeiradosul', 'taquari', 'estrela', 'saosebastiaodocai', 'feliz', 'saoleopoldo', 'taquara', 'gravatai']
 };

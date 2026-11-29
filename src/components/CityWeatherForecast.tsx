@@ -4,6 +4,7 @@ import { City } from '../types';
 import { fetchWeatherForecast, fetchLatestWeatherReading, fetchWeatherBundle, fetchWeatherModels, WeatherModelsBundle, WeatherForecastRow, WeatherReadingRow } from '../lib/supabase';
 import { Loader2, CloudRain, CloudDrizzle, Cloud, CloudSun, CloudMoon, Sun, Moon, Droplet, History, CalendarDays, Clock, Mountain, Sprout, TrendingUp, TrendingDown, Minus, LucideIcon } from 'lucide-react';
 import { SECTION_PAD, basinOfCity } from './homeTheme';
+import { WeatherDaySwitcher, WdRainBox, WdDay } from './WeatherDaySwitcher';
 import { buildForecastOutlook, trendOfRate, ModelsInput } from '../lib/forecastOutlook';
 import { fetchHeadwaterRain, fetchBasinRain, BasinRain, HeadwaterRainSummary } from '../data/headwaterRainData';
 
@@ -132,6 +133,7 @@ const compactMm = (v: number) => (!(v > 0) ? '0 mm' : v < 1 ? '<1 mm' : `${v < 1
 
 const HEADWATER_SLIDES_MAX = 10; // faixa de cidades abaixo do cartão: até 10 cabeceiras, as de situação mais séria primeiro e depois as com mais chuva em 24 h
 const HEADWATER_SLIDE_MS = 6000;
+const BASIN_SLIDE_MS = 10000; // a chuva na bacia é o foco do quadro: fica 10 s e volta depois de cada cabeceira
 
 // Aviso de chuva forte no cartão pequeno (referência: níveis de aviso de chuva intensa do INMET): 0 = normal, 1 = atenção (laranja), 2 = alerta (vermelho)
 const RAIN_ALERT = {
@@ -152,10 +154,8 @@ const LEVEL_NAME = ['', 'Atenção: chuva forte', 'Alerta: chuva muito forte'];
 type BoxItem = HeadwaterRainSummary & { basin?: boolean; n50?: number; nStations?: number; levels?: [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2] };
 const basinSlideOf = (b: BasinRain | null): BoxItem | null => {
   if (!b || (b.avg1h === null && b.avg24h === null && b.avgForecast72h === null)) return null;
-  // só entra na troca quando há chuva de verdade na bacia
-  if (!((b.avg24h ?? 0) >= 5 || (b.avg1h ?? 0) >= 0.5 || (b.avgForecast72h ?? 0) >= 10)) return null;
   return {
-    cityId: 'bacia', slug: 'bacia', name: 'Bacia · média', latitude: 0, longitude: 0, rain1h: b.avg1h, rain24h: b.avg24h, rain72h: null, forecast72h: b.avgForecast72h,
+    cityId: 'bacia', slug: 'bacia', name: 'Chuva na bacia', latitude: 0, longitude: 0, rain1h: b.avg1h, rain24h: b.avg24h, rain72h: null, forecast72h: b.avgForecast72h,
     measured: true, recordedAt: null, basin: true, n50: b.n50, nStations: b.stations, levels: [b.level1h, b.level24h, b.level72h]
   };
 };
@@ -200,14 +200,16 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
     [hwRain]
   );
   const basin = useMemo(() => basinSlideOf(basinRain), [basinRain]);
-  const boxSlides = useMemo<BoxItem[]>(() => (basin ? [basin, ...rainySlides] : rainySlides), [basin, rainySlides]);
+  // Sequência: bacia (10 s) → cabeceira (6 s) → bacia → próxima cabeceira… A bacia aparece sempre, chova ou não; sem cabeceiras com chuva, fica só ela
+  const boxSlides = useMemo<BoxItem[]>(() => (basin ? (rainySlides.length ? rainySlides.flatMap((h) => [basin, h]) : [basin]) : rainySlides), [basin, rainySlides]);
   const slideCount = 1; // o cartão fica sempre na cidade escolhida (Lajeado); as cabeceiras trocam na caixa abaixo
   useEffect(() => {
     if (!compact || boxSlides.length < 2 || paused) return;
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const t = setInterval(() => setSlide((x) => x + 1), HEADWATER_SLIDE_MS);
-    return () => clearInterval(t);
-  }, [compact, boxSlides.length, paused]);
+    const cur = boxSlides[slide % boxSlides.length];
+    const t = setTimeout(() => setSlide((x) => x + 1), cur?.basin ? BASIN_SLIDE_MS : HEADWATER_SLIDE_MS);
+    return () => clearTimeout(t);
+  }, [compact, boxSlides, paused, slide]);
   // Chaves já carregadas: a cada batida de atualização a tela NÃO é limpa (só troca o dado quando a busca devolve algo)
   const headLoadedKey = useRef('');
   const modelsLoadedKey = useRef('');
@@ -538,44 +540,42 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
       : [];
     const boxItem: BoxItem | null = boxSlides.length > 0 ? boxSlides[slide % boxSlides.length] : null;
     const marquee = boxItem ? (
-      <div
-        role="group"
-        aria-label="Chuva nas cabeceiras: agora, 24 horas e previsão de 72 horas"
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
-        className="absolute left-0 top-full mt-1.5 hidden w-full overflow-hidden rounded-md border border-[var(--hm-line)] bg-[var(--hm-b)] text-center shadow-[0_2px_10px_rgba(15,23,32,0.12)] md:block"
-      >
+      <div className="absolute left-0 top-full mt-1.5 hidden w-full md:block">
         {(() => {
           const h = boxItem;
-          const levelOf = (n: number | null, kind: 'hour' | 'day' | 'd72') => (h.basin && h.levels ? h.levels[kind === 'hour' ? 0 : kind === 'day' ? 1 : 2] : rainLevel(n, kind));
-          const lv = (n: number | null, kind: 'hour' | 'day' | 'd72') => (levelOf(n, kind) === 2 ? 'text-[#C0392B]' : levelOf(n, kind) === 1 ? 'text-[#D9770A]' : '');
-          const val = (n: number | null) => (typeof n === 'number' && isFinite(n) ? compactMm(n) : 'N/D');
+          const levelOf = (n: number | null, kind: 'hour' | 'day' | 'd72'): 0 | 1 | 2 => (h.basin && h.levels ? h.levels[kind === 'hour' ? 0 : kind === 'day' ? 1 : 2] : rainLevel(n, kind)) as 0 | 1 | 2;
+          const val = (n: number | null) => (typeof n === 'number' && isFinite(n) ? compactMm(n).replace(' mm', '') : 'N/D');
           const Icon = conditionFor(h.rain1h ?? 0, 0).Icon;
+          const cols = ([['Agora', h.rain1h, 'hour'], ['24 h', h.rain24h, 'day'], ['72 h', h.forecast72h, 'd72']] as [string, number | null, 'hour' | 'day' | 'd72'][]).map(([label, v, kind]) => ({ label, value: val(v), level: levelOf(v, kind) }));
           return (
-            <>
-              {/* Modelo 2: nome com o ícone ao lado e três colunas iguais (agora, 24 h e 72 h), no mesmo desenho do cartão de cima */}
-              <div className={`flex items-center justify-center gap-1 border-b border-[var(--hm-line)] px-2 py-[3px] text-[9.5px] font-extrabold uppercase leading-none tracking-[0.05em] min-[1700px]:text-[10.5px] bg-[var(--hm-sel-bg)] text-[var(--hm-sel-text)]`} title={h.name}>
-                <Icon className={`h-[12px] w-[12px] shrink-0 text-[var(--hm-sel-text)]`} strokeWidth={1.6} />
-                <span className="truncate">{h.basin ? `Bacia · média de ${h.nStations}` : h.name.split(' / ')[0]}</span>
-              </div>
-              <div className="grid grid-cols-3">
-                {([['Agora', h.rain1h, 'hour'], ['24 h', h.rain24h, 'day'], ['72 h', h.forecast72h, 'd72']] as [string, number | null, 'hour' | 'day' | 'd72'][]).map(([label, v, kind], i) => (
-                  <div key={label} className={`px-0.5 pb-1.5 pt-1 text-center ${i > 0 ? 'border-l border-[var(--hm-line)]' : ''}`}>
-                    <span className="block text-[9px] font-semibold uppercase leading-none tracking-wide text-[var(--hm-muted)] min-[1700px]:text-[10px]">{label}</span>
-                    <b className={`mt-[3px] block text-[13px] font-extrabold leading-none min-[1700px]:text-[14.5px] ${lv(v, kind)}`}>
-                      {val(v).replace(' mm', '')}
-                      {val(v) !== 'N/D' && <span className="ml-px text-[8.5px] font-bold min-[1700px]:text-[9.5px]"> mm</span>}
-                    </b>
-                  </div>
-                ))}
-              </div>
-            </>
+            <WdRainBox
+              name={h.basin ? 'Chuva na bacia' : h.name.split(' / ')[0]}
+              icon={<Icon strokeWidth={1.8} aria-hidden />}
+              cols={cols}
+              ariaLabel="Chuva nas cabeceiras: agora, 24 horas e previsão de 72 horas"
+              onEnter={() => setPaused(true)}
+              onLeave={() => setPaused(false)}
+            />
           );
         })()}
       </div>
     ) : null;
+    // Computador: card com troca animada entre os dias (fundo branco). Celular: mantém o card antigo, em pé
+    const switcherDays: WdDay[] = few.map((d, i) => {
+      const c = dayCondition(d);
+      const rain = c.label.startsWith('Chuva');
+      // cor pela chuva do dia, com os mesmos níveis de aviso do site: 100 mm ou mais = vermelho (alerta), 50 mm ou mais = amarelo (atenção)
+      const lvl = rainLevel(d.rainSumMm, 'day');
+      const sky: WdDay['sky'] = lvl === 2 ? 'extreme' : lvl === 1 ? 'heavy' : c.label === 'Chuva forte' ? 'storm' : rain ? 'rain' : c.label === 'Nublado' ? 'cloudy' : 'clear';
+      const icon: WdDay['icon'] = rain ? 'rain' : c.label === 'Nublado' ? 'cloud' : 'sun';
+      const detail = d.maxTemp !== null || d.minTemp !== null ? `Máx. ${fmtTemp(d.maxTemp)} · Mín. ${fmtTemp(d.minTemp)}` : '';
+      return { key: d.dateKey, tab: dayName(d, i), day: `${dayName(d, i)} · ${d.dateLabel}`, value: compactMm(d.rainSumMm).replace(' mm', ''), cond: c.label, sky, icon, detail };
+    });
     return (
       <div className="relative">
+      <div className="hidden w-[204px] min-[1500px]:w-[236px] min-[1700px]:w-[276px] md:block">
+        <WeatherDaySwitcher place={title} days={switcherDays} />
+      </div>
       <div
         role="group"
         aria-label={hw ? `Chuva na cabeceira ${hw.name}` : 'Previsão dos próximos dias'}
@@ -583,7 +583,7 @@ export const CityWeatherForecast: React.FC<CityWeatherForecastProps> = ({ select
         onMouseLeave={() => setPaused(false)}
         onFocus={() => setPaused(true)}
         onBlur={() => setPaused(false)}
-        className="relative w-[72px] md:w-[236px] min-[1700px]:w-[276px] overflow-hidden rounded-md min-[1700px]:rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]"
+        className="relative w-[72px] md:hidden overflow-hidden rounded-md border border-[var(--hm-line)] bg-[var(--hm-b)] shadow-[0_2px_10px_rgba(15,23,32,0.12)]"
       >
         <div className="flex items-center justify-center border-b border-[var(--hm-line)] bg-[var(--hm-b)] px-1.5 py-[3px] text-[8.5px] font-extrabold uppercase tracking-[0.06em] text-[var(--hm-text)] min-[1700px]:text-[9.5px]">
           <span className="min-w-0 truncate" title={title}>{title}</span>

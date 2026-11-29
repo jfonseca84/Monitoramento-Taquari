@@ -385,7 +385,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
             ) : null}
           </div>
         </div>
-          {upstreamStations.length > 0 && <UpstreamRiseCard stations={upstreamStations} changes={upstreamChanges} showDams={DAMS_ABOVE.includes(selectedCity.slug)} />}
+          {upstreamStations.length > 0 && <UpstreamRiseCard stations={upstreamStations} changes={upstreamChanges} showDams={DAMS_ABOVE.includes(selectedCity.slug)} showRiver={selectedCity.slug === 'portoalegre'} />}
         </div>
 
         <div className={`text-[15px] [@media(min-width:640px)_and_(min-height:821px)]:-mt-3 ${MUTED}`}>
