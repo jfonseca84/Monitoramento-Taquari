@@ -38,6 +38,7 @@ import { LocationPrompt } from './components/LocationPrompt';
 import { InstallPrompt } from './components/InstallPrompt';
 import { AdminAlertasPage } from './components/AdminAlertasPage';
 import { HelpRequestMapPage } from './components/HelpRequestMapPage';
+import { PainelChamadosPage, lerTokenPainel } from './components/PainelChamadosPage';
 import { PushAlertsPanel, PushAutoPrompt } from './components/PushAlertsPanel';
 import { HelpRequestPanel } from './components/HelpRequestPanel';
 import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
@@ -294,7 +295,7 @@ export default function App() {
   const urlSynced = useRef(false);
   useEffect(() => {
     if (!selectedCity || isAdminOpen || notFound || typeof window === 'undefined') return;
-    if (new URLSearchParams(window.location.search).has('pedido')) return; // página do pedido de ajuda: não mexe no endereço
+    if (new URLSearchParams(window.location.search).has('pedido') || new URLSearchParams(window.location.search).has('painel') || /painel=/.test(window.location.hash)) return; // páginas do pedido e do painel de chamados: não mexe no endereço
     const current = decodeURIComponent(window.location.pathname).replace(/\/+$/, '') || '/';
     if (isAdminPath(current)) return;
     const path = buildPath(activeTab, selectedCity, basin);
@@ -473,6 +474,9 @@ export default function App() {
   // Nova guia aberta pelo painel: local de um pedido de ajuda (mapa + rio na região)
   const pedidoId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('pedido') : null;
   if (pedidoId) return <HelpRequestMapPage id={pedidoId} cities={cities} />;
+  // Painel de chamados em tempo real: link de visualização (#painel=código) ou administrador logado (/?painel)
+  const painelToken = lerTokenPainel();
+  if (painelToken || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('painel'))) return <PainelChamadosPage token={painelToken} cities={cities} />;
 
   if (!selectedCity) {
     return (
@@ -522,7 +526,7 @@ export default function App() {
       {/* MAIN CONTENT CANVAS */}
       <main
         className={
-          isHomeLayout || centroNovo
+          isHomeLayout || centroNovo || (activeTab === 'alertas' && centroLiberado)
             ? 'w-full flex-1 min-w-0'
             : 'max-w-[1600px] w-full mx-auto px-2.5 sm:px-4 lg:px-8 py-4 sm:py-6 flex-1 min-w-0'
         }
@@ -706,7 +710,7 @@ export default function App() {
             />
           </EditableComponent>
         ) : activeTab === 'alertas' && centroLiberado ? (
-          <AdminAlertasPage />
+          <AdminAlertasPage cities={cities} />
         ) : activeTab === 'alertas' || activeTab === 'receber-alertas' ? (
           <EditableComponent id="risk_alert_signup_module_2" name="Módulo Cadastro de Alertas" type="module">
             <RiskAlertSignup cities={cities} />

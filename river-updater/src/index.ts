@@ -20,6 +20,7 @@ import { RainRadarService } from './services/rain-radar.service.js';
 import { AlertService } from './services/alert.service.js';
 import { PushService } from './services/push.service.js';
 import { HelpService } from './services/help.service.js';
+import { PainelService } from './services/painel.service.js';
 import { AppStatsService } from './services/app-stats.service.js';
 import { MonitorService } from './services/monitor.service.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
@@ -238,7 +239,7 @@ function startHttpServer() {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe' || pathname === '/api/help/request' || pathname === '/api/app/ping' || pathname === '/api/admin/help/update' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe'))) {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe' || pathname === '/api/help/request' || pathname === '/api/app/ping' || pathname === '/api/admin/help/update' || pathname === '/api/admin/painel/links' || pathname === '/api/admin/painel/links/revoke' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe'))) {
       res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Allow: 'GET, HEAD, OPTIONS' });
       res.end(JSON.stringify({ error: 'Método não permitido' }));
       return;
@@ -417,7 +418,23 @@ function startHttpServer() {
       })();
       return;
     }
-    if (pathname.startsWith('/api/admin/') && (pathname === '/api/admin/help' || pathname === '/api/admin/stats' || pathname === '/api/admin/help/update' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe')) {
+    // Painel de chamados só para visualização: o código do link vai no cabeçalho (nunca na URL, para não ficar em registros). Só lê.
+    if (pathname === '/api/painel' && req.method === 'GET') {
+      void (async () => {
+        const noStore = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+        try {
+          const out = await PainelService.view(String(req.headers['x-painel-token'] || ''));
+          if (!out) { res.writeHead(401, noStore); res.end(JSON.stringify({ error: 'Link inválido, desativado ou vencido' })); return; }
+          res.writeHead(200, noStore);
+          res.end(JSON.stringify(out));
+        } catch {
+          res.writeHead(500, noStore);
+          res.end(JSON.stringify({ error: 'Erro ao processar' }));
+        }
+      })();
+      return;
+    }
+    if (pathname.startsWith('/api/admin/') && (pathname === '/api/admin/help' || pathname === '/api/admin/stats' || pathname === '/api/admin/help/update' || pathname === '/api/admin/painel/links' || pathname === '/api/admin/painel/links/revoke' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe')) {
       void (async () => {
         const noStore = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
         const send = (status: number, data: unknown) => { res.writeHead(status, noStore); res.end(JSON.stringify(data)); };
@@ -427,6 +444,10 @@ function startHttpServer() {
             send(200, await AppStatsService.summary());
             return;
           }
+          if (pathname === '/api/admin/painel/links' && req.method === 'GET') {
+            send(200, { links: await PainelService.listLinks() });
+            return;
+          }
           if (pathname === '/api/admin/help' && req.method === 'GET') {
             send(200, { requests: await HelpService.list(parsedUrl.searchParams.get('status') || undefined), push: PushService.isEnabled() });
             return;
@@ -434,7 +455,11 @@ function startHttpServer() {
           if (req.method !== 'POST') { send(405, { error: 'Método não permitido' }); return; }
           const input = await readJsonBody(req, res, 4096);
           if (input === null) return;
-          if (pathname === '/api/admin/help/update') send(200, { ok: await HelpService.update(input?.id, { status: input?.status, notes: input?.notes }) });
+          if (pathname === '/api/admin/painel/links') {
+            const r = await PainelService.createLink(input);
+            if ('error' in r) send(400, { error: r.error }); else send(200, r);
+          } else if (pathname === '/api/admin/painel/links/revoke') send(200, { ok: await PainelService.revoke(input?.id) });
+          else if (pathname === '/api/admin/help/update') send(200, { ok: await HelpService.update(input?.id, { status: input?.status, notes: input?.notes }) });
           else if (pathname === '/api/admin/push/subscribe') {
             const r = await PushService.subscribe(input, true);
             if ('error' in r) send(r.status, { error: r.error }); else send(200, { ok: true });

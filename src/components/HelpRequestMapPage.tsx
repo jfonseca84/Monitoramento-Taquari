@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
+import React, { useEffect, useMemo, useState } from 'react';
+import { HelpRow, aparelho } from './HelpRequestsAdmin';
+import { ChamadosMapa } from './ChamadosMapa';
 import { ExternalLink, Loader2, MessageCircle, Phone } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { City, LevelStatus } from '../types';
@@ -7,13 +8,6 @@ import { STATUS_COLORS, STATUS_LABELS } from './homeTheme';
 
 // Página (nova guia) com o local de um pedido de ajuda: mapa com ruas, dados da pessoa e a situação do rio na região.
 // Abre por /?pedido=<id>. Só funciona com o administrador logado (a lista vem de /api/admin/help).
-
-interface HelpRow {
-  id: string; protocol: string; name: string; whatsapp: string; message: string | null;
-  latitude: number | null; longitude: number | null; accuracy_m: number | null; address_text: string | null;
-  city_slug: string | null; status: string; notes: string | null; created_at: string;
-}
-
 const STATUS_PEDIDO: Record<string, string> = {
   novo: 'Novo', em_contato: 'Em contato', encaminhado: 'Encaminhado', resolvido: 'Resolvido', descartado: 'Descartado'
 };
@@ -34,11 +28,10 @@ const m2 = (v: number | null): string => (v === null ? '—' : `${v.toFixed(2).r
 
 export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ id, cities }) => {
   const [row, setRow] = useState<HelpRow | null>(null);
+  const [all, setAll] = useState<HelpRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [elev, setElev] = useState<number | null>(null);
-  const mapEl = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
 
   useEffect(() => {
     document.title = 'Pedido de ajuda · Nível Taquari';
@@ -51,7 +44,7 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
         if (!res.ok) { if (!off) setError('Não foi possível carregar o pedido agora.'); return; }
         const j = await res.json();
         const found = (j.requests as HelpRow[]).find((r) => r.id === id) ?? null;
-        if (!off) { setRow(found); if (!found) setError('Pedido não encontrado (pode ter sido apagado).'); }
+        if (!off) { setAll(j.requests as HelpRow[]); setRow(found); if (!found) setError('Pedido não encontrado (pode ter sido apagado).'); }
       } catch {
         if (!off) setError('Sem conexão com o servidor.');
       } finally {
@@ -84,39 +77,6 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
     return () => { off = true; };
   }, [pos?.[0], pos?.[1]]);
 
-  // Mapa
-  useEffect(() => {
-    if (!pos || !mapEl.current) return;
-    const map = L.map(mapEl.current, { zoomControl: true }).setView(pos, 16);
-    mapRef.current = map;
-    const ruas = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
-    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' });
-    ruas.addTo(map);
-    L.control.layers({ 'Ruas': ruas, 'Satélite': sat }).addTo(map);
-    if (row?.accuracy_m) L.circle(pos, { radius: row.accuracy_m, color: '#2563eb', weight: 1, fillOpacity: 0.12 }).addTo(map);
-    L.marker(pos, {
-      icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: '<div style="width:26px;height:26px;border-radius:50%;background:#dc2626;border:3px solid #fff;box-shadow:0 0 0 3px rgba(220,38,38,.45)"></div>' })
-    }).addTo(map).bindTooltip(row?.name ?? 'Pedido', { permanent: true, direction: 'top', offset: [0, -14] });
-    return () => { map.remove(); mapRef.current = null; };
-  }, [pos?.[0], pos?.[1], row?.accuracy_m]);
-
-  // Estações no mapa
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !pos) return;
-    const layer = L.layerGroup().addTo(map);
-    const bounds = L.latLngBounds([pos]);
-    near.forEach(({ c }) => {
-      const st: LevelStatus = c.status_level ?? 'normal';
-      const p: [number, number] = [c.latitude, c.longitude];
-      bounds.extend(p);
-      L.circleMarker(p, { radius: 9, color: '#fff', weight: 2, fillColor: STATUS_COLORS[st], fillOpacity: 1 })
-        .addTo(layer)
-        .bindTooltip(`${c.name}: ${c.current_level !== undefined ? m2(c.current_level) : 'sem leitura'}`, { direction: 'top' });
-    });
-    if (near.length) map.fitBounds(bounds.pad(0.25), { maxZoom: 16 });
-    return () => { layer.remove(); };
-  }, [near, pos?.[0], pos?.[1]]);
 
   if (loading) return <div className="flex min-h-screen items-center justify-center bg-[#0B132B] text-slate-300"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Carregando pedido…</div>;
   if (error || !row) return <div className="flex min-h-screen items-center justify-center bg-[#0B132B] p-6 text-center text-slate-200">{error ?? 'Pedido não encontrado.'}</div>;
@@ -133,8 +93,19 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
           <span className="text-xs font-bold tracking-wider text-slate-300">#{row.protocol}</span>
         </div>
         <h1 className="m-0 text-xl font-black">{row.name}</h1>
-        <div className="mt-0.5 text-sm text-slate-300">{fmtPhone(row.whatsapp)}</div>
-        <div className="text-xs text-slate-400">Pedido feito em {new Date(row.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</div>
+        <a href={`tel:+${row.whatsapp}`} className="mt-0.5 block text-[18px] font-extrabold tabular-nums text-cyan-300 no-underline">{fmtPhone(row.whatsapp)}</a>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-2">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Pedido feito</div>
+            <div className="mt-0.5 text-[15px] font-black leading-snug text-white">{new Date(row.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')}</div>
+            <div className="text-[11px] font-semibold text-amber-300">há {Math.max(1, Math.round((Date.now() - new Date(row.created_at).getTime()) / 60000))} min</div>
+          </div>
+          <div className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-2">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Aparelho</div>
+            <div className="mt-0.5 text-[15px] font-black leading-snug text-white">{aparelho(row.user_agent)}</div>
+            <div className="text-[11px] font-semibold text-slate-400">{(row.mesmo_telefone ?? 1) > 1 ? `${row.mesmo_telefone} pedidos deste telefone` : 'primeiro pedido'}</div>
+          </div>
+        </div>
 
         <div className="mt-3 flex flex-wrap gap-2">
           <a href={`tel:+${row.whatsapp}`} className={`${btn} border border-slate-600 bg-slate-800`}><Phone className="h-3.5 w-3.5" />Ligar</a>
@@ -190,7 +161,7 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
       </aside>
 
       <div className="relative min-h-[60vh] flex-1">
-        {pos ? <div ref={mapEl} className="absolute inset-0" /> : <div className="flex h-full items-center justify-center p-6 text-slate-400">Sem localização para mostrar no mapa.</div>}
+        {pos ? <ChamadosMapa rows={all} cities={cities} focusId={id} className="absolute inset-0" /> : <div className="flex h-full items-center justify-center p-6 text-slate-400">Sem localização para mostrar no mapa.</div>}
       </div>
     </div>
   );

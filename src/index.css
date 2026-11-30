@@ -503,3 +503,23 @@ html:not(.light) .hm-menu-inv {
 
 /* Faixa de cidades que passa sozinha (chuva nas cabeceiras, cabeçalho da página inicial) */
 @keyframes nrt-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+/* Mapas da Central de chamados: onda vermelha do pedido de ajuda e régua do rio */
+.nrt-pulse-wrap, .nrt-regua-wrap { background: transparent; border: 0; }
+.nrt-pulse { position: relative; }
+.nrt-pulse i { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgba(239,68,68,.55) 0%, rgba(239,68,68,.28) 55%, rgba(239,68,68,0) 72%); border: 2px solid rgba(239,68,68,.75); transform: scale(.08); opacity: 0; animation: nrt-wave 2.6s cubic-bezier(.2,.6,.3,1) infinite; }
+.nrt-pulse i:nth-child(2) { animation-delay: .85s; }
+.nrt-pulse i:nth-child(3) { animation-delay: 1.7s; }
+.nrt-pulse b { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #dc2626; border: 2.5px solid #fff; box-shadow: 0 0 10px 2px rgba(220,38,38,.8); animation: nrt-core 1.3s ease-in-out infinite; }
+.nrt-pulse-strong b { width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+@keyframes nrt-wave { 0% { transform: scale(.08); opacity: .95; } 100% { transform: scale(1); opacity: 0; } }
+@keyframes nrt-core { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
+.nrt-regua { filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); }
+@media (prefers-reduced-motion: reduce) { .nrt-pulse i, .nrt-pulse b { animation: none; opacity: .5; transform: scale(.6); } }
+
+/* Card "Chamadas recebidas" da Central de chamados: degradê que corre para chamar atenção */
+.nrt-shimmer { background: linear-gradient(110deg, #4C2FB8 0%, #2B6CC4 25%, #1F9EBD 50%, #2B6CC4 75%, #4C2FB8 100%); background-size: 300% 100%; animation: nrt-shimmer 5s linear infinite; position: relative; overflow: hidden; }
+.nrt-shimmer::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, rgba(255,255,255,.28) 50%, transparent 65%); background-size: 250% 100%; animation: nrt-sheen 3.2s ease-in-out infinite; pointer-events: none; }
+@keyframes nrt-shimmer { 0% { background-position: 0% 0; } 100% { background-position: 300% 0; } }
+@keyframes nrt-sheen { 0% { background-position: 150% 0; } 100% { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .nrt-shimmer, .nrt-shimmer::after { animation: none; } }

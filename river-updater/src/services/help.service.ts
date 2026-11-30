@@ -131,12 +131,16 @@ export class HelpService {
   /** Lista para o painel (só administradores): os abertos primeiro, depois por data (mais novos antes). */
   static async list(status?: string): Promise<any[]> {
     let q = SupabaseService.getClient().from('help_requests')
-      .select('id, protocol, name, whatsapp, message, latitude, longitude, accuracy_m, address_text, city_slug, status, notes, created_at, updated_at, contacted_at, resolved_at')
+      .select('id, protocol, name, whatsapp, message, latitude, longitude, accuracy_m, address_text, city_slug, status, notes, created_at, updated_at, contacted_at, resolved_at, user_agent')
       .order('created_at', { ascending: false }).limit(300);
     if (status && (HELP_STATUSES as readonly string[]).includes(status)) q = q.eq('status', status);
     const { data, error } = await q;
     if (error) throw new Error(error.message);
     const rank = (s: string) => (s === 'novo' ? 0 : s === 'em_contato' ? 1 : s === 'encaminhado' ? 2 : 3);
+    // Quantos pedidos esta lista tem do mesmo WhatsApp (pessoa que pediu mais de uma vez)
+    const porTel = new Map<string, number>();
+    (data || []).forEach((r: any) => porTel.set(r.whatsapp, (porTel.get(r.whatsapp) || 0) + 1));
+    (data || []).forEach((r: any) => { r.mesmo_telefone = porTel.get(r.whatsapp) || 1; });
     return (data || []).sort((a: any, b: any) => rank(a.status) - rank(b.status) || (a.created_at < b.created_at ? 1 : -1));
   }
 
