@@ -87,7 +87,7 @@ export default function App() {
   const centroLiberado = isAdmin || import.meta.env.DEV;
   // Por enquanto só a página Início está ativa (as demais aguardam o novo design)
   const [activeTab, setActiveTab] = useState<string>('inicio');
-  const ENABLED_TABS = ['inicio', ...(CENTRO_ANALISES_ENABLED ? ['centro-analises'] : []), 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre'];
+  const ENABLED_TABS = ['inicio', ...(CENTRO_ANALISES_ENABLED ? ['centro-analises'] : []), 'historico', 'prefeituras', 'defesa-civil', 'contato', 'sobre', ...(centroLiberado ? ['alertas'] : [])];
 
   // Sobe ao topo da página; usada ao trocar de aba e também ao clicar em "Início" já estando nela
   // (nesse caso o React não dispara o efeito de troca de aba, porque o valor não muda).
