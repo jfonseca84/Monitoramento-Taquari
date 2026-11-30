@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, BellOff, ExternalLink, Loader2, MapPin, MessageCircle, Phone, RefreshCw, Send } from 'lucide-react';
+import { Bell, BellOff, CheckCircle2, RotateCcw, ExternalLink, Loader2, MapPin, MessageCircle, Phone, RefreshCw, Send } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { City } from '../types';
 import { avaliarRisco, Risco } from '../lib/pedidoRisco';
+import { useMunicipios } from '../lib/municipios';
 
 // Painel do administrador: pedidos de ajuda recebidos pelo botão "Pedir ajuda" do site.
 // Aqui a equipe chama a pessoa pelo WhatsApp, liga, vê o local no mapa, encaminha à Defesa Civil e muda a situação do pedido.
@@ -11,9 +12,12 @@ export interface HelpRow {
   id: string; protocol: string; name: string; whatsapp: string; message: string | null;
   latitude: number | null; longitude: number | null; accuracy_m: number | null; address_text: string | null;
   city_slug: string | null; status: Status; notes: string | null; created_at: string; updated_at: string;
-  user_agent?: string | null; contacted_at?: string | null; mesmo_telefone?: number;
+  user_agent?: string | null; contacted_at?: string | null; mesmo_telefone?: number; encerrado_at?: string | null;
 }
 type Status = 'novo' | 'em_contato' | 'encaminhado' | 'resolvido' | 'descartado';
+
+/** Chamado em andamento: aparece na lista, no mapa e no painel. Encerrado vai para o histórico (Atendidos / Encaminhados). */
+export const chamadoAtivo = (r: { status: string; encerrado_at?: string | null }): boolean => !r.encerrado_at && (r.status === 'novo' || r.status === 'em_contato' || r.status === 'encaminhado');
 
 const STATUS: Record<Status, { label: string; cls: string }> = {
   novo: { label: 'Novo', cls: 'bg-red-600 text-white' },
@@ -83,9 +87,12 @@ const urlBase64ToUint8Array = (b64: string): Uint8Array => {
 
 export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; side?: (rows: HelpRow[]) => React.ReactNode; below?: React.ReactNode }> = ({ cities = [], light = false, side, below }) => {
   const [rows, setRows] = useState<HelpRow[]>([]);
+  const municipios = useMunicipios(rows);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'abertos' | 'todos'>('abertos');
+  const mock = useRef(false);
+  const [mostrarEnc, setMostrarEnc] = useState(false);
   const [fk, setFk] = useState<'todos' | 'criticos' | 'abertos' | 'atendidos' | 'encaminhados'>('todos');
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
@@ -96,7 +103,9 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
   const load = useCallback(async () => {
     try {
       // Só no servidor de desenvolvimento (npm run dev): sem a API do servidor, mostra pedidos de exemplo para conferir o visual. Nunca vale no site publicado.
+      if (import.meta.env.DEV && mock.current) return;
       if (import.meta.env.DEV && !(await api('/api/admin/help').then((r) => r.ok).catch(() => false))) {
+        mock.current = true;
         const t = Date.now();
         const ex = (i: number, name: string, lat: number | null, lon: number | null, status: Status, message: string | null): HelpRow => ({ id: `ex${i}`, protocol: `EX${i}`, name, whatsapp: '5551999990000', message, latitude: lat, longitude: lon, accuracy_m: 30, address_text: null, city_slug: 'lajeado', status, notes: null, created_at: new Date(t - i * 3600e3).toISOString(), updated_at: new Date(t).toISOString() });
         setRows([ex(1, 'Maria Souza (exemplo)', -29.4669, -51.9614, 'novo', 'Água entrando na rua'), ex(2, 'João Lima (exemplo)', -28.95, -51.87, 'em_contato', null), ex(3, 'Ana (exemplo)', -29.4, -51.9, 'encaminhado', null), ex(4, 'Pedro (exemplo)', null, null, 'resolvido', null)]);
@@ -181,10 +190,19 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
     setPushBusy(false);
   };
 
-  const update = async (r: HelpRow, patch: { status?: Status; notes?: string }) => {
-    setRows((cur) => cur.map((x) => (x.id === r.id ? { ...x, ...patch } : x)));
+  const update = async (r: HelpRow, patch: { status?: Status; notes?: string; encerrar?: boolean; reabrir?: boolean }) => {
+    // Encerrar: sai da lista e vai para o histórico (continua "encaminhado" se já foi; senão fica "resolvido"). Reabrir desfaz.
+    const local: Partial<HelpRow> = { ...(patch as Partial<HelpRow>) };
+    if (patch.encerrar) { local.encerrado_at = new Date().toISOString(); if (r.status !== 'encaminhado') local.status = 'resolvido'; }
+    if (patch.reabrir) { local.encerrado_at = null; if (r.status === 'resolvido' || r.status === 'descartado') local.status = 'em_contato'; }
+    const { encerrar: _e, reabrir: _r, ...resto } = local as Record<string, unknown>;
+    setRows((cur) => cur.map((x) => (x.id === r.id ? { ...x, ...(resto as Partial<HelpRow>) } : x)));
+    if (import.meta.env.DEV && mock.current) return; // dados de exemplo: só mexe na tela
     try { await api('/api/admin/help/update', { method: 'POST', body: { id: r.id, ...patch } }); } catch { /* o próximo carregamento corrige */ }
     load();
+  };
+  const encerrar = (r: HelpRow) => {
+    if (window.confirm(`Encerrar o chamado de ${r.name}?\n\nEle sai da lista e do mapa e fica guardado no histórico (${r.status === 'encaminhado' ? 'Encaminhados' : 'Atendidos'}). Você pode reabrir depois.`)) update(r, { encerrar: true });
   };
 
   const forward = async (r: HelpRow) => {
@@ -196,7 +214,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
     if (r.status === 'novo' || r.status === 'em_contato') update(r, { status: 'encaminhado' });
   };
 
-  const shown = filter === 'abertos' ? rows.filter((r) => r.status === 'novo' || r.status === 'em_contato' || r.status === 'encaminhado') : rows;
+  const shown = filter === 'abertos' ? rows.filter(chamadoAtivo) : rows;
   const novos = rows.filter((r) => r.status === 'novo').length;
   const btn = 'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold no-underline';
 
@@ -205,7 +223,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
     const atendidos = rows.filter((r) => r.status === 'em_contato' || r.status === 'resolvido').length;
     const encaminhados = rows.filter((r) => r.status === 'encaminhado').length;
     const riscos = new Map<string, Risco>(rows.map((r) => [r.id, avaliarRisco(cities, r.latitude, r.longitude, r.city_slug)] as [string, Risco]));
-    const emAberto = (r: HelpRow) => r.status === 'novo' || r.status === 'em_contato' || r.status === 'encaminhado';
+    const emAberto = chamadoAtivo;
     const criticos = rows.filter((r) => emAberto(r) && riscos.get(r.id)?.nivel === 'critico').length;
     const grad = (c: string, dark = false) => `linear-gradient(100deg, color-mix(in srgb, ${c} 96%, #fff) 0%, ${c} 38%, color-mix(in srgb, ${c} ${dark ? 85 : 70}%, #000) 100%)`;
     const kpis: { key: typeof fk; label: string; value: number; sub: string; c: string; ink: string }[] = [
@@ -217,7 +235,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
     ];
     const lb = 'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold no-underline';
     const doFiltro = (r: HelpRow): boolean =>
-      fk === 'todos' ? true
+      fk === 'todos' ? (mostrarEnc || chamadoAtivo(r))
         : fk === 'criticos' ? emAberto(r) && riscos.get(r.id)?.nivel === 'critico'
         : fk === 'abertos' ? r.status === 'novo'
         : fk === 'atendidos' ? r.status === 'em_contato' || r.status === 'resolvido'
@@ -247,6 +265,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-[13px] font-semibold text-[var(--hm-muted)]">Mostrando: <b className="text-[var(--hm-text)]">{ativo.label}</b> ({ordenados.length}) · atualiza sozinho a cada 20 s</div>
           <div className="flex flex-wrap items-center gap-2">
+            {fk === 'todos' && rows.some((r) => !chamadoAtivo(r)) && <button type="button" onClick={() => setMostrarEnc((v) => !v)} className={`${lb} !py-1 border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}>{mostrarEnc ? 'Ocultar encerrados' : `Mostrar encerrados (${rows.filter((r) => !chamadoAtivo(r)).length})`}</button>}
             {fk !== 'todos' && <button type="button" onClick={() => setFk('todos')} className={`${lb} border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}>Limpar filtro</button>}
             <button type="button" onClick={load} className={`${lb} border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><RefreshCw className="h-3.5 w-3.5" />Atualizar</button>
           </div>
@@ -277,14 +296,14 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
             const tiles: [string, string, string][] = [
               ['Pedido feito', new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'), ago(r.created_at)],
               ['Aparelho', aparelho(r.user_agent), r.contacted_at ? `1º contato ${ago(r.contacted_at)}` : 'ainda sem contato'],
-              ['Localização', m ? 'GPS enviado' : 'Sem GPS', m && r.accuracy_m ? `precisão de ~${Math.round(r.accuracy_m)} m` : r.city_slug ?? ''],
-              ['Endereço informado', r.address_text || '—', r.city_slug ?? '']
+              ['Localização', m ? (municipios.get(r.id) ?? 'GPS enviado') : 'Sem GPS', m && r.accuracy_m ? `GPS com precisão de ~${Math.round(r.accuracy_m)} m` : ''],
+              ['Endereço informado', r.address_text || '—', '']
             ];
             return (
               <article key={r.id} className={`overflow-hidden rounded-[14px] border bg-[var(--hm-b)] shadow-sm md:grid md:grid-cols-[172px_1fr] ${hl ? 'border-[#D9483B] ring-2 ring-[#D9483B]/40' : 'border-[var(--hm-line)]'}`}>
                 <div className="flex flex-col justify-center px-3.5 py-3" style={{ background: grad(cor, true), color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,.3)' }}>
-                  <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] opacity-90">{fechado ? `Pedido ${STATUS[r.status].label.toLowerCase()}` : 'Situação no local'}</div>
-                  <div className="text-[19px] font-black leading-tight">{fechado ? '—' : risco.titulo}</div>
+                  <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] opacity-90">{r.encerrado_at ? `Encerrado ${ago(r.encerrado_at)}` : fechado ? `Pedido ${STATUS[r.status].label.toLowerCase()}` : 'Situação no local'}</div>
+                  <div className="text-[19px] font-black leading-tight">{r.encerrado_at ? 'ENCERRADO' : fechado ? '—' : risco.titulo}</div>
                   <div className="mt-1 text-[11.5px] font-semibold leading-snug opacity-95">{risco.detalhe}</div>
                 </div>
                 <div className="min-w-0 px-3.5 py-3">
@@ -313,8 +332,11 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <a href={waLink(r)} target="_blank" rel="noreferrer" onClick={() => r.status === 'novo' && update(r, { status: 'em_contato' })} className={`${lb} !py-1.5 bg-[#2C7A4E] text-white`}><MessageCircle className="h-3.5 w-3.5" />Chamar no WhatsApp</a>
                     <a href={`tel:+${r.whatsapp}`} className={`${lb} !py-1.5 border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><Phone className="h-3.5 w-3.5" />Ligar</a>
-                    {m && <a href={`/?painel=1&pedido=${r.id}${risco.estacao ? `&cidade=${risco.estacao.id}` : ''}`} target="_blank" rel="noreferrer" className={`${lb} !py-1.5 border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><MapPin className="h-3.5 w-3.5" />Ver no mapa<ExternalLink className="h-3 w-3 opacity-70" /></a>}
+                    {m && <a href={`/?painel=1&pedido=${r.id}${municipios.get(r.id) ? `&cidade=${encodeURIComponent(municipios.get(r.id) as string)}` : ''}`} target="_blank" rel="noreferrer" className={`${lb} !py-1.5 border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><MapPin className="h-3.5 w-3.5" />Ver no mapa<ExternalLink className="h-3 w-3 opacity-70" /></a>}
                     <button type="button" onClick={() => forward(r)} className={`${lb} !py-1.5 bg-[#1F6F95] text-white`}><Send className="h-3.5 w-3.5" />{copied === r.id ? 'Copiado!' : 'Encaminhar à Defesa Civil'}</button>
+                    {chamadoAtivo(r)
+                      ? <button type="button" onClick={() => encerrar(r)} className={`${lb} !py-1.5 border-2 border-[#2C7A4E] bg-[var(--hm-b)] text-[#2C7A4E]`}><CheckCircle2 className="h-3.5 w-3.5" />Encerrar chamado</button>
+                      : r.encerrado_at && <button type="button" onClick={() => update(r, { reabrir: true })} className={`${lb} !py-1.5 border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><RotateCcw className="h-3.5 w-3.5" />Reabrir</button>}
                     <select value={r.status} onChange={(e) => update(r, { status: e.target.value as Status })} className="cursor-pointer rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] px-2.5 py-1.5 text-xs font-semibold text-[var(--hm-text)]">
                       {(Object.keys(STATUS) as Status[]).map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
                     </select>
@@ -331,10 +353,11 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
             );
           })}
         </div>
-        {below}
+        {below && <div className="hidden xl:block">{below}</div>}
         </div>
         <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-3">{side?.(rows)}</aside>
         </div>
+        {below && <div className="xl:hidden">{below}</div>}
       </div>
     );
   }
@@ -383,7 +406,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
                 <span className="text-xs text-slate-400">{ago(r.created_at)} · {new Date(r.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
               </div>
               <div className="mt-2 text-base font-extrabold">{r.name}</div>
-              <div className="text-sm text-slate-300">{fmtPhone(r.whatsapp)}{r.city_slug ? ` · ${r.city_slug}` : ''}</div>
+              <div className="text-sm text-slate-300">{fmtPhone(r.whatsapp)}{(municipios.get(r.id) || r.city_slug) ? ` · ${municipios.get(r.id) || r.city_slug}` : ""}</div>
               {r.message && <p className="m-0 mt-2 rounded-lg bg-slate-900/70 p-2.5 text-sm leading-relaxed text-slate-200">{r.message}</p>}
               <div className="mt-2 text-xs text-slate-400">
                 {m ? <>Localização por GPS{r.accuracy_m ? ` (precisão de cerca de ${Math.round(r.accuracy_m)} m)` : ''}</> : 'Sem GPS'}

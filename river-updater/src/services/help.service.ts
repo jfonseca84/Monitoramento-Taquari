@@ -131,7 +131,7 @@ export class HelpService {
   /** Lista para o painel (só administradores): os abertos primeiro, depois por data (mais novos antes). */
   static async list(status?: string): Promise<any[]> {
     let q = SupabaseService.getClient().from('help_requests')
-      .select('id, protocol, name, whatsapp, message, latitude, longitude, accuracy_m, address_text, city_slug, status, notes, created_at, updated_at, contacted_at, resolved_at, user_agent')
+      .select('id, protocol, name, whatsapp, message, latitude, longitude, accuracy_m, address_text, city_slug, status, notes, created_at, updated_at, contacted_at, resolved_at, encerrado_at, user_agent')
       .order('created_at', { ascending: false }).limit(300);
     if (status && (HELP_STATUSES as readonly string[]).includes(status)) q = q.eq('status', status);
     const { data, error } = await q;
@@ -144,8 +144,9 @@ export class HelpService {
     return (data || []).sort((a: any, b: any) => rank(a.status) - rank(b.status) || (a.created_at < b.created_at ? 1 : -1));
   }
 
-  static async update(id: unknown, patch: { status?: unknown; notes?: unknown }): Promise<boolean> {
+  static async update(id: unknown, patch: { status?: unknown; notes?: unknown; encerrar?: unknown; reabrir?: unknown }): Promise<boolean> {
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return false;
+    const client = SupabaseService.getClient();
     const upd: Record<string, any> = { updated_at: new Date().toISOString() };
     if (typeof patch.status === 'string') {
       if (!(HELP_STATUSES as readonly string[]).includes(patch.status)) return false;
@@ -154,7 +155,24 @@ export class HelpService {
       if (patch.status === 'resolvido' || patch.status === 'descartado') upd.resolved_at = new Date().toISOString();
     }
     if (typeof patch.notes === 'string') upd.notes = clean(patch.notes, 1000) || null;
-    const { error } = await SupabaseService.getClient().from('help_requests').update(upd).eq('id', id);
+    // Encerrar chamado: sai da lista e do mapa e vai para o histórico. Se já tinha sido encaminhado, continua como "encaminhado" (aparece em Encaminhados);
+    // senão fica como "resolvido" (aparece em Atendidos). Reabrir desfaz.
+    if (patch.encerrar === true || patch.reabrir === true) {
+      const { data: cur } = await client.from('help_requests').select('status, contacted_at').eq('id', id).maybeSingle();
+      if (!cur) return false;
+      if (patch.encerrar === true) {
+        const agora = new Date().toISOString();
+        upd.encerrado_at = agora;
+        upd.resolved_at = agora;
+        if (cur.status !== 'encaminhado') upd.status = 'resolvido';
+        if (!cur.contacted_at) upd.contacted_at = agora;
+      } else {
+        upd.encerrado_at = null;
+        upd.resolved_at = null;
+        if (cur.status === 'resolvido' || cur.status === 'descartado') upd.status = 'em_contato';
+      }
+    }
+    const { error } = await client.from('help_requests').update(upd).eq('id', id);
     return !error;
   }
 
@@ -162,6 +180,8 @@ export class HelpService {
   static async purgeOld(): Promise<number> {
     const { data, error } = await SupabaseService.getClient().from('help_requests').delete().in('status', ['resolvido', 'descartado']).lt('resolved_at', sinceIso(90 * 24 * 3600_000)).select('id');
     if (error) { LoggerService.warn(PREFIX, `Limpeza falhou: ${error.message}`); return 0; }
-    return data?.length ?? 0;
+    // Chamados encerrados (histórico) também seguem a retenção de 90 dias
+    const enc = await SupabaseService.getClient().from('help_requests').delete().lt('encerrado_at', sinceIso(90 * 24 * 3600_000)).select('id');
+    return (data?.length ?? 0) + (enc.data?.length ?? 0);
   }
 }

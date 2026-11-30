@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BellRing, Copy, Eye, LifeBuoy, Link2, Loader2, MapPinned, RefreshCw, Ruler, Smartphone, Waves } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { HelpRequestsAdmin, HelpRow } from './HelpRequestsAdmin';
+import { HelpRequestsAdmin, HelpRow, chamadoAtivo } from './HelpRequestsAdmin';
 import { SECTION_PAD, STATUS_COLORS, STATUS_LABELS } from './homeTheme';
 import { City, LevelStatus } from '../types';
 import { avaliarRisco, estacaoMaisProxima } from '../lib/pedidoRisco';
@@ -139,7 +139,7 @@ const AppPanel: React.FC<{ s: Stats['app'] }> = ({ s }) => {
 };
 
 const MapaPanel: React.FC<{ rows: HelpRow[]; cities: City[] }> = ({ rows, cities }) => {
-  const abertos = rows.filter((r) => r.latitude !== null && (r.status === 'novo' || r.status === 'em_contato' || r.status === 'encaminhado')).length;
+  const abertos = rows.filter((r) => r.latitude !== null && chamadoAtivo(r)).length;
   const abrir = useCallback((id: string) => { window.open(`/?pedido=${id}`, '_blank', 'noopener'); }, []);
   return (
     <Panel title="Mapa dos chamados" icon={<MapPinned className="h-4 w-4" />} right={<span className="text-[10.5px] font-semibold text-[var(--hm-muted)]">{abertos} em aberto · clique na onda para abrir</span>}>
@@ -148,18 +148,18 @@ const MapaPanel: React.FC<{ rows: HelpRow[]; cities: City[] }> = ({ rows, cities
   );
 };
 
-interface Link { id: string; label: string; show_phone: boolean; show_message: boolean; created_at: string; expires_at: string | null; revoked_at: string | null; last_used_at: string | null }
+interface Link { id: string; tem_senha?: boolean; label: string; show_phone: boolean; show_message: boolean; created_at: string; expires_at: string | null; revoked_at: string | null; last_used_at: string | null }
 
 // Links de visualização do painel de chamados (Bombeiros, prefeitura...): quem tem o link só vê os chamados em aberto, sem mudar nada.
 const AcessosPanel: React.FC = () => {
   const [links, setLinks] = useState<Link[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
-  const [novo, setNovo] = useState<{ label: string; url: string } | null>(null);
+  const [novo, setNovo] = useState<{ label: string; url: string; senha: string } | null>(null);
   const [label, setLabel] = useState('');
   const [phone, setPhone] = useState(false);
   const [days, setDays] = useState('0');
   const [busy, setBusy] = useState(false);
-  const [copiado, setCopiado] = useState(false);
+  const [copiado, setCopiado] = useState<string | null>(null);
 
   const api = useCallback(async (path: string, body?: unknown) => {
     const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
@@ -181,8 +181,8 @@ const AcessosPanel: React.FC = () => {
       const r = await api('/api/admin/painel/links', { label, showPhone: phone, days: Number(days) });
       const j = await r.json();
       if (!r.ok) { setMsg(j.error || 'Não foi possível criar o link.'); return; }
-      setNovo({ label, url: `${window.location.origin}/#painel=${j.token}` });
-      setLabel(''); setCopiado(false);
+      setNovo({ label, url: `${window.location.origin}/#painel=${j.token}`, senha: j.senha });
+      setLabel(''); setCopiado(null);
       load();
     } catch { setMsg('Sem conexão com o servidor.'); } finally { setBusy(false); }
   };
@@ -197,7 +197,7 @@ const AcessosPanel: React.FC = () => {
 
   return (
     <Panel title="Acessos de visualização" icon={<Eye className="h-4 w-4" />} right={<a href="/?painel=1" target="_blank" rel="noreferrer" className="text-[11px] font-bold text-[#1F6F95] no-underline">Abrir painel ao vivo ↗</a>}>
-      <p className="m-0 mb-3 text-[12px] leading-snug text-[var(--hm-muted)]">Gere um link para Bombeiros, prefeitura etc. Quem tem o link só <b>vê</b> os chamados em aberto no mapa: não muda nada e não entra no painel administrativo. Você desativa quando quiser.</p>
+      <p className="m-0 mb-3 text-[12px] leading-snug text-[var(--hm-muted)]">Gere um acesso (link + senha) para Bombeiros, prefeitura etc. Quem tem os dois só <b>vê</b> os chamados em aberto no mapa: não muda nada e não entra no painel administrativo. Você desativa quando quiser.</p>
       <div className="flex flex-col gap-2">
         <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} placeholder="Quem vai usar (ex.: Corpo de Bombeiros de Lajeado)" className={inp} />
         <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -205,18 +205,22 @@ const AcessosPanel: React.FC = () => {
           <label className="flex items-center gap-1.5 font-semibold">Validade
             <select value={days} onChange={(e) => setDays(e.target.value)} className={inp}><option value="0">sem validade</option><option value="1">1 dia</option><option value="7">7 dias</option><option value="30">30 dias</option><option value="90">90 dias</option></select>
           </label>
-          <button type="button" onClick={criar} disabled={busy || label.trim().length < 2} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#1F6F95] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}Criar link</button>
+          <button type="button" onClick={criar} disabled={busy || label.trim().length < 2} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#1F6F95] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}Criar acesso</button>
         </div>
       </div>
       {msg && <div className="mt-2 text-[11.5px] font-semibold text-[#B45309]">{msg}</div>}
       {novo && (
         <div className="mt-3 rounded-lg border-2 border-[#3FA46A] bg-[var(--hm-a)] p-3">
-          <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#2C7A4E]">Link de “{novo.label}” criado: copie agora</div>
-          <div className="mt-1 break-all rounded bg-[var(--hm-b)] p-2 text-[11.5px] font-semibold">{novo.url}</div>
-          <div className="mt-1.5 flex items-center gap-2">
-            <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(novo.url); setCopiado(true); } catch { /* o link está na tela para copiar à mão */ } }} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2C7A4E] px-3 py-1.5 text-xs font-bold text-white"><Copy className="h-3.5 w-3.5" />{copiado ? 'Copiado!' : 'Copiar link'}</button>
-            <span className="text-[11px] text-[var(--hm-muted)]">Por segurança, este link não aparece de novo. Se perder, crie outro.</span>
+          <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#2C7A4E]">Acesso de “{novo.label}” criado: copie agora</div>
+          <div className="mt-2 text-[10.5px] font-bold uppercase tracking-wide text-[var(--hm-muted)]">Link</div>
+          <div className="break-all rounded bg-[var(--hm-b)] p-2 text-[11.5px] font-semibold">{novo.url}</div>
+          <div className="mt-2 text-[10.5px] font-bold uppercase tracking-wide text-[var(--hm-muted)]">Senha</div>
+          <div className="rounded bg-[var(--hm-b)] p-2 text-center text-[22px] font-black tracking-[0.2em]">{novo.senha}</div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(novo.url); setCopiado('link'); } catch { /* o link está na tela para copiar à mão */ } }} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2C7A4E] px-3 py-1.5 text-xs font-bold text-white"><Copy className="h-3.5 w-3.5" />{copiado === 'link' ? 'Link copiado!' : 'Copiar link'}</button>
+            <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(novo.senha); setCopiado('senha'); } catch { /* a senha está na tela */ } }} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#1F6F95] px-3 py-1.5 text-xs font-bold text-white"><Copy className="h-3.5 w-3.5" />{copiado === 'senha' ? 'Senha copiada!' : 'Copiar senha'}</button>
           </div>
+          <p className="m-0 mt-2 text-[11px] leading-snug text-[var(--hm-muted)]">Envie o link e a senha por <b>canais diferentes</b> (por exemplo, link por e-mail e senha por telefone). Por segurança, eles não aparecem de novo. Se perder, crie outro acesso.</p>
         </div>
       )}
       <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
@@ -224,7 +228,7 @@ const AcessosPanel: React.FC = () => {
           <li key={l.id} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--hm-line)] bg-[var(--hm-a)] px-3 py-2">
             <div className="min-w-0 text-[12.5px]">
               <div className="truncate font-bold">{l.label}</div>
-              <div className="text-[10.5px] text-[var(--hm-muted)]">criado {fdt(l.created_at)} · último uso {fdt(l.last_used_at)}{l.expires_at ? ` · vale até ${fdt(l.expires_at)}` : ''}{l.show_phone ? ' · mostra telefone' : ''}</div>
+              <div className="text-[10.5px] text-[var(--hm-muted)]">criado {fdt(l.created_at)} · último uso {fdt(l.last_used_at)}{l.expires_at ? ` · vale até ${fdt(l.expires_at)}` : ''}{l.show_phone ? ' · mostra telefone' : ''}{l.tem_senha === false ? ' · SEM SENHA (antigo)' : ''}</div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white" style={{ background: estado(l) === 'Ativo' ? '#3FA46A' : '#7A8794' }}>{estado(l)}</span>
@@ -241,7 +245,7 @@ const AcessosPanel: React.FC = () => {
 // Rios perto das pessoas: as estações mais próximas dos chamados em aberto, as críticas primeiro. Sem chamados, mostra as mais perto da cota.
 const RioPanel: React.FC<{ cities: City[]; rows: HelpRow[] }> = ({ cities, rows }) => {
   const lista = useMemo(() => {
-    const abertos = rows.filter((r) => r.status === 'novo' || r.status === 'em_contato' || r.status === 'encaminhado');
+    const abertos = rows.filter((r) => chamadoAtivo(r));
     const porEstacao = new Map<string, { c: City; n: number }>();
     abertos.forEach((r) => {
       const near = estacaoMaisProxima(cities, r.latitude, r.longitude, r.city_slug);

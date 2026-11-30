@@ -50,7 +50,7 @@ export const avaliarRisco = (cities: City[], lat: number | null, lon: number | n
   const flood = fin(c.flood_level) ? c.flood_level : null;
   const rate = fin(c.rate_of_change) ? c.rate_of_change : null;
   const subindo = c.trend === 'subindo' && rate !== null && rate > 0;
-  const onde = `${c.name}${d !== null ? ` (a ${d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1).replace('.', ',')} km`})` : ''}`;
+  const onde = `Régua de ${c.name}${d !== null ? ` (a ${d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1).replace('.', ',')} km`})` : ''}`;
   const base = { estacao: c, distKm: d ?? undefined };
 
   if (flood !== null && (lvl >= flood || c.status_level === 'inundacao')) {

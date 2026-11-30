@@ -1,17 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Loader2, Phone, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ExternalLink, Eye, EyeOff, Loader2, Lock, Phone, RefreshCw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { City } from '../types';
-import { HelpRow, aparelho } from './HelpRequestsAdmin';
+import { HelpRow, aparelho, chamadoAtivo } from './HelpRequestsAdmin';
 import { ChamadosMapa } from './ChamadosMapa';
-import { avaliarRisco, estacaoMaisProxima } from '../lib/pedidoRisco';
+import { avaliarRisco } from '../lib/pedidoRisco';
+import { useMunicipios } from '../lib/municipios';
 
 // Painel de chamados em tempo real, em tela cheia: mapa com os chamados em aberto piscando e botões por cidade.
 // Dois jeitos de abrir, nunca pelo público:
 //  - link de visualização (#painel=<código>): só vê (Bombeiros, prefeitura...), sem mudar nada e sem o painel administrativo;
 //  - administrador logado (/?painel): vê os mesmos chamados (com mais detalhes) e pode abrir o pedido completo.
 
-const ABERTO = (s: string) => s === 'novo' || s === 'em_contato' || s === 'encaminhado';
 const STATUS_TXT: Record<string, string> = { novo: 'Novo', em_contato: 'Em contato', encaminhado: 'Encaminhado' };
 const fmtPhone = (w: string): string => {
   const d = w.replace(/^55/, '');
@@ -41,18 +41,27 @@ export const PainelChamadosPage: React.FC<{ token: string | null; cities: City[]
   const [cidade, setCidade] = useState<string>(params.get('cidade') || 'todas');
   const [selectedId, setSelectedId] = useState<string | null>(params.get('pedido'));
   const [, setTick] = useState(0);
+  // Senha do link (só no modo de visualização): fica guardada só nesta aba do navegador; ao fechar e abrir de novo, pede outra vez
+  const chaveSenha = token ? `nrt_painel_senha_${token.slice(0, 10)}` : '';
+  const senhaRef = useRef<string>((() => { try { return chaveSenha ? sessionStorage.getItem(chaveSenha) ?? '' : ''; } catch { return ''; } })());
+  const [precisaSenha, setPrecisaSenha] = useState(false);
+  const [erroSenha, setErroSenha] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
   const admin = !token;
 
   const load = useCallback(async () => {
     try {
       let res: Response;
-      if (token) res = await fetch('/api/painel', { headers: { 'X-Painel-Token': token }, cache: 'no-store' });
+      if (token) res = await fetch('/api/painel', { headers: { 'X-Painel-Token': token, 'X-Painel-Senha': senhaRef.current }, cache: 'no-store' });
       else {
         const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
         res = await fetch('/api/admin/help', { headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` }, cache: 'no-store' });
       }
       // Só no servidor de desenvolvimento (npm run dev): chamados de exemplo em várias cidades para conferir o visual. Nunca vale no site publicado.
       if (import.meta.env.DEV && !res.ok) {
+        // Em desenvolvimento a senha de teste é TESTE-1234
+        if (token && senhaRef.current.toUpperCase().replace(/[^A-Z0-9]/g, '') !== 'TESTE1234') { setPrecisaSenha(true); if (senhaRef.current) setErroSenha('Senha incorreta. Confira e tente de novo.'); return; }
+        setPrecisaSenha(false); setErroSenha(null);
         const t = Date.now();
         const ex = (i: number, name: string, lat: number, lon: number, status: string, message: string | null, min: number) => ({ id: `ex${i}`, protocol: `EX${i}`, name: `${name} (exemplo)`, whatsapp: token ? '' : '5551999990000', message, latitude: lat, longitude: lon, accuracy_m: 25, address_text: i % 2 ? 'Rua das Flores, 120' : null, city_slug: null, status, created_at: new Date(t - min * 60000).toISOString() });
         setRows([
@@ -67,10 +76,13 @@ export const PainelChamadosPage: React.FC<{ token: string | null; cities: City[]
         return;
       }
       if (res.status === 401) { setError(token ? 'Este link é inválido, foi desativado ou venceu. Peça um novo link ao administrador.' : 'Sessão de administrador não reconhecida. Entre pelo painel administrativo neste navegador e abra de novo.'); return; }
+      if (res.status === 403) { setPrecisaSenha(true); if (senhaRef.current) { setErroSenha('Senha incorreta. Confira e tente de novo.'); try { sessionStorage.removeItem(chaveSenha); } catch { /* ignora */ } senhaRef.current = ''; } return; }
+      if (res.status === 429) { setPrecisaSenha(true); setErroSenha('Muitas tentativas erradas. Aguarde alguns minutos e tente de novo.'); return; }
       if (!res.ok) { setError('Não foi possível atualizar agora. Tentando de novo…'); return; }
+      setPrecisaSenha(false); setErroSenha(null);
       const j = await res.json();
       const list = ((j.requests ?? []) as any[]).map((r) => ({ notes: null, updated_at: r.created_at, ...r })) as HelpRow[];
-      setRows(list.filter((r) => ABERTO(r.status)));
+      setRows(list.filter((r) => chamadoAtivo(r)));
       setLabel(j.label ?? '');
       setUpdated(new Date());
       setError(null);
@@ -79,7 +91,7 @@ export const PainelChamadosPage: React.FC<{ token: string | null; cities: City[]
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, chaveSenha]);
 
   useEffect(() => {
     document.title = 'Painel de chamados · Nível Taquari';
@@ -92,13 +104,18 @@ export const PainelChamadosPage: React.FC<{ token: string | null; cities: City[]
     return () => { window.clearInterval(t); window.clearInterval(tk); meta.remove(); };
   }, [load]);
 
-  // Cidade de cada chamado: a da estação de rio mais próxima (quando há GPS); senão, a cidade informada no pedido
+  // Cidade de cada chamado: o município exato do ponto do GPS (polígonos dos municípios, no próprio navegador).
+  // Sem GPS, usa a cidade do site de onde a pessoa pediu; fora dos municípios mapeados, "Fora da região mapeada".
+  const municipios = useMunicipios(rows);
   const cidadeDe = useCallback((r: HelpRow): { id: string; nome: string } | null => {
-    const near = estacaoMaisProxima(cities, r.latitude, r.longitude, r.city_slug);
-    if (near) return { id: near.c.id, nome: near.c.name };
+    if (r.latitude !== null && r.longitude !== null) {
+      if (!municipios.has(r.id)) return { id: '…', nome: 'Localizando…' };
+      const mun = municipios.get(r.id);
+      return mun ? { id: mun, nome: mun } : { id: 'fora', nome: 'Fora da região mapeada' };
+    }
     const c = cities.find((x) => x.slug === r.city_slug);
-    return c ? { id: c.id, nome: c.name } : r.city_slug ? { id: r.city_slug, nome: r.city_slug } : null;
-  }, [cities]);
+    return c ? { id: c.name, nome: c.name } : r.city_slug ? { id: r.city_slug, nome: r.city_slug } : null;
+  }, [cities, municipios]);
 
   const info = useMemo(() => rows.map((r) => ({ r, cid: cidadeDe(r), risco: avaliarRisco(cities, r.latitude, r.longitude, r.city_slug) })), [rows, cities, cidadeDe]);
   const grupos = useMemo(() => {
@@ -118,6 +135,22 @@ export const PainelChamadosPage: React.FC<{ token: string | null; cities: City[]
   const criticosTotal = info.filter((x) => x.risco.nivel === 'critico').length;
   const mapaRows = useMemo(() => visiveis.map((x) => x.r), [visiveis]);
 
+  // Link com senha: antes de digitar, só aparece o fundo desfocado (sem dados) e a caixa de senha
+  if (token && precisaSenha) {
+    return (
+      <TelaSenha
+        erro={erroSenha}
+        enviando={enviando}
+        onEnviar={async (s) => {
+          setEnviando(true); setErroSenha(null);
+          senhaRef.current = s;
+          try { sessionStorage.setItem(chaveSenha, s); } catch { /* ignora */ }
+          await load();
+          setEnviando(false);
+        }}
+      />
+    );
+  }
   if (loading) return <div className="flex min-h-screen items-center justify-center bg-white text-[#5A6B80]"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Carregando painel…</div>;
   if (error && rows.length === 0 && !updated) return <div className="flex min-h-screen items-center justify-center bg-white p-6 text-center text-lg text-[#0B2545]">{error}</div>;
 
@@ -190,6 +223,68 @@ export const PainelChamadosPage: React.FC<{ token: string | null; cities: City[]
             })}
           </div>
         </aside>
+      </div>
+    </div>
+  );
+};
+
+// Fundo decorativo da tela de senha: só desenho (blocos cinza, ondas e cores), sem nenhum dado real. Fica bem desfocado atrás da caixa de senha.
+const FundoFalso: React.FC = () => (
+  <div className="flex h-full min-h-screen flex-col bg-white">
+    <div className="flex items-center justify-between border-b border-[#D3DBE5] bg-[#F1F4F7] px-4 py-3">
+      <div className="flex items-center gap-3"><span className="rounded-full bg-red-600 px-3 py-1 text-[11px] font-extrabold uppercase text-white">Ao vivo</span><span className="h-4 w-56 rounded bg-[#C9D3DE]" /></div>
+      <div className="flex gap-2"><span className="h-10 w-20 rounded-lg bg-[#E3EDF8]" /><span className="h-10 w-24 rounded-lg bg-red-500" /></div>
+    </div>
+    <div className="flex flex-wrap gap-2 border-b border-[#D3DBE5] px-4 py-3">
+      {['#1F6F95', '#E3EDF8', '#E3EDF8', '#E3EDF8'].map((c, i) => <span key={i} className="h-12 rounded-xl" style={{ width: 120 + i * 18, background: c }} />)}
+    </div>
+    <div className="flex flex-1 flex-col lg:flex-row">
+      <div className="flex-1 lg:order-2" style={{ background: 'linear-gradient(135deg,#DDE8D5 0%,#C9DDE8 45%,#E8E2CF 100%)' }}>
+        <div className="relative h-full min-h-[320px]">
+          {[[22, 30], [48, 52], [70, 26], [60, 72], [32, 68]].map(([x, y], i) => <span key={i} className="absolute h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500/50" style={{ left: `${x}%`, top: `${y}%` }} />)}
+        </div>
+      </div>
+      <div className="flex w-full flex-col gap-3 p-3 lg:order-1 lg:w-[400px]">
+        {['#D9483B', '#3FA46A', '#3FA46A'].map((c, i) => (
+          <div key={i} className="overflow-hidden rounded-xl border border-[#D3DBE5]">
+            <div className="h-8" style={{ background: c }} />
+            <div className="space-y-2 p-3"><span className="block h-5 w-2/3 rounded bg-[#C9D3DE]" /><span className="block h-4 w-1/3 rounded bg-[#E3EDF8]" /><span className="block h-10 w-full rounded bg-[#F1F4F7]" /></div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+);
+
+const TelaSenha: React.FC<{ erro: string | null; enviando: boolean; onEnviar: (senha: string) => void }> = ({ erro, enviando, onEnviar }) => {
+  const [valor, setValor] = useState('');
+  const [ver, setVer] = useState(false);
+  return (
+    <div className="relative min-h-screen overflow-hidden bg-white">
+      <div aria-hidden className="pointer-events-none absolute inset-0 scale-105 select-none opacity-90 blur-[16px]"><FundoFalso /></div>
+      <div className="absolute inset-0 bg-white/40" />
+      <div className="relative z-10 flex min-h-screen items-center justify-center p-4">
+        <form onSubmit={(e) => { e.preventDefault(); if (valor.trim()) onEnviar(valor.trim()); }} className="w-full max-w-sm rounded-2xl border border-[#D3DBE5] bg-white p-6 text-center shadow-2xl">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#E3EDF8] text-[#1F6F95]"><Lock className="h-6 w-6" /></div>
+          <h1 className="m-0 text-xl font-black text-[#0B2545]">Painel de chamados</h1>
+          <p className="m-0 mt-1 text-[13px] leading-snug text-[#5A6B80]">Acesso restrito. Digite a senha que o administrador enviou para ver os chamados.</p>
+          <div className="relative mt-4">
+            <input
+              autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false}
+              type={ver ? 'text' : 'password'} value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Senha"
+              aria-label="Senha de acesso" aria-invalid={!!erro}
+              className="w-full rounded-xl border border-[#D3DBE5] bg-white px-4 py-3 pr-11 text-center text-lg font-bold tracking-widest text-[#0B2545] outline-none focus:border-[#1F6F95]"
+            />
+            <button type="button" onClick={() => setVer((v) => !v)} aria-label={ver ? 'Ocultar senha' : 'Mostrar senha'} className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded p-1.5 text-[#5A6B80]">
+              {ver ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            </button>
+          </div>
+          {erro && <div role="alert" className="mt-2 text-[13px] font-semibold text-[#D9483B]">{erro}</div>}
+          <button type="submit" disabled={enviando || !valor.trim()} className="mt-4 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1F6F95] px-4 py-3 text-[15px] font-extrabold text-white disabled:opacity-50">
+            {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}Entrar
+          </button>
+          <p className="m-0 mt-3 text-[11px] text-[#5A6B80]">Somente visualização. Não é possível alterar nada por aqui.</p>
+        </form>
       </div>
     </div>
   );

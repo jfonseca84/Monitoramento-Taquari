@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import { City, LevelStatus } from '../types';
-import { HelpRow } from './HelpRequestsAdmin';
+import { HelpRow, chamadoAtivo } from './HelpRequestsAdmin';
 import { STATUS_COLORS, STATUS_LABELS } from './homeTheme';
 import { pulseIcon, reguaIcon } from '../lib/mapIcons';
 import { estacaoMaisProxima } from '../lib/pedidoRisco';
@@ -9,7 +9,6 @@ import { estacaoMaisProxima } from '../lib/pedidoRisco';
 // Mapa com os chamados em aberto como ondas vermelhas (quanto mais chamados, maiores e mais espalhadas as ondas) e as réguas dos rios
 // mais próximas das pessoas. Usado no painel da Central de chamados e na página de um pedido (com `focusId`).
 
-const ABERTO = (s: string) => s === 'novo' || s === 'em_contato' || s === 'encaminhado';
 const m2 = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? 'sem leitura' : `${v.toFixed(2).replace('.', ',')} m`);
 
 export const ChamadosMapa: React.FC<{
@@ -26,7 +25,7 @@ export const ChamadosMapa: React.FC<{
   const layerRef = useRef<L.LayerGroup | null>(null);
   const fittedFor = useRef<string | null>(null);
 
-  const pontos = useMemo(() => rows.filter((r) => r.latitude !== null && r.longitude !== null && (ABERTO(r.status) || r.id === focusId)), [rows, focusId]);
+  const pontos = useMemo(() => rows.filter((r) => r.latitude !== null && r.longitude !== null && (chamadoAtivo(r) || r.id === focusId)), [rows, focusId]);
 
   // Mapa (criado uma vez)
   useEffect(() => {

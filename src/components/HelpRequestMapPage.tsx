@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { HelpRow, aparelho } from './HelpRequestsAdmin';
 import { ChamadosMapa } from './ChamadosMapa';
+import { useMunicipios } from '../lib/municipios';
 import { ExternalLink, Loader2, MessageCircle, Phone } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { City, LevelStatus } from '../types';
@@ -32,6 +33,8 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [elev, setElev] = useState<number | null>(null);
+  const munMap = useMunicipios(row ? [row] : []);
+  const mun = row ? munMap.get(row.id) : undefined;
 
   useEffect(() => {
     document.title = 'Pedido de ajuda · Nível Taquari';
@@ -123,7 +126,7 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
             <dt className="text-[#5A6B80]">Coordenadas</dt><dd className="m-0 tabular-nums">{pos[0].toFixed(5)}, {pos[1].toFixed(5)}</dd>
             <dt className="text-[#5A6B80]">Precisão do GPS</dt><dd className="m-0">{row.accuracy_m ? `cerca de ${Math.round(row.accuracy_m)} m` : '—'}</dd>
             <dt className="text-[#5A6B80]">Altitude do terreno</dt><dd className="m-0 font-semibold">{elev !== null ? `${Math.round(elev)} m acima do nível do mar` : 'consultando…'}</dd>
-            <dt className="text-[#5A6B80]">Cidade</dt><dd className="m-0">{first ? `${first.name}${row.city_slug ? '' : ' (estação mais próxima)'}` : row.city_slug ?? '—'}</dd>
+            <dt className="text-[#5A6B80]">Cidade</dt><dd className="m-0 font-semibold">{mun ?? (mun === null ? 'fora da região mapeada' : 'localizando…')}</dd>
           </dl>
         ) : <p className="m-0 text-sm text-[#B45309]">A pessoa não enviou a localização{row.address_text ? `; endereço informado: ${row.address_text}` : ''}.</p>}
         <p className="m-0 mt-1.5 text-[11px] leading-snug text-slate-500">A altitude vem de um modelo de terreno (precisão de dezenas de metros na vertical) e serve só de referência.</p>

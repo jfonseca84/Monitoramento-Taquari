@@ -423,10 +423,17 @@ function startHttpServer() {
       void (async () => {
         const noStore = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
         try {
-          const out = await PainelService.view(String(req.headers['x-painel-token'] || ''));
-          if (!out) { res.writeHead(401, noStore); res.end(JSON.stringify({ error: 'Link inválido, desativado ou vencido' })); return; }
+          const who = resolveClientIpMemo(req.socket.remoteAddress, req.headers as any, CLIENT_IP_CONFIG);
+          const out = await PainelService.view(String(req.headers['x-painel-token'] || ''), String(req.headers['x-painel-senha'] || ''), who.ip || 'sem-ip');
+          if (!out.ok) {
+            const erro = (out as { ok: false; erro: 'link' | 'senha' | 'bloqueado' }).erro;
+            const status = erro === 'link' ? 401 : erro === 'senha' ? 403 : 429;
+            const msg = erro === 'link' ? 'Link inválido, desativado ou vencido' : erro === 'senha' ? 'Senha necessária ou incorreta' : 'Muitas tentativas. Aguarde alguns minutos.';
+            res.writeHead(status, noStore); res.end(JSON.stringify({ error: msg, tipo: erro })); return;
+          }
+          const ok = out as { ok: true; label: string; requests: any[] };
           res.writeHead(200, noStore);
-          res.end(JSON.stringify(out));
+          res.end(JSON.stringify({ label: ok.label, requests: ok.requests }));
         } catch {
           res.writeHead(500, noStore);
           res.end(JSON.stringify({ error: 'Erro ao processar' }));
@@ -459,7 +466,7 @@ function startHttpServer() {
             const r = await PainelService.createLink(input);
             if ('error' in r) send(400, { error: r.error }); else send(200, r);
           } else if (pathname === '/api/admin/painel/links/revoke') send(200, { ok: await PainelService.revoke(input?.id) });
-          else if (pathname === '/api/admin/help/update') send(200, { ok: await HelpService.update(input?.id, { status: input?.status, notes: input?.notes }) });
+          else if (pathname === '/api/admin/help/update') send(200, { ok: await HelpService.update(input?.id, { status: input?.status, notes: input?.notes, encerrar: input?.encerrar, reabrir: input?.reabrir }) });
           else if (pathname === '/api/admin/push/subscribe') {
             const r = await PushService.subscribe(input, true);
             if ('error' in r) send(r.status, { error: r.error }); else send(200, { ok: true });
