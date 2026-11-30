@@ -78,32 +78,32 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
   }, [pos?.[0], pos?.[1]]);
 
 
-  if (loading) return <div className="flex min-h-screen items-center justify-center bg-[#0B132B] text-slate-300"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Carregando pedido…</div>;
-  if (error || !row) return <div className="flex min-h-screen items-center justify-center bg-[#0B132B] p-6 text-center text-slate-200">{error ?? 'Pedido não encontrado.'}</div>;
+  if (loading) return <div className="flex min-h-screen items-center justify-center bg-white text-[#5A6B80]"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Carregando pedido…</div>;
+  if (error || !row) return <div className="flex min-h-screen items-center justify-center bg-white p-6 text-center text-[#0B2545]">{error ?? 'Pedido não encontrado.'}</div>;
 
   const first = near[0]?.c;
   const btn = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold';
   const gm = pos ? `https://www.google.com/maps?q=${pos[0]},${pos[1]}` : null;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B132B] text-slate-100 lg:h-screen lg:flex-row">
-      <aside className="w-full shrink-0 overflow-y-auto p-4 lg:w-[400px] lg:border-r lg:border-slate-800">
+    <div className="flex min-h-screen flex-col bg-white text-[#0B2545] lg:h-screen lg:flex-row">
+      <aside className="w-full shrink-0 overflow-y-auto p-4 lg:w-[400px] lg:border-r lg:border-[#D3DBE5]">
         <div className="mb-1 flex items-center gap-2">
           <span className="rounded-md bg-red-600 px-2 py-0.5 text-[11px] font-extrabold uppercase">{STATUS_PEDIDO[row.status] ?? row.status}</span>
-          <span className="text-xs font-bold tracking-wider text-slate-300">#{row.protocol}</span>
+          <span className="text-xs font-bold tracking-wider text-[#27405F]">#{row.protocol}</span>
         </div>
         <h1 className="m-0 text-xl font-black">{row.name}</h1>
-        <a href={`tel:+${row.whatsapp}`} className="mt-0.5 block text-[18px] font-extrabold tabular-nums text-cyan-300 no-underline">{fmtPhone(row.whatsapp)}</a>
+        <a href={`tel:+${row.whatsapp}`} className="mt-0.5 block text-[18px] font-extrabold tabular-nums text-[#1F6F95] no-underline">{fmtPhone(row.whatsapp)}</a>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-2">
-            <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Pedido feito</div>
-            <div className="mt-0.5 text-[15px] font-black leading-snug text-white">{new Date(row.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')}</div>
-            <div className="text-[11px] font-semibold text-amber-300">há {Math.max(1, Math.round((Date.now() - new Date(row.created_at).getTime()) / 60000))} min</div>
+          <div className="rounded-lg border border-[#D3DBE5] bg-[#F1F4F7] px-3 py-2">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#5A6B80]">Pedido feito</div>
+            <div className="mt-0.5 text-[15px] font-black leading-snug text-[#0B2545]">{new Date(row.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')}</div>
+            <div className="text-[11px] font-semibold text-[#B45309]">há {Math.max(1, Math.round((Date.now() - new Date(row.created_at).getTime()) / 60000))} min</div>
           </div>
-          <div className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-2">
-            <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Aparelho</div>
-            <div className="mt-0.5 text-[15px] font-black leading-snug text-white">{aparelho(row.user_agent)}</div>
-            <div className="text-[11px] font-semibold text-slate-400">{(row.mesmo_telefone ?? 1) > 1 ? `${row.mesmo_telefone} pedidos deste telefone` : 'primeiro pedido'}</div>
+          <div className="rounded-lg border border-[#D3DBE5] bg-[#F1F4F7] px-3 py-2">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#5A6B80]">Aparelho</div>
+            <div className="mt-0.5 text-[15px] font-black leading-snug text-[#0B2545]">{aparelho(row.user_agent)}</div>
+            <div className="text-[11px] font-semibold text-[#5A6B80]">{(row.mesmo_telefone ?? 1) > 1 ? `${row.mesmo_telefone} pedidos deste telefone` : 'primeiro pedido'}</div>
           </div>
         </div>
 
@@ -113,23 +113,23 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
           {gm && <a href={gm} target="_blank" rel="noreferrer" className={`${btn} border border-slate-600 bg-slate-800`}>Google Maps<ExternalLink className="h-3 w-3 opacity-70" /></a>}
         </div>
 
-        {row.message && <p className="m-0 mt-3 rounded-lg bg-slate-900/70 p-2.5 text-sm leading-relaxed">{row.message}</p>}
-        {row.notes && <p className="m-0 mt-2 rounded-lg border border-slate-700 p-2.5 text-xs text-slate-300"><b>Anotações:</b> {row.notes}</p>}
+        {row.message && <p className="m-0 mt-3 rounded-lg bg-[#F1F4F7] p-2.5 text-sm leading-relaxed">{row.message}</p>}
+        {row.notes && <p className="m-0 mt-2 rounded-lg border border-[#D3DBE5] p-2.5 text-xs text-[#27405F]"><b>Anotações:</b> {row.notes}</p>}
 
-        <h2 className="mb-1.5 mt-5 text-xs font-extrabold uppercase tracking-wide text-cyan-300">Local</h2>
+        <h2 className="mb-1.5 mt-5 text-xs font-extrabold uppercase tracking-wide text-[#1F6F95]">Local</h2>
         {pos ? (
           <dl className="m-0 grid grid-cols-[110px_1fr] gap-y-1 text-sm">
-            {row.address_text && <><dt className="text-slate-400">Endereço informado</dt><dd className="m-0 font-semibold">{row.address_text}</dd></>}
-            <dt className="text-slate-400">Coordenadas</dt><dd className="m-0 tabular-nums">{pos[0].toFixed(5)}, {pos[1].toFixed(5)}</dd>
-            <dt className="text-slate-400">Precisão do GPS</dt><dd className="m-0">{row.accuracy_m ? `cerca de ${Math.round(row.accuracy_m)} m` : '—'}</dd>
-            <dt className="text-slate-400">Altitude do terreno</dt><dd className="m-0 font-semibold">{elev !== null ? `${Math.round(elev)} m acima do nível do mar` : 'consultando…'}</dd>
-            <dt className="text-slate-400">Cidade</dt><dd className="m-0">{first ? `${first.name}${row.city_slug ? '' : ' (estação mais próxima)'}` : row.city_slug ?? '—'}</dd>
+            {row.address_text && <><dt className="text-[#5A6B80]">Endereço informado</dt><dd className="m-0 font-semibold">{row.address_text}</dd></>}
+            <dt className="text-[#5A6B80]">Coordenadas</dt><dd className="m-0 tabular-nums">{pos[0].toFixed(5)}, {pos[1].toFixed(5)}</dd>
+            <dt className="text-[#5A6B80]">Precisão do GPS</dt><dd className="m-0">{row.accuracy_m ? `cerca de ${Math.round(row.accuracy_m)} m` : '—'}</dd>
+            <dt className="text-[#5A6B80]">Altitude do terreno</dt><dd className="m-0 font-semibold">{elev !== null ? `${Math.round(elev)} m acima do nível do mar` : 'consultando…'}</dd>
+            <dt className="text-[#5A6B80]">Cidade</dt><dd className="m-0">{first ? `${first.name}${row.city_slug ? '' : ' (estação mais próxima)'}` : row.city_slug ?? '—'}</dd>
           </dl>
-        ) : <p className="m-0 text-sm text-amber-300">A pessoa não enviou a localização{row.address_text ? `; endereço informado: ${row.address_text}` : ''}.</p>}
+        ) : <p className="m-0 text-sm text-[#B45309]">A pessoa não enviou a localização{row.address_text ? `; endereço informado: ${row.address_text}` : ''}.</p>}
         <p className="m-0 mt-1.5 text-[11px] leading-snug text-slate-500">A altitude vem de um modelo de terreno (precisão de dezenas de metros na vertical) e serve só de referência.</p>
 
-        <h2 className="mb-1.5 mt-5 text-xs font-extrabold uppercase tracking-wide text-cyan-300">Rio na região</h2>
-        {near.length === 0 && <p className="m-0 text-sm text-slate-400">Sem estações para comparar.</p>}
+        <h2 className="mb-1.5 mt-5 text-xs font-extrabold uppercase tracking-wide text-[#1F6F95]">Rio na região</h2>
+        {near.length === 0 && <p className="m-0 text-sm text-[#5A6B80]">Sem estações para comparar.</p>}
         <div className="flex flex-col gap-2">
           {near.map(({ c, d }, i) => {
             const st: LevelStatus = c.status_level ?? 'normal';
@@ -137,18 +137,18 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
             const flood = num(c.flood_level);
             const falta = lvl !== null && flood !== null ? flood - lvl : null;
             return (
-              <div key={c.id} className={`rounded-xl border p-3 ${i === 0 ? 'border-cyan-700 bg-[#0F1D33]' : 'border-slate-800 bg-[#0B132B]'}`}>
+              <div key={c.id} className={`rounded-xl border p-3 ${i === 0 ? 'border-cyan-700 bg-[#0F1D33]' : 'border-[#D3DBE5] bg-[#0B132B]'}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 text-sm font-bold">{c.name}{c.river ? <span className="font-normal text-slate-400"> · {c.river}</span> : null}</div>
+                  <div className="min-w-0 text-sm font-bold">{c.name}{c.river ? <span className="font-normal text-[#5A6B80]"> · {c.river}</span> : null}</div>
                   <span className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-extrabold" style={{ background: STATUS_COLORS[st], color: st === 'atencao' || st === 'alerta' ? '#2E1A06' : '#fff' }}>{STATUS_LABELS[st]}</span>
                 </div>
-                <div className="mt-1 text-xs text-slate-400">a {d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1).replace('.', ',')} km`} do pedido{i === 0 ? ' (mais próxima)' : ''}</div>
+                <div className="mt-1 text-xs text-[#5A6B80]">a {d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1).replace('.', ',')} km`} do pedido{i === 0 ? ' (mais próxima)' : ''}</div>
                 <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-                  <div><div className="text-lg font-black tabular-nums">{m2(lvl)}</div><div className="text-[10px] uppercase text-slate-400">nível agora</div></div>
-                  <div><div className="text-lg font-black tabular-nums">{m2(flood)}</div><div className="text-[10px] uppercase text-slate-400">cota inund.</div></div>
-                  <div><div className={`text-lg font-black tabular-nums ${falta !== null && falta <= 0 ? 'text-red-400' : ''}`}>{falta === null ? '—' : falta <= 0 ? `+${m2(-falta)}` : m2(falta)}</div><div className="text-[10px] uppercase text-slate-400">{falta !== null && falta <= 0 ? 'acima da cota' : 'até a cota'}</div></div>
+                  <div><div className="text-lg font-black tabular-nums">{m2(lvl)}</div><div className="text-[10px] uppercase text-[#5A6B80]">nível agora</div></div>
+                  <div><div className="text-lg font-black tabular-nums">{m2(flood)}</div><div className="text-[10px] uppercase text-[#5A6B80]">cota inund.</div></div>
+                  <div><div className={`text-lg font-black tabular-nums ${falta !== null && falta <= 0 ? 'text-red-400' : ''}`}>{falta === null ? '—' : falta <= 0 ? `+${m2(-falta)}` : m2(falta)}</div><div className="text-[10px] uppercase text-[#5A6B80]">{falta !== null && falta <= 0 ? 'acima da cota' : 'até a cota'}</div></div>
                 </div>
-                <div className="mt-1.5 text-[11px] text-slate-400">
+                <div className="mt-1.5 text-[11px] text-[#5A6B80]">
                   {c.trend === 'subindo' ? '↑ subindo' : c.trend === 'descendo' ? '↓ descendo' : '→ estável'}
                   {num(c.rate_of_change) !== null ? ` (${(c.rate_of_change as number).toFixed(2).replace('.', ',')} m/h)` : ''}
                   {c.measured_at ? ` · medido às ${new Date(c.measured_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
@@ -161,7 +161,7 @@ export const HelpRequestMapPage: React.FC<{ id: string; cities: City[] }> = ({ i
       </aside>
 
       <div className="relative min-h-[60vh] flex-1">
-        {pos ? <ChamadosMapa rows={all} cities={cities} focusId={id} className="absolute inset-0" /> : <div className="flex h-full items-center justify-center p-6 text-slate-400">Sem localização para mostrar no mapa.</div>}
+        {pos ? <ChamadosMapa rows={all} cities={cities} focusId={id} className="absolute inset-0" /> : <div className="flex h-full items-center justify-center p-6 text-[#5A6B80]">Sem localização para mostrar no mapa.</div>}
       </div>
     </div>
   );

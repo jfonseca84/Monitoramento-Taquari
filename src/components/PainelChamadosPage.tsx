@@ -118,57 +118,57 @@ export const PainelChamadosPage: React.FC<{ token: string | null; cities: City[]
   const criticosTotal = info.filter((x) => x.risco.nivel === 'critico').length;
   const mapaRows = useMemo(() => visiveis.map((x) => x.r), [visiveis]);
 
-  if (loading) return <div className="flex min-h-screen items-center justify-center bg-[#0B132B] text-slate-300"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Carregando painel…</div>;
-  if (error && rows.length === 0 && !updated) return <div className="flex min-h-screen items-center justify-center bg-[#0B132B] p-6 text-center text-lg text-slate-200">{error}</div>;
+  if (loading) return <div className="flex min-h-screen items-center justify-center bg-white text-[#5A6B80]"><Loader2 className="mr-2 h-5 w-5 animate-spin" />Carregando painel…</div>;
+  if (error && rows.length === 0 && !updated) return <div className="flex min-h-screen items-center justify-center bg-white p-6 text-center text-lg text-[#0B2545]">{error}</div>;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B132B] text-slate-100 lg:h-screen">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#10192F] px-4 py-2.5">
+    <div className="flex min-h-screen flex-col bg-white text-[#0B2545] lg:h-screen">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D3DBE5] bg-[#F1F4F7] px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide"><i className="inline-block h-2 w-2 animate-pulse rounded-full bg-white" />Ao vivo</span>
           <div className="min-w-0">
             <h1 className="m-0 truncate text-lg font-black leading-tight">Painel de chamados{label ? ` · ${label}` : admin ? ' · administrador' : ''}</h1>
-            <div className="text-[11.5px] text-slate-400">{updated ? `Atualizado às ${updated.toLocaleTimeString('pt-BR')}` : ''} · atualiza sozinho a cada 15 s{admin ? '' : ' · somente visualização'}</div>
+            <div className="text-[11.5px] text-[#5A6B80]">{updated ? `Atualizado às ${updated.toLocaleTimeString('pt-BR')}` : ''} · atualiza sozinho a cada 15 s{admin ? '' : ' · somente visualização'}</div>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="rounded-lg bg-slate-800 px-3 py-1.5 text-center"><div className="text-xl font-black leading-none tabular-nums">{info.length}</div><div className="text-[10px] font-bold uppercase text-slate-400">em aberto</div></div>
-          <div className={`rounded-lg px-3 py-1.5 text-center ${criticosTotal ? 'bg-red-600' : 'bg-slate-800'}`}><div className="text-xl font-black leading-none tabular-nums">{criticosTotal}</div><div className="text-[10px] font-bold uppercase text-white/80">pontos críticos</div></div>
-          <button type="button" onClick={load} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold"><RefreshCw className="h-3.5 w-3.5" />Atualizar</button>
+          <div className="rounded-lg bg-white border border-[#D3DBE5] px-3 py-1.5 text-center"><div className="text-xl font-black leading-none tabular-nums">{info.length}</div><div className="text-[10px] font-bold uppercase text-[#5A6B80]">em aberto</div></div>
+          <div className={`rounded-lg px-3 py-1.5 text-center ${criticosTotal ? "bg-red-600 text-white" : "border border-[#D3DBE5] bg-white"}`}><div className="text-xl font-black leading-none tabular-nums">{criticosTotal}</div><div className="text-[10px] font-bold uppercase opacity-80">pontos críticos</div></div>
+          <button type="button" onClick={load} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#D3DBE5] bg-white border border-[#D3DBE5] px-3 py-2 text-xs font-bold"><RefreshCw className="h-3.5 w-3.5" />Atualizar</button>
         </div>
       </header>
 
       {error && <div className="bg-amber-500/15 px-4 py-1.5 text-center text-xs font-semibold text-amber-200">{error}</div>}
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-800 px-4 py-2.5" role="tablist" aria-label="Cidades com chamados">
+      <div className="flex flex-wrap gap-2 border-b border-[#D3DBE5] px-4 py-2.5" role="tablist" aria-label="Cidades com chamados">
         <button type="button" role="tab" aria-selected={cidade === 'todas'} onClick={() => setCidade('todas')}
-          className={`cursor-pointer rounded-xl px-5 py-3 text-left text-[15px] font-black ${cidade === 'todas' ? 'bg-[#7CC3E6] text-[#0B132B]' : 'bg-slate-800 text-slate-100 hover:bg-slate-700'}`}>
+          className={`cursor-pointer rounded-xl px-5 py-3 text-left text-[15px] font-black ${cidade === 'todas' ? 'bg-[#1F6F95] text-white' : 'bg-[#EEF2F6] text-[#0B2545] hover:bg-[#E3EDF8]'}`}>
           Todas as cidades <span className="ml-1.5 rounded-full bg-black/25 px-2 py-0.5 text-[13px] tabular-nums">{info.length}</span>
         </button>
         {grupos.map((g) => (
           <button key={g.id} type="button" role="tab" aria-selected={cidade === g.id} onClick={() => setCidade(g.id)}
-            className={`cursor-pointer rounded-xl px-5 py-3 text-left text-[15px] font-black ${cidade === g.id ? 'bg-[#7CC3E6] text-[#0B132B]' : 'bg-slate-800 text-slate-100 hover:bg-slate-700'}`}>
+            className={`cursor-pointer rounded-xl px-5 py-3 text-left text-[15px] font-black ${cidade === g.id ? 'bg-[#1F6F95] text-white' : 'bg-[#EEF2F6] text-[#0B2545] hover:bg-[#E3EDF8]'}`}>
             {g.nome}
             <span className={`ml-1.5 rounded-full px-2 py-0.5 text-[13px] tabular-nums text-white ${g.crit ? 'bg-red-600' : 'bg-emerald-600'}`}>{g.n}</span>
             {g.crit > 0 && <span className="ml-1 text-[11px] font-extrabold text-red-500">{cidade === g.id ? <span className="text-red-800">{g.crit} crítico{g.crit > 1 ? 's' : ''}</span> : `${g.crit} crítico${g.crit > 1 ? 's' : ''}`}</span>}
           </button>
         ))}
-        {grupos.length === 0 && <div className="px-1 py-3 text-sm text-slate-400">Nenhum chamado em aberto no momento.</div>}
+        {grupos.length === 0 && <div className="px-1 py-3 text-sm text-[#5A6B80]">Nenhum chamado em aberto no momento.</div>}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="relative h-[46vh] shrink-0 lg:h-auto lg:flex-1 lg:order-2">
           <ChamadosMapa rows={mapaRows} cities={cities} fitKey={cidade} selectedId={selectedId} onSelect={setSelectedId} className="absolute inset-0" />
         </div>
-        <aside className="min-h-0 w-full overflow-y-auto border-slate-800 p-3 lg:order-1 lg:w-[400px] lg:border-r">
-          {visiveis.length === 0 && <div className="rounded-xl border border-slate-800 p-6 text-center text-sm text-slate-400">Nenhum chamado em aberto{cidade !== 'todas' ? ' nesta cidade' : ''}.</div>}
+        <aside className="min-h-0 w-full overflow-y-auto border-[#D3DBE5] p-3 lg:order-1 lg:w-[400px] lg:border-r">
+          {visiveis.length === 0 && <div className="rounded-xl border border-[#D3DBE5] p-6 text-center text-sm text-[#5A6B80]">Nenhum chamado em aberto{cidade !== 'todas' ? ' nesta cidade' : ''}.</div>}
           <div className="flex flex-col gap-2.5">
             {visiveis.map(({ r, cid, risco }) => {
               const crit = risco.nivel === 'critico';
               const sel = selectedId === r.id;
               return (
                 <article key={r.id} onClick={() => setSelectedId(r.id)}
-                  className={`cursor-pointer overflow-hidden rounded-xl border bg-[#10192F] ${sel ? 'border-[#7CC3E6] ring-2 ring-[#7CC3E6]/50' : crit ? 'border-red-700' : 'border-slate-800'}`}>
+                  className={`cursor-pointer overflow-hidden rounded-xl border bg-white ${sel ? 'border-[#7CC3E6] ring-2 ring-[#7CC3E6]/50' : crit ? 'border-red-700' : 'border-[#D3DBE5]'}`}>
                   <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-white" style={{ background: crit ? 'linear-gradient(100deg,#E8665A,#D9483B 40%,#9E2D22)' : 'linear-gradient(100deg,#4DB57B,#3FA46A 40%,#2C7A4E)' }}>
                     <span className="text-[12px] font-black uppercase tracking-wide">{crit ? 'Ponto crítico' : 'Com tempo'}</span>
                     <span className="text-[11px] font-bold opacity-95">{cid?.nome ?? ''}</span>
@@ -176,14 +176,14 @@ export const PainelChamadosPage: React.FC<{ token: string | null; cities: City[]
                   <div className="p-3">
                     <div className="flex items-baseline justify-between gap-2">
                       <div className="text-lg font-black leading-tight">{r.name}</div>
-                      <span className="shrink-0 rounded bg-slate-700 px-1.5 py-0.5 text-[10px] font-extrabold uppercase">{STATUS_TXT[r.status] ?? r.status}</span>
+                      <span className="shrink-0 rounded bg-[#E3EDF8] text-[#0B2545] px-1.5 py-0.5 text-[10px] font-extrabold uppercase">{STATUS_TXT[r.status] ?? r.status}</span>
                     </div>
-                    <div className="mt-1 text-[15px] font-black text-amber-300">{ago(r.created_at)} <span className="text-[12px] font-bold text-slate-400">· {new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')}</span></div>
-                    {r.message && <p className="m-0 mt-2 rounded-lg border-l-4 border-orange-500 bg-slate-900/80 p-2 text-sm font-semibold leading-snug">{r.message}</p>}
-                    {r.address_text && <div className="mt-2 text-sm"><span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Endereço informado</span><div className="font-bold">{r.address_text}</div></div>}
-                    {r.whatsapp && <a href={`tel:+${r.whatsapp}`} onClick={(e) => e.stopPropagation()} className="mt-2 inline-flex items-center gap-1.5 text-[16px] font-extrabold tabular-nums text-cyan-300 no-underline"><Phone className="h-4 w-4" />{fmtPhone(r.whatsapp)}</a>}
-                    <div className="mt-2 text-[11.5px] leading-snug text-slate-400">{risco.detalhe}{r.accuracy_m ? ` · GPS ±${Math.round(r.accuracy_m)} m` : ''}{admin && r.user_agent ? ` · ${aparelho(r.user_agent)}` : ''}</div>
-                    {admin && <a href={`/?pedido=${r.id}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-cyan-300 no-underline">Pedido completo<ExternalLink className="h-3 w-3" /></a>}
+                    <div className="mt-1 text-[15px] font-black text-[#B45309]">{ago(r.created_at)} <span className="text-[12px] font-bold text-[#5A6B80]">· {new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')}</span></div>
+                    {r.message && <p className="m-0 mt-2 rounded-lg border-l-4 border-orange-500 bg-[#F1F4F7] p-2 text-sm font-semibold leading-snug">{r.message}</p>}
+                    {r.address_text && <div className="mt-2 text-sm"><span className="text-[10px] font-extrabold uppercase tracking-wide text-[#5A6B80]">Endereço informado</span><div className="font-bold">{r.address_text}</div></div>}
+                    {r.whatsapp && <a href={`tel:+${r.whatsapp}`} onClick={(e) => e.stopPropagation()} className="mt-2 inline-flex items-center gap-1.5 text-[16px] font-extrabold tabular-nums text-[#1F6F95] no-underline"><Phone className="h-4 w-4" />{fmtPhone(r.whatsapp)}</a>}
+                    <div className="mt-2 text-[11.5px] leading-snug text-[#5A6B80]">{risco.detalhe}{r.accuracy_m ? ` · GPS ±${Math.round(r.accuracy_m)} m` : ''}{admin && r.user_agent ? ` · ${aparelho(r.user_agent)}` : ''}</div>
+                    {admin && <a href={`/?pedido=${r.id}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#1F6F95] no-underline">Pedido completo<ExternalLink className="h-3 w-3" /></a>}
                   </div>
                 </article>
               );

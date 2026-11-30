@@ -211,7 +211,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
     const kpis: { key: typeof fk; label: string; value: number; sub: string; c: string; ink: string }[] = [
       { key: 'todos', label: 'Chamadas recebidas', value: rows.length, sub: 'todos os pedidos recebidos', c: '#4C2FB8', ink: '#fff' },
       { key: 'criticos', label: 'Em ponto crítico', value: criticos, sub: 'em aberto, rio perto da cota', c: criticos > 0 ? '#D9483B' : '#3FA46A', ink: '#fff' },
-      { key: 'abertos', label: 'Abertos', value: abertos, sub: 'aguardando contato', c: abertos > 0 ? '#E0873A' : '#3FA46A', ink: abertos > 0 ? '#2E1A06' : '#fff' },
+      { key: 'abertos', label: 'Abertos', value: abertos, sub: 'aguardando contato', c: abertos > 0 ? '#E0873A' : '#3FA46A', ink: '#fff' },
       { key: 'atendidos', label: 'Atendidos', value: atendidos, sub: 'em contato ou resolvidos', c: '#3FA46A', ink: '#fff' },
       { key: 'encaminhados', label: 'Encaminhados', value: encaminhados, sub: 'à Defesa Civil', c: '#1F6F95', ink: '#fff' }
     ];
@@ -233,7 +233,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
         <div className="mb-4 grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-5">
           {kpis.map((k) => (
             <button key={k.key} type="button" onClick={() => setFk(k.key)} aria-pressed={fk === k.key} title={`Ver: ${k.label}`}
-              className={`${k.key === 'todos' ? 'nrt-shimmer ' : ''}cursor-pointer rounded-[14px] px-4 py-3 text-left shadow-sm transition-transform hover:-translate-y-0.5 ${fk === k.key ? 'ring-[3px] ring-[#7CC3E6] ring-offset-2 ring-offset-[var(--hm-a)]' : ''}`}
+              className={`${k.key === 'todos' ? 'nrt-shimmer ' : ''}cursor-pointer rounded-[14px] px-4 py-3 text-center shadow-sm transition-transform hover:-translate-y-0.5 ${fk === k.key ? 'ring-[3px] ring-[#7CC3E6] ring-offset-2 ring-offset-[var(--hm-a)]' : ''}`}
               style={{ background: k.key === 'todos' ? undefined : grad(k.c), color: k.ink, textShadow: k.ink === '#fff' ? '0 1px 2px rgba(0,0,0,.28)' : 'none' }}>
               <div className="text-[11px] font-extrabold uppercase tracking-[0.08em] opacity-90">{k.label}</div>
               <div className="text-[40px] font-black leading-none tabular-nums">{k.value}</div>
@@ -244,7 +244,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-[13px] font-semibold text-[var(--hm-muted)]">Mostrando: <b className="text-[var(--hm-text)]">{ativo.label}</b> ({ordenados.length}) · atualiza sozinho a cada 20 s</div>
           <div className="flex flex-wrap items-center gap-2">
             {fk !== 'todos' && <button type="button" onClick={() => setFk('todos')} className={`${lb} border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}>Limpar filtro</button>}
@@ -252,10 +252,10 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
           </div>
         </div>
 
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--hm-line)] bg-[var(--hm-b)] p-3">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--hm-line)] bg-[var(--hm-b)] px-3 py-2">
           <div className="min-w-0 text-xs text-[var(--hm-muted)]">
-            <b className="text-[var(--hm-text)]">Receber pedidos neste aparelho.</b> {pushOn ? 'Ativado: você será avisado na hora, com som e vibração fortes.' : 'Ative para ser avisado na hora, mesmo com a tela bloqueada. Use no aplicativo instalado.'}
-            {pushMsg && <div className="mt-1 font-semibold text-[#B45309]">{pushMsg}</div>}
+            <b className="text-[var(--hm-text)]">Receber pedidos neste aparelho.</b> {pushOn ? 'Ativado: você será avisado na hora, com som e vibração fortes.' : 'Ative para ser avisado na hora, mesmo com a tela bloqueada.'}
+            {pushMsg && <span className="ml-1 font-semibold text-[#B45309]">{pushMsg}</span>}
           </div>
           <button type="button" onClick={pushOn ? disablePush : enablePush} disabled={pushBusy} className={`${lb} ${pushOn ? 'border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]' : 'bg-[#1F6F95] text-white'} disabled:opacity-60`}>
             {pushBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : pushOn ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
@@ -267,63 +267,63 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
         {loading && <div className="flex items-center gap-2 p-6 text-sm text-[var(--hm-muted)]"><Loader2 className="h-4 w-4 animate-spin" />Carregando pedidos…</div>}
         {!loading && !error && ordenados.length === 0 && <div className="rounded-[14px] border border-[var(--hm-line)] bg-[var(--hm-b)] p-8 text-center text-sm text-[var(--hm-muted)]">Nenhum pedido em “{ativo.label}”.</div>}
 
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2.5">
           {ordenados.map((r) => {
             const m = mapUrl(r);
             const risco = riscos.get(r.id)!;
             const fechado = !emAberto(r);
             const cor = fechado ? '#7A8794' : risco.nivel === 'critico' ? '#D9483B' : risco.nivel === 'seguro' ? '#3FA46A' : '#7A8794';
             const hl = highlight.current && r.protocol === highlight.current;
+            const tiles: [string, string, string][] = [
+              ['Pedido feito', new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'), ago(r.created_at)],
+              ['Aparelho', aparelho(r.user_agent), r.contacted_at ? `1º contato ${ago(r.contacted_at)}` : 'ainda sem contato'],
+              ['Localização', m ? 'GPS enviado' : 'Sem GPS', m && r.accuracy_m ? `precisão de ~${Math.round(r.accuracy_m)} m` : r.city_slug ?? ''],
+              ['Endereço informado', r.address_text || '—', r.city_slug ?? '']
+            ];
             return (
-              <article key={r.id} className={`overflow-hidden rounded-[14px] border bg-[var(--hm-b)] shadow-sm md:grid md:grid-cols-[230px_1fr] ${hl ? 'border-[#D9483B] ring-2 ring-[#D9483B]/40' : 'border-[var(--hm-line)]'}`}>
-                <div className="flex flex-col justify-center px-4 py-3" style={{ background: grad(cor, true), color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,.3)' }}>
-                  <div className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] opacity-90">{fechado ? `Pedido ${STATUS[r.status].label.toLowerCase()}` : 'Situação no local'}</div>
-                  <div className="text-[22px] font-black leading-tight">{fechado ? '—' : risco.titulo}</div>
-                  <div className="mt-1 text-[12px] font-semibold leading-snug opacity-95">{risco.detalhe}</div>
+              <article key={r.id} className={`overflow-hidden rounded-[14px] border bg-[var(--hm-b)] shadow-sm md:grid md:grid-cols-[172px_1fr] ${hl ? 'border-[#D9483B] ring-2 ring-[#D9483B]/40' : 'border-[var(--hm-line)]'}`}>
+                <div className="flex flex-col justify-center px-3.5 py-3" style={{ background: grad(cor, true), color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,.3)' }}>
+                  <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] opacity-90">{fechado ? `Pedido ${STATUS[r.status].label.toLowerCase()}` : 'Situação no local'}</div>
+                  <div className="text-[19px] font-black leading-tight">{fechado ? '—' : risco.titulo}</div>
+                  <div className="mt-1 text-[11.5px] font-semibold leading-snug opacity-95">{risco.detalhe}</div>
                 </div>
-                <div className="p-4">
+                <div className="min-w-0 px-3.5 py-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className={`rounded px-2 py-0.5 text-[11px] font-extrabold uppercase ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span>
                       <span className="text-xs font-bold tracking-wider text-[var(--hm-muted)]">#{r.protocol}</span>
+                      {(r.mesmo_telefone ?? 1) > 1 && <span className="rounded bg-[#FDE8C8] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#8A4B0B]">{r.mesmo_telefone} pedidos deste telefone</span>}
                     </div>
                     <span className="text-xs text-[var(--hm-muted)]">{ago(r.created_at)} · {new Date(r.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
                   </div>
-                  <div className="mt-2 text-xl font-black leading-tight">{r.name}</div>
-                  <a href={`tel:+${r.whatsapp}`} className="text-[17px] font-extrabold tabular-nums text-[#1F6F95] no-underline">{fmtPhone(r.whatsapp)}</a>
-                  {r.message && <p className="m-0 mt-2 rounded-lg border-l-4 border-[#E0873A] bg-[var(--hm-a)] p-3 text-[15px] font-semibold leading-relaxed">{r.message}</p>}
-                  <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-                    {([
-                      ['Pedido feito', new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'), ago(r.created_at)],
-                      ['Aparelho', aparelho(r.user_agent), (r.mesmo_telefone ?? 1) > 1 ? `${r.mesmo_telefone} pedidos deste telefone` : r.contacted_at ? `1º contato ${ago(r.contacted_at)}` : 'ainda sem contato'],
-                      ['Localização', m ? 'GPS enviado' : 'Sem GPS', m && r.accuracy_m ? `precisão de ~${Math.round(r.accuracy_m)} m` : r.city_slug ?? ''],
-                      ['Endereço informado', r.address_text || '—', r.city_slug ?? '']
-                    ] as [string, string, string][]).map(([t, v, s]) => (
-                      <div key={t} className="rounded-lg border border-[var(--hm-line)] bg-[var(--hm-a)] px-3 py-2">
-                        <div className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[var(--hm-muted)]">{t}</div>
-                        <div className="mt-0.5 text-[14px] font-black leading-snug">{v}</div>
-                        {s && <div className="text-[11px] font-semibold text-[var(--hm-muted)]">{s}</div>}
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
+                    <span className="text-[19px] font-black leading-tight">{r.name}</span>
+                    <a href={`tel:+${r.whatsapp}`} className="text-[16px] font-extrabold tabular-nums text-[#1F6F95] no-underline">{fmtPhone(r.whatsapp)}</a>
+                  </div>
+                  {r.message && <p className="m-0 mt-1.5 line-clamp-2 rounded-lg border-l-4 border-[#E0873A] bg-[var(--hm-a)] px-2.5 py-1.5 text-[14px] font-semibold leading-snug">{r.message}</p>}
+                  <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                    {tiles.map(([t, v, s]) => (
+                      <div key={t} className="min-w-0 rounded-lg border border-[var(--hm-line)] bg-[var(--hm-a)] px-2.5 py-1.5" title={s ? `${v} · ${s}` : v}>
+                        <div className="text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-[var(--hm-muted)]">{t}</div>
+                        <div className="truncate text-[13.5px] font-black leading-tight">{v}</div>
+                        {s && <div className="truncate text-[10.5px] font-semibold leading-tight text-[var(--hm-muted)]">{s}</div>}
                       </div>
                     ))}
                   </div>
-
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <a href={waLink(r)} target="_blank" rel="noreferrer" onClick={() => r.status === 'novo' && update(r, { status: 'em_contato' })} className={`${lb} bg-[#2C7A4E] text-white`}><MessageCircle className="h-3.5 w-3.5" />Chamar no WhatsApp</a>
-                    <a href={`tel:+${r.whatsapp}`} className={`${lb} border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><Phone className="h-3.5 w-3.5" />Ligar</a>
-                    {m && <a href={`/?painel=1&pedido=${r.id}${risco.estacao ? `&cidade=${risco.estacao.id}` : ""}`} target="_blank" rel="noreferrer" className={`${lb} border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><MapPin className="h-3.5 w-3.5" />Ver no mapa<ExternalLink className="h-3 w-3 opacity-70" /></a>}
-                    <button type="button" onClick={() => forward(r)} className={`${lb} bg-[#1F6F95] text-white`}><Send className="h-3.5 w-3.5" />{copied === r.id ? 'Copiado! Cole no WhatsApp ou e-mail' : 'Encaminhar à Defesa Civil'}</button>
-                  </div>
-
-                  <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr]">
-                    <select value={r.status} onChange={(e) => update(r, { status: e.target.value as Status })} className="cursor-pointer rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] px-2.5 py-2 text-xs font-semibold text-[var(--hm-text)]">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <a href={waLink(r)} target="_blank" rel="noreferrer" onClick={() => r.status === 'novo' && update(r, { status: 'em_contato' })} className={`${lb} !py-1.5 bg-[#2C7A4E] text-white`}><MessageCircle className="h-3.5 w-3.5" />Chamar no WhatsApp</a>
+                    <a href={`tel:+${r.whatsapp}`} className={`${lb} !py-1.5 border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><Phone className="h-3.5 w-3.5" />Ligar</a>
+                    {m && <a href={`/?painel=1&pedido=${r.id}${risco.estacao ? `&cidade=${risco.estacao.id}` : ''}`} target="_blank" rel="noreferrer" className={`${lb} !py-1.5 border border-[var(--hm-line)] bg-[var(--hm-b)] text-[var(--hm-text)]`}><MapPin className="h-3.5 w-3.5" />Ver no mapa<ExternalLink className="h-3 w-3 opacity-70" /></a>}
+                    <button type="button" onClick={() => forward(r)} className={`${lb} !py-1.5 bg-[#1F6F95] text-white`}><Send className="h-3.5 w-3.5" />{copied === r.id ? 'Copiado!' : 'Encaminhar à Defesa Civil'}</button>
+                    <select value={r.status} onChange={(e) => update(r, { status: e.target.value as Status })} className="cursor-pointer rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] px-2.5 py-1.5 text-xs font-semibold text-[var(--hm-text)]">
                       {(Object.keys(STATUS) as Status[]).map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
                     </select>
                     <input
                       defaultValue={r.notes ?? ''}
                       onBlur={(e) => { if ((e.target.value || '') !== (r.notes || '')) update(r, { notes: e.target.value }); }}
-                      placeholder="Anotações da equipe (salvas ao sair do campo)"
+                      placeholder="Anotações da equipe"
                       maxLength={1000}
-                      className="rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] px-3 py-2 text-xs text-[var(--hm-text)] placeholder:text-[var(--hm-muted)]"
+                      className="min-w-[140px] flex-1 rounded-lg border border-[var(--hm-line)] bg-[var(--hm-b)] px-3 py-1.5 text-xs text-[var(--hm-text)] placeholder:text-[var(--hm-muted)]"
                     />
                   </div>
                 </div>

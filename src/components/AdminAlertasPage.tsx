@@ -58,7 +58,7 @@ const ChamadosPanel: React.FC<{ rows: HelpRow[] }> = ({ rows }) => {
     });
   }, [rows]);
   const max = Math.max(2, ...days.map((x) => x.n));
-  const W = 360, H = 104, PX = 8, PT = 12, PB = 6;
+  const W = 360, H = 76, PX = 8, PT = 12, PB = 6;
   const X = (i: number) => PX + (i / 13) * (W - PX * 2);
   const Y = (n: number) => PT + (1 - n / max) * (H - PT - PB);
   const line = days.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(x.n).toFixed(1)}`).join(' ');
@@ -143,7 +143,7 @@ const MapaPanel: React.FC<{ rows: HelpRow[]; cities: City[] }> = ({ rows, cities
   const abrir = useCallback((id: string) => { window.open(`/?pedido=${id}`, '_blank', 'noopener'); }, []);
   return (
     <Panel title="Mapa dos chamados" icon={<MapPinned className="h-4 w-4" />} right={<span className="text-[10.5px] font-semibold text-[var(--hm-muted)]">{abertos} em aberto · clique na onda para abrir</span>}>
-      <ChamadosMapa rows={rows} cities={cities} onSelect={abrir} className="h-[300px] w-full overflow-hidden rounded-[10px]" />
+      <ChamadosMapa rows={rows} cities={cities} onSelect={abrir} className="h-[clamp(200px,calc(100vh-650px),300px)] w-full overflow-hidden rounded-[10px]" />
     </Panel>
   );
 };
@@ -323,7 +323,7 @@ export const AdminAlertasPage: React.FC<{ cities: City[] }> = ({ cities }) => {
   }, [load]);
 
   return (
-    <div className="min-h-[calc(100vh-56px)] w-full bg-white" style={{ "--hm-a": "#F1F4F7", "--hm-b": "#FFFFFF", "--hm-text": "#0B2545", "--hm-muted": "#5A6B80", "--hm-line": "#D3DBE5", colorScheme: "light" } as React.CSSProperties}>
+    <div className="nrt-central min-h-[calc(100vh-56px)] w-full">
     <main className={`${SECTION_PAD} mx-auto w-full max-w-[1600px] pb-24 pt-6`} aria-label="Central de chamados (administrador)">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -343,8 +343,8 @@ export const AdminAlertasPage: React.FC<{ cities: City[] }> = ({ cities }) => {
         light
         side={(rows) => (
           <>
-            <ChamadosPanel rows={rows} />
             <MapaPanel rows={rows} cities={cities} />
+            <ChamadosPanel rows={rows} />
             <RioPanel cities={cities} rows={rows} />
             <AcessosPanel />
           </>

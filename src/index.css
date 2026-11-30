@@ -523,3 +523,8 @@ html:not(.light) .hm-menu-inv {
 @keyframes nrt-shimmer { 0% { background-position: 0% 0; } 100% { background-position: 300% 0; } }
 @keyframes nrt-sheen { 0% { background-position: 150% 0; } 100% { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .nrt-shimmer, .nrt-shimmer::after { animation: none; } }
+
+/* Aba Alertas (Central de chamados): acompanha o tema claro/escuro do site */
+.nrt-central { --hm-a: #F1F4F7; --hm-b: #FFFFFF; --hm-text: #0B2545; --hm-muted: #5A6B80; --hm-line: #D3DBE5; background: #FFFFFF; color: #0B2545; color-scheme: light; }
+html.dark .nrt-central { --hm-a: #2B333D; --hm-b: #222931; --hm-text: #FFFFFF; --hm-muted: #B4B9BF; --hm-line: #3A434E; background: #1B222B; color: #FFFFFF; color-scheme: dark; }
+html.dark .nrt-central input, html.dark .nrt-central select { color-scheme: dark; }
