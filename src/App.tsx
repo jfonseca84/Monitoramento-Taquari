@@ -37,6 +37,7 @@ import { HomeBottomNav } from './components/HomeBottomNav';
 import { LocationPrompt } from './components/LocationPrompt';
 import { InstallPrompt } from './components/InstallPrompt';
 import { AdminAlertasPage } from './components/AdminAlertasPage';
+import { HelpRequestMapPage } from './components/HelpRequestMapPage';
 import { PushAlertsPanel, PushAutoPrompt } from './components/PushAlertsPanel';
 import { HelpRequestPanel } from './components/HelpRequestPanel';
 import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
@@ -293,6 +294,7 @@ export default function App() {
   const urlSynced = useRef(false);
   useEffect(() => {
     if (!selectedCity || isAdminOpen || notFound || typeof window === 'undefined') return;
+    if (new URLSearchParams(window.location.search).has('pedido')) return; // página do pedido de ajuda: não mexe no endereço
     const current = decodeURIComponent(window.location.pathname).replace(/\/+$/, '') || '/';
     if (isAdminPath(current)) return;
     const path = buildPath(activeTab, selectedCity, basin);
@@ -467,6 +469,10 @@ export default function App() {
 
   // Catálogo oficial de cheias + cheias reais detectadas depois pelo próprio monitoramento.
   const floodEvents = useFloodEvents(selectedCity);
+
+  // Nova guia aberta pelo painel: local de um pedido de ajuda (mapa + rio na região)
+  const pedidoId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('pedido') : null;
+  if (pedidoId) return <HelpRequestMapPage id={pedidoId} cities={cities} />;
 
   if (!selectedCity) {
     return (

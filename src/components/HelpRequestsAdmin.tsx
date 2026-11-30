@@ -235,7 +235,7 @@ export const HelpRequestsAdmin: React.FC = () => {
               <div className="mt-3 flex flex-wrap gap-2">
                 <a href={waLink(r)} target="_blank" rel="noreferrer" onClick={() => r.status === 'novo' && update(r, { status: 'em_contato' })} className={`${btn} bg-emerald-600 text-white`}><MessageCircle className="h-3.5 w-3.5" />Chamar no WhatsApp</a>
                 <a href={`tel:+${r.whatsapp}`} className={`${btn} border border-slate-600 bg-slate-800 text-slate-100`}><Phone className="h-3.5 w-3.5" />Ligar</a>
-                {m && <a href={m} target="_blank" rel="noreferrer" className={`${btn} border border-slate-600 bg-slate-800 text-slate-100`}><MapPin className="h-3.5 w-3.5" />Ver no mapa<ExternalLink className="h-3 w-3 opacity-70" /></a>}
+                {m && <a href={`/?pedido=${r.id}`} target="_blank" rel="noreferrer" className={`${btn} border border-slate-600 bg-slate-800 text-slate-100`}><MapPin className="h-3.5 w-3.5" />Ver no mapa<ExternalLink className="h-3 w-3 opacity-70" /></a>}
                 <button type="button" onClick={() => forward(r)} className={`${btn} bg-cyan-600 text-white`}><Send className="h-3.5 w-3.5" />{copied === r.id ? 'Copiado! Cole no WhatsApp ou e-mail' : 'Encaminhar à Defesa Civil'}</button>
               </div>
 
