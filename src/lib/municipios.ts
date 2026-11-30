@@ -68,3 +68,9 @@ export const useMunicipios = (rows: { id: string; latitude: number | null; longi
   }, [chave]);
   return mapa;
 };
+
+/** Nomes de todos os municípios que existem nos polígonos do site (ordenados), para escolher ao cadastrar um município no SOS municipal. */
+export const listarNomesMunicipios = async (): Promise<string[]> => {
+  const lista = await carregar();
+  return lista.map((m) => m.nome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+};

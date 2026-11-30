@@ -119,6 +119,7 @@ import {
   LifeBuoy
 } from 'lucide-react';
 import { HelpRequestsAdmin } from './HelpRequestsAdmin';
+import { MunicipiosAdmin } from './sos/MunicipiosAdmin';
 
 interface AdminDashboardProps {
   isOpen: boolean;
@@ -1517,6 +1518,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {[
                 { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
                 { id: 'pedidos_ajuda', label: 'Pedidos de Ajuda', icon: LifeBuoy },
+                { id: 'municipios_sos', label: 'Municípios SOS', icon: Building2 },
                 { id: 'centro_analises', label: 'Centro de Análises', icon: BarChart3 },
                 { id: 'sobre', label: 'Página Sobre Nós', icon: Info },
                 { id: 'moradores', label: 'Moradores Cadastrados', icon: Home },
@@ -1559,6 +1561,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               
               {/* Pedidos de ajuda recebidos pelo botão "Pedir ajuda" */}
               {activeTab === 'pedidos_ajuda' && <HelpRequestsAdmin />}
+              {activeTab === 'municipios_sos' && <MunicipiosAdmin />}
 
               {/* TAB 1: DASHBOARD */}
               {activeTab === 'dashboard' && (

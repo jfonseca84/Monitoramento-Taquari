@@ -528,3 +528,6 @@ html:not(.light) .hm-menu-inv {
 .nrt-central { --hm-a: #F1F4F7; --hm-b: #FFFFFF; --hm-text: #0B2545; --hm-muted: #5A6B80; --hm-line: #D3DBE5; background: #FFFFFF; color: #0B2545; color-scheme: light; }
 html.dark .nrt-central { --hm-a: #2B333D; --hm-b: #222931; --hm-text: #FFFFFF; --hm-muted: #B4B9BF; --hm-line: #3A434E; background: #1B222B; color: #FFFFFF; color-scheme: dark; }
 html.dark .nrt-central input, html.dark .nrt-central select { color-scheme: dark; }
+
+/* Mesmas cores da aba Alertas, sempre no tema escuro (usado dentro do painel administrativo, que é escuro) */
+.nrt-central-dark { --hm-a: #2B333D; --hm-b: #222931; --hm-text: #FFFFFF; --hm-muted: #B4B9BF; --hm-line: #3A434E; color: #FFFFFF; color-scheme: dark; }

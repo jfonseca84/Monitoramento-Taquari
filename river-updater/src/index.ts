@@ -21,6 +21,7 @@ import { AlertService } from './services/alert.service.js';
 import { PushService } from './services/push.service.js';
 import { HelpService } from './services/help.service.js';
 import { PainelService } from './services/painel.service.js';
+import { ehRotaSos, tratarRotaSos } from './services/sos.routes.js';
 import { AppStatsService } from './services/app-stats.service.js';
 import { MonitorService } from './services/monitor.service.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
@@ -239,7 +240,7 @@ function startHttpServer() {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe' || pathname === '/api/help/request' || pathname === '/api/app/ping' || pathname === '/api/admin/help/update' || pathname === '/api/admin/painel/links' || pathname === '/api/admin/painel/links/revoke' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe'))) {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !(req.method === 'POST' && (pathname.startsWith('/api/sos/') || pathname === '/api/chat' || pathname === '/api/gemini/chat' || pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe' || pathname === '/api/help/request' || pathname === '/api/app/ping' || pathname === '/api/admin/help/update' || pathname === '/api/admin/painel/links' || pathname === '/api/admin/painel/links/revoke' || pathname === '/api/admin/push/subscribe' || pathname === '/api/admin/push/unsubscribe'))) {
       res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Allow: 'GET, HEAD, OPTIONS' });
       res.end(JSON.stringify({ error: 'Método não permitido' }));
       return;
@@ -416,6 +417,11 @@ function startHttpServer() {
         res.writeHead(ok ? 204 : 400, { 'Cache-Control': 'no-store' });
         res.end();
       })();
+      return;
+    }
+    // SOS municipal (Fase 1): login individual (Supabase Auth) e gestão de municípios e usuários. Toda a autorização é feita no servidor.
+    if (ehRotaSos(pathname)) {
+      void tratarRotaSos(req, res, pathname, parsedUrl.searchParams);
       return;
     }
     // Painel de chamados só para visualização: o código do link vai no cabeçalho (nunca na URL, para não ficar em registros). Só lê.

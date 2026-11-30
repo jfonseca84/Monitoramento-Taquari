@@ -39,6 +39,7 @@ import { InstallPrompt } from './components/InstallPrompt';
 import { AdminAlertasPage } from './components/AdminAlertasPage';
 import { HelpRequestMapPage } from './components/HelpRequestMapPage';
 import { PainelChamadosPage, lerTokenPainel } from './components/PainelChamadosPage';
+import { PortalMunicipal } from './components/sos/PortalMunicipal';
 import { PushAlertsPanel, PushAutoPrompt } from './components/PushAlertsPanel';
 import { HelpRequestPanel } from './components/HelpRequestPanel';
 import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
@@ -295,7 +296,7 @@ export default function App() {
   const urlSynced = useRef(false);
   useEffect(() => {
     if (!selectedCity || isAdminOpen || notFound || typeof window === 'undefined') return;
-    if (new URLSearchParams(window.location.search).has('pedido') || new URLSearchParams(window.location.search).has('painel') || /painel=/.test(window.location.hash)) return; // páginas do pedido e do painel de chamados: não mexe no endereço
+    if (new URLSearchParams(window.location.search).has('pedido') || new URLSearchParams(window.location.search).has('painel') || new URLSearchParams(window.location.search).has('sos') || /painel=/.test(window.location.hash)) return; // páginas do pedido e do painel de chamados: não mexe no endereço
     const current = decodeURIComponent(window.location.pathname).replace(/\/+$/, '') || '/';
     if (isAdminPath(current)) return;
     const path = buildPath(activeTab, selectedCity, basin);
@@ -474,6 +475,8 @@ export default function App() {
   // Nova guia aberta pelo painel: local de um pedido de ajuda (mapa + rio na região)
   const pedidoId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('pedido') : null;
   if (pedidoId) return <HelpRequestMapPage id={pedidoId} cities={cities} />;
+  // SOS municipal: portal das Defesas Civis (login individual)
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('sos')) return <PortalMunicipal />;
   // Painel de chamados em tempo real: link de visualização (#painel=código) ou administrador logado (/?painel)
   const painelToken = lerTokenPainel();
   if (painelToken || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('painel'))) return <PainelChamadosPage token={painelToken} cities={cities} />;

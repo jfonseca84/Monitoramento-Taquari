@@ -17,6 +17,7 @@
     "test:rain-alt": "tsx src/tests/rain-alt.test.ts",
     "test:alerts": "tsx src/tests/alert.test.ts",
     "test:stagger": "tsx src/tests/stagger.test.ts",
+    "test:sos": "tsx --test src/tests/sos.test.ts",
     "build": "tsc"
   },
   "dependencies": {
