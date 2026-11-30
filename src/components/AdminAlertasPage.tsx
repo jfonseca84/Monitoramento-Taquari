@@ -25,9 +25,16 @@ const Panel: React.FC<{ title: string; icon: React.ReactNode; right?: React.Reac
     {children}
   </section>
 );
-const Num: React.FC<{ label: string; value: number | string; hot?: boolean }> = ({ label, value, hot }) => (
+// Número dentro de um cardzinho com faixa de cor em cima
+const Tile: React.FC<{ label: string; value: number | string; c: string }> = ({ label, value, c }) => (
+  <div className="rounded-xl border border-[var(--hm-line)] bg-[var(--hm-a)] px-3 pb-2.5 pt-2" style={{ borderTop: `4px solid ${c}` }}>
+    <div className="text-[30px] font-black leading-none tabular-nums text-[var(--hm-text)]">{value}</div>
+    <div className="mt-1.5 text-[11.5px] font-semibold leading-tight text-[var(--hm-muted)]">{label}</div>
+  </div>
+);
+const Num: React.FC<{ label: string; value: number | string; hot?: boolean; big?: boolean }> = ({ label, value, hot, big }) => (
   <div>
-    <div className={`text-[26px] font-black leading-none tabular-nums ${hot ? 'text-[#D9483B]' : 'text-[var(--hm-text)]'}`}>{value}</div>
+    <div className={`${big ? 'text-[48px]' : 'text-[26px]'} font-black leading-none tabular-nums ${hot ? 'text-[#D9483B]' : 'text-[var(--hm-text)]'}`}>{value}</div>
     <div className="mt-1 text-[11.5px] font-semibold leading-tight text-[var(--hm-muted)]">{label}</div>
   </div>
 );
@@ -59,15 +66,15 @@ const ChamadosPanel: React.FC<{ rows: HelpRow[] }> = ({ rows }) => {
   const pico = days.reduce((a, b) => (b.n > a.n ? b : a), days[0]);
   const fmt = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
   const tiles: { l: string; v: number; c: string }[] = [
-    { l: 'Últimas 24 h', v: since(DAY), c: '#F26B5E' },
-    { l: '7 dias', v: since(7 * DAY), c: '#F2B04A' },
-    { l: '30 dias', v: since(30 * DAY), c: '#7CC3E6' },
-    { l: 'Neste mês', v: doMes.length, c: '#6FD3A0' }
+    { l: 'Últimas 24 h', v: since(DAY), c: '#FFD36B' },
+    { l: '7 dias', v: since(7 * DAY), c: '#FFFFFF' },
+    { l: '30 dias', v: since(30 * DAY), c: '#C9F1FF' },
+    { l: 'Neste mês', v: doMes.length, c: '#B8F5D0' }
   ];
   return (
-    <section className="overflow-hidden rounded-[14px] text-white shadow-sm" style={{ background: 'linear-gradient(150deg,#1B222B 0%,#2B333D 60%,#243B4A 100%)' }}>
+    <section className="overflow-hidden rounded-[14px] text-white shadow-sm" style={{ background: 'linear-gradient(150deg,#0A5F7A 0%,#1383A8 50%,#1FA39A 100%)' }}>
       <div className="flex items-center justify-between gap-2 px-4 pt-4">
-        <h3 className="m-0 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#7CC3E6]"><LifeBuoy className="h-4 w-4" />Chamados por período</h3>
+        <h3 className="m-0 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.08em] text-white"><LifeBuoy className="h-4 w-4" />Chamados por período</h3>
         <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] font-bold">pico: {pico.n ? `${pico.n} em ${fmt(pico.t0)}` : '—'}</span>
       </div>
       <div className="grid grid-cols-4 gap-2 px-4 pt-3">
@@ -81,21 +88,21 @@ const ChamadosPanel: React.FC<{ rows: HelpRow[] }> = ({ rows }) => {
       <div className="px-3 pt-3">
         <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label="Chamados por dia nos últimos 14 dias">
           <defs>
-            <linearGradient id="nrt-ch-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#F26B5E" stopOpacity=".55" /><stop offset="1" stopColor="#F26B5E" stopOpacity="0" /></linearGradient>
+            <linearGradient id="nrt-ch-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFFFFF" stopOpacity=".5" /><stop offset="1" stopColor="#FFFFFF" stopOpacity="0" /></linearGradient>
           </defs>
           {[0, 0.5, 1].map((g) => <line key={g} x1={PX} x2={W - PX} y1={PT + g * (H - PT - PB)} y2={PT + g * (H - PT - PB)} stroke="#fff" strokeOpacity=".12" strokeDasharray="3 4" />)}
           <text x={PX} y={PT - 3} fontSize="8.5" fill="#fff" fillOpacity=".55">{max}</text>
           <path d={area} fill="url(#nrt-ch-area)" />
-          <path d={line} fill="none" stroke="#F26B5E" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          <path d={line} fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
           {days.map((x, i) => (
-            <circle key={x.t0} cx={X(i)} cy={Y(x.n)} r={i === 13 ? 4 : 2.2} fill={i === 13 ? '#fff' : '#F26B5E'} stroke={i === 13 ? '#F26B5E' : 'none'} strokeWidth="2"><title>{`${fmt(x.t0)}: ${x.n} chamado${x.n === 1 ? '' : 's'}`}</title></circle>
+            <circle key={x.t0} cx={X(i)} cy={Y(x.n)} r={i === 13 ? 4 : 2.2} fill={i === 13 ? '#FFD36B' : '#fff'} stroke={i === 13 ? '#fff' : 'none'} strokeWidth="2"><title>{`${fmt(x.t0)}: ${x.n} chamado${x.n === 1 ? '' : 's'}`}</title></circle>
           ))}
         </svg>
         <div className="flex justify-between px-2 pb-1 text-[10px] font-semibold text-white/60"><span>{fmt(days[0].t0)}</span><span>{fmt(days[7].t0)}</span><span>hoje</span></div>
       </div>
       <div className="border-t border-white/10 px-4 py-3">
         <div className="mb-1 flex items-center justify-between text-[11.5px] font-bold"><span className="text-white/75">Atendimento neste mês</span><span className="tabular-nums">{atendMes} de {doMes.length} · {taxa}%</span></div>
-        <div className="h-2 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full" style={{ width: `${taxa}%`, background: 'linear-gradient(90deg,#3FA46A,#6FD3A0)' }} /></div>
+        <div className="h-2 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full" style={{ width: `${taxa}%`, background: 'linear-gradient(90deg,#FFD36B,#FFF1B8)' }} /></div>
       </div>
     </section>
   );
@@ -110,17 +117,17 @@ const AppPanel: React.FC<{ s: Stats['app'] }> = ({ s }) => {
   ];
   return (
     <Panel title="Aplicativos instalados" icon={<Smartphone className="h-4 w-4" />}>
-      <div className="grid grid-cols-3 gap-2">
-        <Num label="aparelhos com o app" value={s.total} />
-        <Num label="abriram em 7 dias" value={s.active7} />
-        <Num label="abriram em 30 dias" value={s.active30} />
+      <div className="grid grid-cols-3 gap-2.5">
+        <Tile c="#1F6F95" label="aparelhos com o app" value={s.total} />
+        <Tile c="#3FA46A" label="abriram em 7 dias" value={s.active7} />
+        <Tile c="#E0873A" label="abriram em 30 dias" value={s.active30} />
       </div>
       <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-[var(--hm-line)]" role="img" aria-label="Aparelhos por sistema operacional">
         {os.map((o) => o.n > 0 && <div key={o.k} style={{ width: `${(o.n / total) * 100}%`, background: o.c }} title={`${o.k}: ${o.n}`} />)}
       </div>
       <ul className="m-0 mt-2.5 flex list-none flex-col gap-1 p-0">
         {os.map((o) => (
-          <li key={o.k} className="flex items-center justify-between text-[12.5px]">
+          <li key={o.k} className="flex items-center justify-between text-[13px]">
             <span className="flex items-center gap-2 font-semibold"><i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: o.c }} />{o.k}</span>
             <span className="tabular-nums text-[var(--hm-muted)]"><b className="text-[var(--hm-text)]">{o.n}</b> · {Math.round((o.n / total) * 100)}%</span>
           </li>
@@ -340,18 +347,20 @@ export const AdminAlertasPage: React.FC<{ cities: City[] }> = ({ cities }) => {
             <MapaPanel rows={rows} cities={cities} />
             <RioPanel cities={cities} rows={rows} />
             <AcessosPanel />
-            {stats && <AppPanel s={stats.app} />}
-            {stats && (
-              <Panel title="Avisos no celular" icon={<BellRing className="h-4 w-4" />}>
-                <div className="grid grid-cols-2 gap-3">
-                  <Num label="aparelhos com avisos ativos" value={stats.push.active} />
-                  <Num label="avisos de rio" value={stats.push.rio} />
-                  <Num label="avisos de chuva" value={stats.push.chuva} />
-                  <Num label="aparelhos de admin (pedidos)" value={stats.push.adminDevices} />
-                </div>
-              </Panel>
-            )}
           </>
+        )}
+        below={stats && (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <AppPanel s={stats.app} />
+            <Panel title="Avisos no celular" icon={<BellRing className="h-4 w-4" />}>
+              <div className="grid grid-cols-2 gap-2.5">
+                <Tile c="#1F6F95" label="aparelhos com avisos ativos" value={stats.push.active} />
+                <Tile c="#3FA46A" label="avisos de rio" value={stats.push.rio} />
+                <Tile c="#7CC3E6" label="avisos de chuva" value={stats.push.chuva} />
+                <Tile c="#E0873A" label="aparelhos de admin (pedidos)" value={stats.push.adminDevices} />
+              </div>
+            </Panel>
+          </div>
         )}
       />
     </main>

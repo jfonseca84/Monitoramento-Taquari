@@ -81,7 +81,7 @@ const urlBase64ToUint8Array = (b64: string): Uint8Array => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 };
 
-export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; side?: (rows: HelpRow[]) => React.ReactNode }> = ({ cities = [], light = false, side }) => {
+export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; side?: (rows: HelpRow[]) => React.ReactNode; below?: React.ReactNode }> = ({ cities = [], light = false, side, below }) => {
   const [rows, setRows] = useState<HelpRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -331,6 +331,7 @@ export const HelpRequestsAdmin: React.FC<{ cities?: City[]; light?: boolean; sid
             );
           })}
         </div>
+        {below}
         </div>
         <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-3">{side?.(rows)}</aside>
         </div>
