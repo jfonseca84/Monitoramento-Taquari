@@ -22,6 +22,7 @@ import { PushService } from './services/push.service.js';
 import { HelpService } from './services/help.service.js';
 import { PainelService } from './services/painel.service.js';
 import { ehRotaSos, tratarRotaSos } from './services/sos.routes.js';
+import { casarEmail } from './services/email-match.js';
 import { AppStatsService } from './services/app-stats.service.js';
 import { MonitorService } from './services/monitor.service.js';
 import { resolveClientIpMemo, configFromEnv, bucketKey, isUnattributed } from './services/clientip.service.js';
@@ -84,7 +85,7 @@ async function isAdminRequest(req: http.IncomingMessage): Promise<boolean> {
     const { data: byUid } = await client.from('admin_users').select('id').eq('user_id', data.user.id).maybeSingle();
     if (byUid) return true;
     if (!email) return false;
-    const { data: byEmail } = await client.from('admin_users').select('id').ilike('email', email).maybeSingle();
+    const { data: byEmail } = await casarEmail(client.from('admin_users').select('id'), email).maybeSingle();
     return !!byEmail;
   } catch {
     return false;

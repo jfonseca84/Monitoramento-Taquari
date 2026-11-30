@@ -18,6 +18,7 @@
     "test:alerts": "tsx src/tests/alert.test.ts",
     "test:stagger": "tsx src/tests/stagger.test.ts",
     "test:sos": "tsx --test src/tests/sos.test.ts",
+    "test:seguranca": "tsx --test src/tests/email-match.test.ts",
     "build": "tsc"
   },
   "dependencies": {

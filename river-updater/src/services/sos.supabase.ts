@@ -4,6 +4,7 @@ import { SupabaseService } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { Membro, Municipio } from './sos.authz.js';
 import { AuthAdmin, Auditoria, GeoMunicipios, SosRepo } from './sos.service.js';
+import { casarEmail } from './email-match.js';
 
 /** Implementações reais (Supabase com a chave de serviço: o navegador nunca acessa estas tabelas diretamente). */
 const PREFIX = 'SOS';
@@ -15,9 +16,8 @@ export const repoSupabase: SosRepo = {
     const { data: porUid } = await db().from('admin_users').select('id').eq('user_id', userId).maybeSingle();
     if (porUid) return true;
     if (!email) return false;
-    // ILIKE trata % e _ como curingas: escapa para a comparação ser exata (sem diferença entre maiúsculas e minúsculas)
-    const exato = email.replace(/[\\%_]/g, (c) => `\\${c}`);
-    const { data: porEmail } = await db().from('admin_users').select('id').ilike('email', exato).maybeSingle();
+    // comparação exata (sem curingas %, _ e *), sem diferença entre maiúsculas e minúsculas
+    const { data: porEmail } = await casarEmail(db().from('admin_users').select('id'), email).maybeSingle();
     return !!porEmail;
   },
   async membroPorUserId(userId) {

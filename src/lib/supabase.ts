@@ -2461,11 +2461,12 @@ export async function verifyAdminUserProfile(authUser: {
 
     // 2. Check if email is pre-authorized in admin_users
     if (email) {
-      const { data: profileByEmail, error: emailError } = await supabase
-        .from('admin_users')
-        .select('*')
-        .ilike('email', email)
-        .maybeSingle();
+      // Comparação exata do e-mail: em ILIKE, % e _ (e * no PostgREST) são curingas e poderiam casar com o e-mail de outra pessoa
+      const emailQuery = supabase.from('admin_users').select('*');
+      const { data: profileByEmail, error: emailError } = await (email.includes('*')
+        ? emailQuery.eq('email', email)
+        : emailQuery.ilike('email', email.replace(/[\\%_]/g, (c) => `\\${c}`))
+      ).maybeSingle();
 
       if (!emailError && profileByEmail) {
         // Link user_id UUID to pre-authorized admin row
@@ -2804,12 +2805,10 @@ export async function fetchAlertNotifications(citySlug?: string): Promise<AlertN
 export async function confirmAlertNotification(notificationId: string): Promise<boolean> {
   if (isSupabaseConfigured && supabase) {
     try {
-      const now = new Date().toISOString();
-      const { error } = await supabase
-        .from('alert_notifications')
-        .update({ confirmed_at: now })
-        .eq('id', notificationId);
-      if (!error) return true;
+      // Função restrita do banco (confirmar_alerta): só marca a confirmação do código informado, uma única vez. Visitantes não leem nem alteram
+      // a tabela diretamente. Devolve false se o código não existe ou já foi confirmado (é o que a tela de confirmação já mostra nesse caso).
+      const { data, error } = await supabase.rpc('confirmar_alerta', { p_id: notificationId });
+      if (!error) return data === true;
     } catch (e) {
       console.warn('Exception in confirmAlertNotification:', e);
     }
