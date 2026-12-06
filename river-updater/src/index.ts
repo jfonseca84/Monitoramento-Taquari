@@ -1036,6 +1036,8 @@ const HEADWATER_SEED_CITIES = [
   },
   {
     name: 'Caxias do Sul / Alto Caí', slug: 'caxiasdosul', river: 'Rio Caí', municipality: 'Caxias do Sul',
+    latitude: -29.1681, longitude: -51.1794
+  },
   {
     name: 'Canudos do Vale', slug: 'canudosdovale', river: 'Bacia do Taquari-Antas', municipality: 'Canudos do Vale',
     latitude: -29.323, longitude: -52.236
@@ -1063,8 +1065,6 @@ const HEADWATER_SEED_CITIES = [
   {
     name: 'União da Serra', slug: 'uniaodaserra', river: 'Bacia do Taquari-Antas', municipality: 'União da Serra',
     latitude: -28.72, longitude: -52.083
-  },
-    latitude: -29.1681, longitude: -51.1794
   }
 ];
 
