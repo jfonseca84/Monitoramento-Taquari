@@ -1,6 +1,7 @@
 import { LoggerService } from '../logs/logger.service.js';
 import { SupabaseService, DBCity } from '../services/supabase.service.js';
-import { fetchAnaRain, AnaRain, fetchDefesaCivilRain, DefesaCivilRain } from './river.collector.js';
+import { fetchAnaRain, AnaRain, fetchDefesaCivilRain, DefesaCivilRain, fetchDefesaCivilAmbiente } from './river.collector.js';
+import { SolarStore, ChuvaPertoStore } from '../services/solar-store.js';
 
 // Com chave (conta gratuita em open-meteo.com), a cota de 10.000/dia fica isolada por conta em vez
 // de compartilhada com outros clientes que usam o mesmo IP de saída do Railway.
@@ -439,6 +440,20 @@ export class WeatherCollector {
         LOG,
         `Defesa Civil RS | chuva medida obtida em ${defesaCivilRain.size} estação(ões)${defesaCivilFailures.size ? `, ${defesaCivilFailures.size} sem dado` : ''}`
       );
+    }
+
+    // 1c) Ambiente medido pela Defesa Civil RS (radiação solar e chuva por perto): o site usa para saber se o céu está mesmo nublado. Falha aqui não afeta nada além disso
+    try {
+      const amb = await fetchDefesaCivilAmbiente(cities);
+      for (const c of cities) {
+        if (!c.id) continue;
+        const s = amb.solar.get(c.slug);
+        if (s) SolarStore.set(c.id, { wm2: s.wm2, atMs: s.atMs, station: s.station });
+        const perto = amb.chuvaPerto.get(c.slug);
+        if (perto !== undefined) ChuvaPertoStore.mark(c.id, perto);
+      }
+    } catch (err: any) {
+      LoggerService.warn(LOG, `Defesa Civil RS | falha ao buscar o ambiente medido (radiação e chuva por perto): ${err?.message || err}`);
     }
 
     // 2) Open-Meteo, com concorrência controlada

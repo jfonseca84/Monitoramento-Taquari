@@ -540,6 +540,86 @@ export async function fetchDefesaCivilRain(catalogCities: DBCity[] = [], failure
   return out;
 }
 
+// Estação da Defesa Civil RS que mede a RADIAÇÃO SOLAR de cada cidade (para saber se o céu está nublado). Vale a estação indicada para a chuva; Lajeado e Forqueta usam
+// a 00104 (Arroio do Meio/Lajeado). Cidade fora desta lista segue com a regra antiga de nublado (modelo).
+const DEFESA_CIVIL_RADIACAO_CODES: Record<string, string> = {
+  ...DEFESA_CIVIL_STATION_CODES,
+  ...DEFESA_CIVIL_CIDADES_CODES,
+  lajeado: 'DCRS-00104',
+  forqueta: 'DCRS-00104'
+};
+
+export interface DefesaCivilSolar {
+  wm2: number;
+  atMs: number;
+  station: string;
+}
+
+export interface DefesaCivilAmbiente {
+  /** Radiação solar medida (W/m²) da estação da cidade, por slug */
+  solar: Map<string, DefesaCivilSolar>;
+  /** Slugs das cidades com chuva medida (1 h >= 0,1 mm) em alguma estação da rede a até CHUVA_PERTO_KM; cidades consultadas com sucesso e sem chuva ficam com false */
+  chuvaPerto: Map<string, boolean>;
+}
+
+const CHUVA_PERTO_KM = 40;
+const kmEntre = (la1: number, lo1: number, la2: number, lo2: number) => {
+  const r = Math.PI / 180, dLa = (la2 - la1) * r, dLo = (lo2 - lo1) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin(dLo / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};
+
+/**
+ * Ambiente medido pela Defesa Civil RS numa única requisição: radiação solar da estação de cada cidade e "chuva por perto" (qualquer estação da rede, as ~130, a até 40 km).
+ * Falha ou leitura velha => cidade fora dos mapas (nunca zero inventado); o site cai na regra antiga.
+ */
+export async function fetchDefesaCivilAmbiente(catalogCities: DBCity[] = []): Promise<DefesaCivilAmbiente> {
+  const out: DefesaCivilAmbiente = { solar: new Map(), chuvaPerto: new Map() };
+  if (catalogCities.length === 0) return out;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let response: Response;
+    try {
+      response = await fetch(DEFESA_CIVIL_GRAPHQL_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/graphql-response+json,application/json;q=0.9' },
+        body: JSON.stringify({ query: DEFESA_CIVIL_TAGS_DATA_QUERY }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) return out;
+    const json: any = JSON.parse(await response.text());
+    if (json.errors) return out;
+    const stations: any[] = json?.data?.tags_data?.qualle_meteorologia || [];
+    if (stations.length === 0) return out;
+    const byCode = new Map<string, any>(stations.map((st: any) => [st?.codigo, st] as const));
+    const now = Date.now();
+    // estações com chuva medida agora (leitura de até 30 min e acumulado de 1 h >= 0,1 mm)
+    const molhadas = stations
+      .map((st) => ({ la: Number(st?.position?.latitude), lo: Number(st?.position?.longitude), mm: st?.data?.chuva?.acumulado?.h001?.value, atMs: parseBrasiliaLocalTimestamp(st?.timestamp) }))
+      .filter((s) => Number.isFinite(s.la) && Number.isFinite(s.lo) && typeof s.mm === 'number' && s.mm >= 0.1 && !isNaN(s.atMs) && now - s.atMs <= 30 * 60_000);
+    for (const city of catalogCities) {
+      if (typeof city.latitude === 'number' && typeof city.longitude === 'number') {
+        out.chuvaPerto.set(city.slug, molhadas.some((s) => kmEntre(city.latitude, city.longitude, s.la, s.lo) <= CHUVA_PERTO_KM));
+      }
+      const code = DEFESA_CIVIL_RADIACAO_CODES[city.slug];
+      if (!code) continue;
+      const st = byCode.get(code);
+      const v = st?.data?.radiacaosolar?.atual?.value;
+      const atMs = parseBrasiliaLocalTimestamp(st?.timestamp);
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || isNaN(atMs) || now - atMs > 45 * 60_000) continue;
+      out.solar.set(city.slug, { wm2: v, atMs, station: code });
+    }
+  } catch {
+    out.solar.clear();
+    out.chuvaPerto.clear();
+  }
+  return out;
+}
+
 export interface AnaRainWindow {
   totalMm: number;
   max24hMm: number;

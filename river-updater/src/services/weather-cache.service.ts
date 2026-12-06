@@ -2,6 +2,7 @@ import { SupabaseService, DBCity } from './supabase.service.js';
 import { LoggerService } from '../logs/logger.service.js';
 import { BoundedCache, approxBytes } from './cache-kit.js';
 import { bumpDataEpoch } from './data-epoch.js';
+import { SolarStore, ChuvaPertoStore } from './solar-store.js';
 
 /**
  * Cache em memória da previsão do tempo, no mesmo modelo do cache dos níveis (CacheService).
@@ -159,7 +160,7 @@ export class WeatherCacheService {
 
     const result: WeatherBundleResult = {
       status: 200,
-      body: { cityId, cachedAt: new Date(this.cachedAt).toISOString(), reading: entry.reading, forecast: entry.forecast, headwaters },
+      body: { cityId, cachedAt: new Date(this.cachedAt).toISOString(), reading: entry.reading, forecast: entry.forecast, headwaters, solar: SolarStore.get(cityId), chuvaPerto: ChuvaPertoStore.get(cityId) },
     };
     this.bundleMemo.set(memoKey, { at: Date.now(), cachedAt: this.cachedAt, result }, approxBytes(result.body));
     return result;
