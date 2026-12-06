@@ -1036,6 +1036,34 @@ const HEADWATER_SEED_CITIES = [
   },
   {
     name: 'Caxias do Sul / Alto Caí', slug: 'caxiasdosul', river: 'Rio Caí', municipality: 'Caxias do Sul',
+  {
+    name: 'Canudos do Vale', slug: 'canudosdovale', river: 'Bacia do Taquari-Antas', municipality: 'Canudos do Vale',
+    latitude: -29.323, longitude: -52.236
+  },
+  {
+    name: 'Imigrante', slug: 'imigrante', river: 'Bacia do Taquari-Antas', municipality: 'Imigrante',
+    latitude: -29.35, longitude: -51.771
+  },
+  {
+    name: 'Nova Roma / Farroupilha', slug: 'novaroma', river: 'Bacia do Taquari-Antas', municipality: 'Nova Roma do Sul',
+    latitude: -29.058, longitude: -51.396
+  },
+  {
+    name: 'Putinga', slug: 'putinga', river: 'Bacia do Taquari-Antas', municipality: 'Putinga',
+    latitude: -29, longitude: -52.16
+  },
+  {
+    name: 'Teutônia', slug: 'teutonia', river: 'Bacia do Taquari-Antas', municipality: 'Teutônia',
+    latitude: -29.46, longitude: -51.768
+  },
+  {
+    name: 'Travesseiro / Pouso Novo', slug: 'travesseiro', river: 'Bacia do Taquari-Antas', municipality: 'Travesseiro',
+    latitude: -29.215, longitude: -52.16
+  },
+  {
+    name: 'União da Serra', slug: 'uniaodaserra', river: 'Bacia do Taquari-Antas', municipality: 'União da Serra',
+    latitude: -28.72, longitude: -52.083
+  },
     latitude: -29.1681, longitude: -51.1794
   }
 ];

@@ -269,7 +269,11 @@ const ANA_STATION_CODES: Record<string, string> = {
 // Santa Tereza fica de fora de ANA_STATION_CODES de propósito, para não trocar a fonte do nível dela.
 const ANA_RAIN_STATION_CODES: Record<string, string> = {
   ...ANA_STATION_CODES,
-  santatereza: '86472600'
+  santatereza: '86472600',
+  // Estação Estrela (86879300): mede chuva além do nível e é a mesma régua de Lajeado, Estrela e Cruzeiro do Sul (ver station-sources.ts)
+  lajeado: '86879300',
+  estrela: '86879300',
+  cruzeirodosul: '86879300'
 };
 
 // Estações de CABECEIRA da bacia do Taquari (onde a chuva de uma cheia cai primeiro, antes do rio
@@ -322,7 +326,7 @@ export async function fetchAnaRain(catalogCities: DBCity[] = [], failures?: Map<
 
   await Promise.all(
     catalogCities
-      .filter((city) => ANA_RAIN_STATION_CODES[city.slug])
+      .filter((city) => ANA_RAIN_STATION_CODES[city.slug] && !DEFESA_CIVIL_CIDADES_CODES[city.slug])
       .map(async (city) => {
         const apiUrl = `${ANA_BASE_URL}/ServiceANA.asmx/DadosHidrometeorologicos?CodEstacao=${ANA_RAIN_STATION_CODES[city.slug]}&DataInicio=${encodeURIComponent(dataInicio)}&DataFim=${encodeURIComponent(dataFim)}`;
         try {
@@ -392,6 +396,33 @@ const DEFESA_CIVIL_STATION_CODES: Record<string, string> = {
   guapore: 'DCRS-00121',
   cotipora: 'DCRS-00057',
   marau: 'DCRS-00017'
+};
+
+// Cidades do site cujo pluviômetro é da Defesa Civil RS (estação indicada pelo João, 06/12/2026). Ficam FORA de HEADWATER_SLUGS de propósito:
+// não são cabeceiras, só ganham chuva medida em vez da estimativa do Open-Meteo. Estas cidades usam a Defesa Civil e não consultam a ANA
+// (Encantado e Cachoeira do Sul tinham código ANA; agora valem as estações 00082 e 00113).
+const DEFESA_CIVIL_CIDADES_CODES: Record<string, string> = {
+  arroiodomeio: 'DCRS-00123',
+  cachoeiradosul: 'DCRS-00113',
+  // Estações da bacia Taquari-Antas (rótulo da própria Defesa Civil) que ainda não eram cidades do site: cadastradas só com chuva
+  canudosdovale: 'DCRS-00068',
+  imigrante: 'DCRS-00009',
+  novaroma: 'DCRS-00008',
+  putinga: 'DCRS-00013',
+  teutonia: 'DCRS-00010',
+  travesseiro: 'DCRS-00011',
+  uniaodaserra: 'DCRS-00018',
+  caraa: 'DCRS-00025',
+  donafrancisca: 'DCRS-00102',
+  encantado: 'DCRS-00082',
+  gravatai: 'DCRS-00120',
+  montenegro: 'DCRS-00012',
+  mucum: 'DCRS-00091',
+  portoalegre: 'DCRS-00122',
+  riopardo: 'DCRS-00101',
+  rocasales: 'DCRS-00092',
+  rolante: 'DCRS-00006',
+  saoleopoldo: 'DCRS-00070'
 };
 
 // Todas as 12 cabeceiras do Taquari-Antas (5 já existentes do SGB/SACE + 7 novas da Defesa Civil
@@ -480,7 +511,7 @@ export function parseDefesaCivilTagsData(
 export async function fetchDefesaCivilRain(catalogCities: DBCity[] = [], failures?: Map<string, string>): Promise<Map<string, DefesaCivilRain>> {
   const out = new Map<string, DefesaCivilRain>();
   const bySlug = new Map(catalogCities.map((c) => [c.slug, c] as const));
-  const wanted = Object.entries(DEFESA_CIVIL_STATION_CODES).filter(([slug]) => bySlug.has(slug));
+  const wanted = Object.entries({ ...DEFESA_CIVIL_STATION_CODES, ...DEFESA_CIVIL_CIDADES_CODES }).filter(([slug]) => bySlug.has(slug));
   if (wanted.length === 0) return out;
 
   try {
