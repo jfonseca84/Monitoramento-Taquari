@@ -4,8 +4,6 @@ import { STATUS_COLORS, MUTED, formatLevel } from './homeTheme';
 interface CotaRulerProps {
   /** Título do bloco (ex.: "Cotas de referência em Lajeado"); a régua fica na mesma linha do resumo e a barra logo abaixo */
   title: React.ReactNode;
-  /** Versão pequena, em uma coluna só, para dentro do painel de vidro (teste ?agua=1) */
-  compacto?: boolean;
   level: number;
   /** Cotas da estação (m): atenção, alerta e inundação. Atenção pode ser igual ao alerta (então a faixa amarela some). */
   attention: number;
@@ -53,7 +51,7 @@ export function rulerGeometry(level: number, attention: number, alert: number, f
 
 // "Régua das cotas", compacta: o título do bloco e o resumo ("X m para a cota de inundação · P% da cota") dividem a mesma linha e a barra fina fica logo
 // abaixo, com o marcador no nível atual. A partir de 640 px a barra começa ao lado do título e ocupa 88% da largura restante, com o resumo em cima dela, alinhado à ponta direita da barra; no celular fica empilhado (título, resumo, barra). Sem números sob a barra: os cartões das cotas, logo abaixo, já trazem os valores na mesma cor de cada faixa.
-export const CotaRuler: React.FC<CotaRulerProps> = ({ title, level, attention, alert, flood, compacto }) => {
+export const CotaRuler: React.FC<CotaRulerProps> = ({ title, level, attention, alert, flood }) => {
   const g = rulerGeometry(level, attention, alert, flood);
   if (!g) return <div className="text-sm font-light">{title}</div>;
   const over = g.missing < 0;
@@ -61,30 +59,6 @@ export const CotaRuler: React.FC<CotaRulerProps> = ({ title, level, attention, a
   const resumo = over
     ? `Nível ${formatLevel(level)} m, ${gap} m acima da cota de inundação (${formatLevel(flood)} m)`
     : `Nível ${formatLevel(level)} m, faltam ${gap} m para a cota de inundação (${formatLevel(flood)} m), ${g.pct}% da cota`;
-  if (compacto) {
-    return (
-      <div data-testid="cota-ruler-painel" className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-3 text-[12px] leading-none whitespace-nowrap">
-          <span className="font-light">{title}</span>
-          <span>
-            <span className="font-extrabold">{gap} m{over ? ' acima' : ''}</span> {over ? 'da' : 'para a'} cota de inundação
-            <span className="ml-1 opacity-80">· {g.pct}%</span>
-          </span>
-        </div>
-        <div role="img" aria-label={resumo} className="relative h-[7px]">
-          <div className="flex h-[7px] rounded-[3px] overflow-hidden">
-            {g.zones.map((z) => (
-              <div key={z.key} style={{ width: `${z.width}%`, backgroundColor: STATUS_COLORS[z.key] }} />
-            ))}
-          </div>
-          <div
-            className="absolute -top-[3px] w-[3px] h-[13px] rounded-[2px] bg-[var(--hm-text)] shadow-[0_0_0_1.5px_var(--hm-bg-edge,rgba(255,255,255,0.7))]"
-            style={{ left: `calc(${g.marker}% - 1.5px)` }}
-          />
-        </div>
-      </div>
-    );
-  }
   return (
     <div data-testid="cota-ruler" className="grid grid-cols-1 items-baseline gap-y-1.5 sm:grid-cols-[auto_1fr] sm:gap-x-4 sm:gap-y-1">
       <div className="col-start-1 row-start-1 text-sm font-light sm:row-start-2 sm:self-center sm:leading-none">{title}</div>

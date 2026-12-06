@@ -3,7 +3,7 @@ import { City } from '../types';
 import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { fetchCityHistory } from '../lib/supabase';
 import { getCityThresholds, hasCotas, getCotaNormal } from '../data/cityThresholds';
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Clock, Layers, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Layers, Minus } from 'lucide-react';
 import { hasFloodMaps } from '../data/floodMaps';
 import { fetchRiverFlow, riverFlowFmt, RiverFlowReading } from '../data/riverFlowData';
 import { checkInfo } from '../lib/checkTime';
@@ -30,7 +30,7 @@ import {
 } from './homeTheme';
 
 // Cidades que têm as barragens do rio das Antas (CERAN) acima delas: Lajeado e as de baixo
-export const DAMS_ABOVE = ['lajeado', 'estrela', 'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari'];
+const DAMS_ABOVE = ['lajeado', 'estrela', 'cruzeirodosul', 'bomretirodosul', 'portomariante', 'taquari'];
 
 // Foto de fundo do nível (somente Lajeado; uma foto para cada situação do rio): aproxima devagar (zoom) e vai e volta; parada com "reduzir movimento".
 // Foto de fundo do hero de Lajeado por situação do rio
@@ -68,10 +68,6 @@ interface LiveCameraHeroProps {
   onSelectCity?: (city: City) => void;
   // Abre o menu de cotas com o mapa da mancha (só aparece nas cidades que têm dados)
   onOpenCotas?: () => void;
-  // Quando o nível mostrado é uma simulação (controle do nível), avisa na tela para ninguém tomar por dado real
-  simulacao?: { onVoltar?: () => void } | null;
-  // Nível real da estação: as buscas de leituras usam este, mesmo quando o número mostrado é simulado (não refaz a busca a cada arrasto)
-  nivelReal?: number;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -108,33 +104,9 @@ async function fetchReadingForLevel(cityId: string, currentLevel?: number): Prom
 
 // Cabeçalho da cidade, nível atual (hero) e cotas de referência da página Início.
 // A câmera ao vivo segue desativada (onOpenCameraModal é mantido na interface).
-export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, cities = [], onSelectCity, onOpenCotas, simulacao, nivelReal }) => {
-  const nivelBase = nivelReal ?? selectedCity.current_level;
-  // Teste de design (?agua=1, computador): quanto "Nível do rio" e o número dos metros andam para a esquerda,
-  // até ficarem alinhados com a lupa da busca. Fica numa variável CSS (px na tela) lida em index.css.
-  useEffect(() => {
-    const sec = document.querySelector<HTMLElement>('section[data-hero-nivel]');
-    const col = sec?.closest<HTMLElement>('[data-main-scroll]');
-    if (!sec || !col) return;
-    const medir = () => {
-      if (window.innerWidth < 1280 || !col.classList.contains('agua-on')) { col.style.setProperty('--nivel-dx', '0px'); return; }
-      const z = Number(col.style.getPropertyValue('--agua-zoom')) || 1;
-      const naturalEsq = sec.getBoundingClientRect().left + (parseFloat(getComputedStyle(sec).paddingLeft) || 0) * z;
-      const alvo = col.getBoundingClientRect().left + 130 * z; // mesmo x da lupa (padding-left do cabeçalho)
-      col.style.setProperty('--nivel-dx', `${Math.round(alvo - naturalEsq)}px`);
-    };
-    medir();
-    const obs = new ResizeObserver(medir);
-    obs.observe(col);
-    obs.observe(sec);
-    window.addEventListener('resize', medir);
-    return () => { obs.disconnect(); window.removeEventListener('resize', medir); };
-  }, [selectedCity.slug]);
-
+export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, cities = [], onSelectCity, onOpenCotas }) => {
   // Máxima no dia: maior leitura real das últimas 24 h (histórico do banco, uma leitura por hora)
   const [maxToday, setMaxToday] = useState<number | null>(null);
-  // Forqueta: máxima do mês corrente (histórico do banco), mostrada no card de cotas no lugar das cotas oficiais que a estação não tem
-  const [maxMes, setMaxMes] = useState<number | null>(null);
   // Última medição gravada em river_levels (hora real da leitura exibida)
   const [latestReading, setLatestReading] = useState<LatestReading | null>(null);
   // Variação real da última hora (m) e de qual hora ela é; newest = medição mais nova da régua (ms)
@@ -196,35 +168,13 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     return () => {
       isMounted = false;
     };
-  }, [selectedCity.id, nivelBase, selectedCity.updated_at]);
-
-  useEffect(() => {
-    let isMounted = true;
-    setMaxMes(null);
-    if (selectedCity.slug !== 'forqueta') return;
-    // Leituras brutas do servidor (as do gráfico de 30 dias vêm em médias e escondem o pico)
-    fetch(`/api/history/series?cityId=${encodeURIComponent(selectedCity.id)}&timeframe=30d&v=${encodeURIComponent(String(selectedCity.updated_at ?? ''))}`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((rows) => {
-        if (!isMounted || !Array.isArray(rows)) return;
-        const agora = new Date();
-        const nivelAgora = Number(selectedCity.current_level);
-        const levels = rows
-          .filter((p: any) => { const d = new Date(p?.recorded_at); return !isNaN(d.getTime()) && d.getFullYear() === agora.getFullYear() && d.getMonth() === agora.getMonth(); })
-          .map((p: any) => Number(p?.level))
-          .filter(isValidNumber);
-        if (isValidNumber(nivelAgora)) levels.push(nivelAgora);
-        setMaxMes(levels.length > 0 ? Math.max(...levels) : null);
-      })
-      .catch(() => { if (isMounted) setMaxMes(null); });
-    return () => { isMounted = false; };
-  }, [selectedCity.id, selectedCity.slug, selectedCity.updated_at]);
+  }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
   // Variação da última hora: calculada com as mesmas leituras e a mesma regra da tabela "Nível ao longo do dia" (src/lib/hourlyLevels.ts)
   useEffect(() => {
     let isMounted = true;
     setHourInfo({ delta: null, deltaMark: null, isLatestRow: true, newest: null, last: null, typicalGap: null });
-    fetchHourlyReadings(selectedCity.id, `${selectedCity.updated_at ?? ''}|${nivelBase}`).then((readings) => {
+    fetchHourlyReadings(selectedCity.id, `${selectedCity.updated_at ?? ''}|${selectedCity.current_level}`).then((readings) => {
       if (!isMounted) return;
       if (!readings || readings.length === 0) return;
       const table = hourlyTable(hourlyRows(readings));
@@ -244,18 +194,18 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     return () => {
       isMounted = false;
     };
-  }, [selectedCity.id, nivelBase, selectedCity.updated_at]);
+  }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
   useEffect(() => {
     let isMounted = true;
     setLatestReading(null);
-    fetchReadingForLevel(selectedCity.id, nivelBase).then((reading) => {
+    fetchReadingForLevel(selectedCity.id, selectedCity.current_level).then((reading) => {
       if (isMounted) setLatestReading(reading);
     });
     return () => {
       isMounted = false;
     };
-  }, [selectedCity.id, nivelBase, selectedCity.updated_at]);
+  }, [selectedCity.id, selectedCity.current_level, selectedCity.updated_at]);
 
   // Rios acima da cidade: o card troca de estação mostrando a variação da última hora de cada uma
   const upstreamStations = (UPSTREAM_STATIONS[selectedCity.slug] || []).map((slug) => (cities || []).find((c) => c.slug === slug)).filter((c): c is City => !!c);
@@ -337,118 +287,27 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
     ? `${getBrasiliaDateString(checkIso)} • Atualizado às ${getBrasiliaTimeString(checkIso).replace(':', 'h')}`
     : checkState.label;
 
-  // Cota normal: a medida nos dias secos (COTA_NORMAL_MEDIDA) quando existe; senão a cota normal cadastrada da estação.
-  // Assim todas as estações com cotas mostram as quatro: normal, atenção, alerta e inundação.
-  const cotaNormal = getCotaNormal(selectedCity) ?? (isValidNumber(thresholds.normal) ? thresholds.normal : null);
   const quotas = [
-    ...(cotaNormal !== null ? [{ label: 'Cota normal', value: cotaNormal as number | null, prefix: '', color: STATUS_COLORS.normal }] : []),
-    ...(selectedCity.slug === 'forqueta'
-      ? [{ label: 'Máxima no mês', value: maxMes as number | null, prefix: '', color: STATUS_COLORS.atencao }] // Forqueta não tem cotas oficiais: normal e a máxima do mês
-      : [
-        { label: 'Cota de Atenção', value: thresholds.attention as number | null, prefix: '', color: STATUS_COLORS.atencao },
-        { label: 'Cota de Alerta', value: thresholds.alert as number | null, prefix: '', color: STATUS_COLORS.alerta },
-        { label: 'Cota de Inundação', value: thresholds.flood as number | null, prefix: '', color: STATUS_COLORS.inundacao }
-      ])
+    // Cota normal = nível medido nos dias secos (arredondado para cima), sem "até": acima dela o rio já não está em situação normal.
+    // Só aparece nas estações com valor confiável (ver COTA_NORMAL_MEDIDA); nas demais o cartão não existe.
+    ...(getCotaNormal(selectedCity) !== null
+      ? [{ label: 'Cota normal', value: getCotaNormal(selectedCity) as number, prefix: '', color: STATUS_COLORS.normal }]
+      : []),
+    { label: 'Cota de Atenção', value: thresholds.attention, prefix: '', color: STATUS_COLORS.atencao },
+    { label: 'Cota de Alerta', value: thresholds.alert, prefix: '', color: STATUS_COLORS.alerta },
+    { label: 'Cota de Inundação', value: thresholds.flood, prefix: '', color: STATUS_COLORS.inundacao },
+    { label: 'Máxima no dia', value: maxToday, prefix: '', color: 'var(--hm-text)' }
   ];
 
   const stationPhoto = STATION_PHOTOS[selectedCity.slug];
 
   return (
-    <div data-hero-raiz className="flex flex-col">
+    <div className="flex flex-col">
       {/* a) CABEÇALHO DA CIDADE */}
       <CitySearchHeader selectedCity={selectedCity} cities={cities} onSelectCity={onSelectCity} right={<CityWeatherForecast compact selectedCity={selectedCity} cities={cities} />} />
 
-      {/* Composição centralizada (teste ?agua=1, computador): Situação à esquerda, nível no centro com os arcos, Variação à direita e as cotas embaixo.
-          Fora do teste fica escondida. Os blocos originais continuam no lugar (escondidos) só para a altura da página não mudar. */}
-      <div data-painel-corpo className="!absolute left-0 right-0 top-0 z-[3] flex-col items-center pt-[182px] pointer-events-none">
-        <div className="flex w-[min(1200px,calc(100%-160px))] items-start justify-center gap-5">
-          <div className="pv mt-[60px] flex max-w-[250px] flex-1 basis-0 items-center gap-3 rounded-2xl px-4 py-3">
-            {status && !semCotas ? (
-              status === 'normal'
-                ? <CheckCircle2 className="h-11 w-11 shrink-0" style={{ color: STATUS_COLORS[status] }} strokeWidth={2.3} aria-hidden="true" />
-                : <AlertTriangle className="h-11 w-11 shrink-0" style={{ color: STATUS_COLORS[status] }} strokeWidth={2.3} aria-hidden="true" />
-            ) : null}
-            <div className="flex min-w-0 flex-1 flex-col items-center gap-0.5 text-center -translate-x-3">
-              <span className="text-[12px] font-extrabold uppercase tracking-[0.08em]">Situação</span>
-              <span
-                className="rounded-full px-3.5 py-0.5 text-[15px] font-extrabold uppercase tracking-[0.03em]"
-                style={status && !semCotas ? { backgroundColor: STATUS_COLORS[status], color: STATUS_INK[status] } : { backgroundColor: 'var(--hm-line)', color: 'var(--hm-text)' }}
-              >
-                {semCotas ? 'Sem cotas' : status ? STATUS_LABELS[status] : '--'}
-              </span>
-              <span className="text-[13px] font-semibold leading-tight opacity-90">{statusNote}</span>
-            </div>
-          </div>
-
-          <div className="flex w-[580px] shrink-0 flex-col items-center">
-            <div className="relative">
-              <span className="text-[14px] font-extrabold uppercase tracking-[0.08em]">Nível do <span className="notranslate" translate="no">{riverName}</span></span>
-              {simulacao && (
-                <span className="pointer-events-auto absolute left-full top-1/2 ml-3 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-full py-[3px] pl-2.5 pr-1 text-[10.5px] font-black uppercase tracking-[0.1em]" style={{ background: '#FFB020', color: '#3A2500', boxShadow: '0 2px 8px rgb(0 0 0 / 0.25)' }} data-testid="etiqueta-simulacao">
-                  Simulação
-                  {simulacao.onVoltar
-                    ? <button type="button" onClick={simulacao.onVoltar} className="cursor-pointer rounded-full bg-[#3A2500] px-2 py-[2px] text-[10px] font-extrabold normal-case tracking-normal text-[#FFE2A8] hover:bg-black">Voltar ao real</button>
-                    : <span className="pr-1.5" />}
-                </span>
-              )}
-            </div>
-            {/* Os parênteses acompanham a situação do rio: verde (normal), amarelo (atenção), laranja (alerta) e vermelho piscando (inundação) */}
-            <div className="relative mt-2 flex items-end px-[44px] py-[14px]">
-              <svg className={`absolute inset-0 h-full w-full overflow-visible ${status === 'inundacao' && !semCotas ? 'arco-pisca' : ''}`} viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" aria-hidden="true"
-                style={{ color: status && !semCotas ? STATUS_COLORS[status] : '#7CC3E6', filter: 'drop-shadow(0 0 5px currentColor)' }}>
-                <path d="M9 3 Q-3 50 9 97" stroke="currentColor" strokeWidth="6" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-                <path d="M91 3 Q103 50 91 97" stroke="currentColor" strokeWidth="6" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-              </svg>
-              <span className="relative block text-[190px] font-black leading-[0.8] tracking-[-0.06em]">{formatLevel(selectedCity.current_level)}</span>
-              {/* A unidade fica fora dos parênteses, pequena, no canto de cima à direita */}
-              <span className="absolute -right-1 top-1 text-[22px] font-extrabold leading-none" aria-label="metros">m</span>
-            </div>
-            <div className="mt-3 inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[13px] font-semibold" style={{ background: 'rgb(8 36 74 / 0.66)', color: '#FFFFFF', textShadow: 'none' }}>
-              <Clock className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />
-              {readingLabel}
-            </div>
-          </div>
-
-          <div className="pv mt-[60px] flex max-w-[250px] flex-1 basis-0 items-center gap-3 rounded-2xl px-4 py-3">
-            <span className="inline-flex shrink-0 items-center text-[44px]" style={{ color: isUp ? '#F2A65A' : isDown ? '#7DCB9A' : '#A9BBD3' }} aria-hidden="true">{trendArrow}</span>
-            <div className="flex min-w-0 flex-col items-start gap-0.5 translate-x-3">
-              <span className="text-[12px] font-extrabold uppercase tracking-[0.08em]">Variação</span>
-              <span className="flex items-end gap-1.5 leading-none">
-                <span className="text-[30px] font-extrabold tracking-[0.01em]">{rateNum}</span>
-                <span className="pb-[3px] text-[14px] font-extrabold">{rateUnit}</span>
-              </span>
-              <span className="text-[13px] font-semibold leading-tight opacity-90">
-                {noRecent && hourInfo.newest !== null
-                  ? 'sem leitura na última hora'
-                  : showUntil && hasHourly && hourInfo.deltaMark !== null
-                    ? `medição das ${fmtWhen(hourInfo.deltaMark).replace(/:00$/, 'h').replace(':', 'h')}`
-                    : spanChange
-                      ? `em ${gapLabel(spanChange.gapMs)} · até ${fmtWhen(spanChange.toMs)}`
-                      : rate !== null
-                        ? (isUp ? 'Rio subindo' : isDown ? 'Rio descendo' : 'Rio estável')
-                        : ''}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="pv mt-11 w-[min(640px,calc(100%-260px))] rounded-xl px-5 py-2.5">
-          {!semCotas && Number.isFinite(Number(selectedCity.current_level)) && (
-            <CotaRuler compacto title={<span className="text-[11px] font-extrabold uppercase tracking-[0.06em]">Cotas de referência</span>} level={Number(selectedCity.current_level)} attention={thresholds.attention} alert={thresholds.alert} flood={thresholds.flood} />
-          )}
-          <div className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${quotas.length}, minmax(0, 1fr))` }}>
-            {quotas.map((q) => (
-              <div key={q.label} className="flex min-w-0 flex-col border-l-[3px] pl-2" style={{ borderLeftColor: q.color }}>
-                <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[10.5px] font-semibold">{q.label}</span>
-                <span className="whitespace-nowrap text-[15px] font-extrabold tracking-[-0.02em]">{isValidNumber(q.value) ? `${q.prefix}${formatLevel(q.value)} m` : '--'}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* b) NÍVEL ATUAL (HERO) */}
-      <section data-hero-nivel className={`relative overflow-hidden -mb-px [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-3 sm:pt-3.5 pb-6 [@media(min-width:640px)_and_(min-height:821px)]:pb-6 [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-5 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
+      <section className={`relative overflow-hidden -mb-px [&>*:not(.hero-bg)]:relative [&>*:not(.hero-bg)]:z-[1] ${SURFACE_A} ${SECTION_PAD} pt-3 sm:pt-3.5 pb-6 [@media(min-width:640px)_and_(min-height:821px)]:pb-6 [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-5 flex flex-col gap-[30px] [@media(max-height:820px)]:gap-5`}>
         {selectedCity.slug === 'lajeado' && <HeroPhoto src={LAJEADO_HERO_PHOTOS[status ?? 'normal'] ?? LAJEADO_HERO_PHOTOS.normal} />}
         {stationPhoto && <HeroPhoto src={stationPhoto.src} />}
         {stationPhoto && <PhotoCredit photo={stationPhoto} />}
@@ -471,11 +330,11 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           )}
         </div>
 
-        <div data-titulo-nivel className="text-lg font-light text-[var(--hm-soft)] max-sm:mt-5">
+        <div className="text-lg font-light text-[var(--hm-soft)] max-sm:mt-5">
           Nível do <strong className="font-extrabold text-[var(--hm-text)] notranslate" translate="no">{riverName}</strong>
         </div>
 
-        <div data-numero className="flex items-start leading-[0.8]">
+        <div className="flex items-start leading-[0.8]">
           <span className="text-[clamp(56px,min(22cqw,20vh),200px)] font-black tracking-[-0.06em]">
             {formatLevel(selectedCity.current_level)}
           </span>
@@ -529,7 +388,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
           {upstreamStations.length > 0 && <UpstreamRiseCard stations={upstreamStations} changes={upstreamChanges} showDams={DAMS_ABOVE.includes(selectedCity.slug)} showRiver={selectedCity.slug === 'portoalegre'} />}
         </div>
 
-        <div data-abaixo-dagua data-hora-leitura className={`text-[15px] [@media(min-width:640px)_and_(min-height:821px)]:-mt-3 ${MUTED}`}>
+        <div className={`text-[15px] [@media(min-width:640px)_and_(min-height:821px)]:-mt-3 ${MUTED}`}>
           {readingLabel}
           {noRecent && hourInfo.newest !== null && (
             <span className={`block ${measureStale ? 'font-semibold text-[#F2A65A]' : ''}`} data-testid="last-reading">
@@ -541,14 +400,14 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
 
 
         {checkState.stale && checkState.measureLine && (
-          <div data-abaixo-dagua className={`text-[13px] leading-snug ${MUTED}`} data-testid="measure-line">{checkState.measureLine}</div>
+          <div className={`text-[13px] leading-snug ${MUTED}`} data-testid="measure-line">{checkState.measureLine}</div>
         )}
 
         {(() => {
           const flow = riverFlow.find((f) => f.cityId === selectedCity.id && typeof f.vazaoM3s === 'number');
           if (!flow) return null;
           return (
-            <div data-abaixo-dagua className={`text-[15px] ${MUTED}`}>
+            <div className={`text-[15px] ${MUTED}`}>
               Vazão do rio: <strong className="font-extrabold text-[var(--hm-text)]">{riverFlowFmt(flow.vazaoM3s)} m³/s</strong>
             </div>
           );
@@ -556,7 +415,7 @@ export const LiveCameraHero: React.FC<LiveCameraHeroProps> = ({ selectedCity, ci
       </section>
 
       {/* c) COTAS DE REFERÊNCIA */}
-      <section data-cotas className={`relative z-[2] bg-[rgb(var(--hero-bot))] text-[var(--hm-text)] [.light_&]:!bg-white border-b border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
+      <section className={`relative z-[2] bg-[rgb(var(--hero-bot))] text-[var(--hm-text)] [.light_&]:!bg-white border-b border-[var(--hm-line)] ${SECTION_PAD} pt-4 pb-[22px] [@media(max-height:820px)]:pt-3 [@media(max-height:820px)]:pb-4 flex flex-col gap-3.5`}>
         {/* Título + régua das cotas (compacta, na mesma linha do resumo); sem régua (estação sem cotas), só o título */}
         {(() => {
           const titulo = (
