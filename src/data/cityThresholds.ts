@@ -30,6 +30,7 @@ export const COTA_NORMAL_MEDIDA: Record<string, number> = {
   passocarreiro: 2, // 1,34
   passotainhas: 1, // 0,74
   barradofao: 2, // 1,17
+  forqueta: 15, // definida pelo João
   portomariante: 3 // 2,87
 };
 export const getCotaNormal = (city: any): number | null => {

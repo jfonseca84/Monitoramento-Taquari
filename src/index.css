@@ -531,3 +531,107 @@ html.dark .nrt-central input, html.dark .nrt-central select { color-scheme: dark
 
 /* Mesmas cores da aba Alertas, sempre no tema escuro (usado dentro do painel administrativo, que é escuro) */
 .nrt-central-dark { --hm-a: #2B333D; --hm-b: #222931; --hm-text: #FFFFFF; --hm-muted: #B4B9BF; --hm-line: #3A434E; color: #FFFFFF; color-scheme: dark; }
+
+/* TESTE DE DESIGN (?agua=1): fundo de água na Início. Os blocos ficam transparentes e o texto sempre claro.
+   Dentro de @layer base para o !important vencer o !important das classes utilitárias. */
+@layer base {
+  html .agua-on {
+    --hm-a: rgb(4 24 38 / 0.34) !important; --hm-b: rgb(4 24 38 / 0.22) !important; --hm-text: #FFFFFF !important;
+    --hm-muted: #D3E3E8 !important; --hm-soft: #EAF4F6 !important; --hm-line: rgb(255 255 255 / 0.18) !important;
+    --hm-line-soft: rgb(255 255 255 / 0.12) !important; --hm-chip: rgb(255 255 255 / 0.12) !important; --hm-hover: rgb(255 255 255 / 0.1) !important;
+    --hm-sel-bg: #FFFFFF !important; --hm-sel-text: #0B2433 !important; --hm-accent: #8FE3E0 !important; --hm-bar: #FFFFFF !important;
+    color: #FFFFFF !important; background: #061020 !important; text-shadow: 0 1px 3px rgb(0 12 24 / 0.45) !important;
+  }
+  html .agua-on > :not(.agua-fundo) { position: relative; z-index: 1; }
+  html .agua-on section,
+  html .agua-on footer,
+  html .agua-on footer > div,
+  html .agua-on [class*="bg-[rgb(var(--hero-top))]"] { background: transparent !important; }
+  html .agua-on .hero-bg { display: none !important; }
+  /* No teste ficam escondidos o clima do cabeçalho e o botão Cotas */
+  html .agua-on [class*="bg-[rgb(var(--hero-top))]"] > div.absolute,
+  html .agua-on button[aria-label^="Abrir cotas"] { display: none !important; }
+  /* Computador: cidade, nível, blocos e cotas numa coluna do lado direito */
+  @media (min-width: 1280px) {
+    /* Composição centralizada: cabeçalho (lupa + cidade) no alto, sem fundo; o resto (Situação, nível, Variação, cotas) vem de [data-painel-corpo].
+       Os blocos originais ficam escondidos mas ocupam o mesmo lugar, então a altura da página (e a linha d'água) não muda. */
+    html .agua-on div:has(> section[data-hero-nivel]) { width: 100%; margin-left: 0; position: relative; }
+    html .agua-on div:has(> section[data-hero-nivel]) > [class*="bg-[rgb(var(--hero-top))]"] {
+      width: min(100%, 640px); margin: 0 auto; padding-left: 0 !important; padding-right: 0 !important; justify-content: center; column-gap: 14px !important; position: relative; z-index: 4;
+    }
+    html .agua-on div:has(> section[data-hero-nivel]) > section { border-bottom-width: 0 !important; }
+    html .agua-on [data-painel-corpo] { display: flex !important; }
+    html .agua-on [data-hero-nivel] > :not(.hero-bg):not([class*="!absolute"]) { visibility: hidden !important; }
+    html .agua-on [data-cotas] > * { visibility: hidden !important; }
+    html .agua-on [data-cotas] { border-bottom-width: 0 !important; } /* sem a linha acima de "Rios e cidades da bacia" */
+    html .agua-on [class*="bg-[rgb(var(--hero-top))]"] h1 { position: relative; overflow: visible !important; text-overflow: clip !important; }
+    html .agua-on [class*="bg-[rgb(var(--hero-top))]"] h1::after { content: "ESTAÇÃO HIDROLÓGICA"; position: absolute; left: 2px; top: calc(100% + 1px); font-size: 11px; font-weight: 700; letter-spacing: 0.14em; line-height: 1; opacity: 0.8; }
+    /* Cartões de vidro: claro no sol, escuro na chuva */
+    html .agua-on .pv { -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid rgb(255 255 255 / 0.55); box-shadow: 0 10px 30px rgb(0 30 70 / 0.25); }
+    html .agua-sol .pv { background: rgb(255 255 255 / 0.34) !important; }
+    html .agua-chuva .pv { background: rgb(6 24 48 / 0.42) !important; border-color: rgb(255 255 255 / 0.22); }
+    /* Cores do texto da composição (a mesma regra do resto da tela) */
+    html .agua-sol [data-painel-corpo] { --hm-text: #0B2545 !important; --hm-soft: #14345A !important; --hm-muted: #1F3D5E !important; color: #0B2545 !important; text-shadow: 0 0 12px rgb(255 255 255 / 0.85) !important; }
+    html .agua-sol [data-painel-corpo] .pv { text-shadow: none !important; }
+    html .agua-chuva [data-painel-corpo] { color: #FFFFFF; text-shadow: 0 2px 10px rgb(0 14 34 / 0.75) !important; }
+    html .agua-chuva [data-painel-corpo] .pv { text-shadow: none !important; }
+  }
+  /* Vidro na tela (teste): mesma ideia dos cartões .pv, bem mais suave, atrás de todo o conteúdo.
+     O vidro é FIXO (forte no alto e some em rampa; só no centro, sem vidro nas laterais): ele não sobe nem desce com o nível.
+     Quem sobe é a água, que passa na frente dele: a terceira camada da máscara só recorta o vidro onde a água está
+     (--linha-px, posta pelo WaterBackground a cada quadro), com uma rampa que acompanha o que sobra de faixa (85% dela, no máximo 240 px): com a água lá no alto não sobra borda dura.
+     Ajuste: --vidro-blur (desfoque), --vidro-cor (véu) e as paradas da 1ª camada (rampa) e da 2ª (centro: sem vidro até 16% de cada borda, força total entre 38% e 62%). */
+  html .agua-on .vidro-tela {
+    -webkit-backdrop-filter: blur(var(--vidro-blur)); backdrop-filter: blur(var(--vidro-blur)); background: var(--vidro-cor); pointer-events: none;
+    height: 100vh;
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 27%, rgb(0 0 0 / 0.55) 51%, transparent 73%), linear-gradient(90deg, transparent 0%, transparent 16%, #000 38%, #000 62%, transparent 84%, transparent 100%), linear-gradient(180deg, #000 0, #000 calc(var(--linha-px, 74vh) - min(calc(var(--linha-px, 74vh) * 0.85), 240px)), transparent calc(var(--linha-px, 74vh) - 4px));
+    -webkit-mask-composite: source-in, source-in;
+    mask-image: linear-gradient(180deg, #000 0%, #000 27%, rgb(0 0 0 / 0.55) 51%, transparent 73%), linear-gradient(90deg, transparent 0%, transparent 16%, #000 38%, #000 62%, transparent 84%, transparent 100%), linear-gradient(180deg, #000 0, #000 calc(var(--linha-px, 74vh) - min(calc(var(--linha-px, 74vh) * 0.85), 240px)), transparent calc(var(--linha-px, 74vh) - 4px));
+    mask-composite: intersect, intersect;
+  }
+  html .agua-sol .vidro-tela { --vidro-blur: 7px; --vidro-cor: rgb(255 255 255 / 0.26); }
+  html .agua-chuva .vidro-tela { --vidro-blur: 7px; --vidro-cor: rgb(6 24 48 / 0.30); }
+  /* Tempo seco: topo branco, então cidade e nível em azul-escuro (as cotas já ficam sobre a água) */
+  html .agua-sol [class*="bg-[rgb(var(--hero-top))]"],
+  html .agua-sol [data-hero-nivel] {
+    --hm-text: #0B2545 !important; --hm-soft: #14345A !important; --hm-muted: #1F3D5E !important; --hm-hover: rgb(11 37 69 / 0.08) !important;
+    color: #0B2545 !important; text-shadow: 0 0 12px rgb(255 255 255 / 0.85) !important;
+  }
+  html .agua-sol [data-hero-nivel] [class*="bg-[#1F2A3D]"] { --hm-text: #FFFFFF !important; text-shadow: none !important; }
+  /* A hora da leitura fica na linha d'água: fundo próprio para ler no claro e no azul */
+  html .agua-on [data-hero-nivel] [data-hora-leitura] { align-self: flex-start; border-radius: 999px; padding: 4px 14px; background: rgb(8 36 74 / 0.66) !important; color: #FFFFFF !important; text-shadow: none !important; --hm-muted: #FFFFFF !important; }
+  /* Chuva: fundo escuro, texto branco com sombra */
+  html .agua-chuva [class*="bg-[rgb(var(--hero-top))]"],
+  html .agua-chuva [data-hero-nivel] { text-shadow: 0 2px 10px rgb(0 14 34 / 0.75) !important; }
+}
+
+/* TESTE DE DESIGN: em telas baixas a primeira tela encolhe por igual (o valor vem do carrossel) */
+@layer base {
+  @media (min-width: 1280px) {
+    html .agua-on [data-apresentacao],
+    html .agua-on div:has(> section[data-hero-nivel]),
+    html .agua-on [data-testid="river-cards"] { zoom: var(--agua-zoom, 1); }
+  }
+}
+
+/* TESTE DE DESIGN: "Rios acima" passa para o card azul (computador); no celular continua junto do nível */
+@layer base {
+  @media (min-width: 1024px) {
+    html .agua-on [data-hero-nivel] [aria-label^="Rios acima"] { display: none !important; }
+    html .agua-on [data-hero-nivel] div:has(> [aria-label^="Rios acima"]) { max-width: 440px !important; }
+    html .agua-on [data-hero-nivel] div:has(> [aria-label^="Rios acima"]) > div:nth-last-child(2) { flex: 1 1 0 !important; border-radius: 0 4px 4px 0 !important; }
+  }
+}
+
+/* Régua pequena do painel de vidro: fora do teste (?agua=1) fica escondida */
+[data-painel-corpo] { display: none; }
+/* Parênteses do nível em inundação: piscam em vermelho */
+@keyframes arcoPisca { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+.arco-pisca { animation: arcoPisca 1.1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .arco-pisca { animation: none; } }
+
+/* Controle "Teste do nível" (Início): trilho com as cores das cotas e botão na cor da situação atual */
+.slider-nivel { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 9999px; outline: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.35), 0 1px 4px rgb(0 0 0 / 0.3); }
+.slider-nivel::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 9999px; background: var(--cor-botao, #3DDC84); border: 3px solid #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.45); cursor: grab; }
+.slider-nivel::-moz-range-thumb { width: 12px; height: 12px; border-radius: 9999px; background: var(--cor-botao, #3DDC84); border: 3px solid #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.45); cursor: grab; }
+.slider-nivel:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px #4FC3F7, 0 2px 6px rgb(0 0 0 / 0.45); }

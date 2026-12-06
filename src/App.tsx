@@ -43,13 +43,19 @@ import { PortalMunicipal } from './components/sos/PortalMunicipal';
 import { PushAlertsPanel, PushAutoPrompt } from './components/PushAlertsPanel';
 import { HelpRequestPanel } from './components/HelpRequestPanel';
 import { FLOOD_MAPS, hasFloodMaps, ManchaSource } from './data/floodMaps';
-import { getCityThresholds } from './data/cityThresholds';
+import { getCityThresholds, getCotaNormal } from './data/cityThresholds';
+import { calculateStatusLevel } from './data/initialData';
 const FloodMapView = React.lazy(() => import('./components/FloodMapView').then((m) => ({ default: m.FloodMapView })));
 const AdminDashboard = React.lazy(() => import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
 import { HistoricoPage } from './components/HistoricoPage';
 import { FloodDetailPanel } from './components/FloodDetailPanel';
 import { FloodDetailModal } from './components/FloodDetailModal';
 import { SiteScrollbar } from './components/SiteScrollbar';
+import { RiverCardsCarousel } from './components/RiverCardsCarousel';
+import { AGUA_ON, WaterBackground, fotoDaEstacao, useChuvaAgora } from './components/WaterBackground';
+import { RuaNivel } from './components/RuaNivel';
+import { definirNivel, escalaDe, NIVEL_TESTE, estadoRegua, MARCOS_LAJEADO } from './lib/regua';
+import { CeuNuvens } from './components/CeuNuvens';
 import { useFloodEvents } from './lib/useFloodEvents';
 import { InstitucionalPage } from './components/InstitucionalPage';
 import { AboutPage } from './components/AboutPage';
@@ -127,6 +133,8 @@ export default function App() {
   }, [activeTab]);
   const [cities, setCities] = useState<City[]>([]);
   const [selectedCity, setSelectedCity] = useState<City | null>(null);
+  const [tempoSim, setTempoSim] = useState<'sol' | 'chuva' | null>(null); // dia/chuva escolhido na simulação
+  const [nivelTeste, setNivelTeste] = useState<number | null>(null); // controle provisório de teste do nível (?agua=1)
   // Cheia clicada no gráfico da aba Histórico (aparece no painel da esquerda); volta ao recorde ao trocar de cidade
   const [selectedFloodId, setSelectedFloodId] = useState<string | null>(null);
   // Em telas estreitas os detalhes abrem em um pop-up (em telas largas ficam no painel da esquerda)
@@ -464,6 +472,27 @@ export default function App() {
   const floodCfg = FLOOD_MAPS[floodSlug];
   const floodCotas = floodCfg ? Array.from({ length: floodCfg.maxCota - floodCfg.minCota + 1 }, (_, i) => floodCfg.minCota + i) : [];
 
+  // Teste de design (?agua=1): fundo de água só na Início com o rio
+  const aguaHome = AGUA_ON && activeTab === 'inicio' && !cotasActive && !damsHomeActive && !cabeceirasHomeActive;
+  // Nível para a régua e para a altura da água, na escala (cotas) do rio que está na tela
+  estadoRegua.teste = nivelTeste ?? NaN;
+  estadoRegua.marcos = aguaHome && selectedCity && /^lajeado$/i.test(selectedCity.name) ? MARCOS_LAJEADO : [];
+  // Forqueta não tem cotas oficiais: a régua usa só o normal (15 m) e a máxima medida na última enchente (19,90 m em 25/11/2026), sem faixas intermediárias
+  const escalaDaRegua = aguaHome && selectedCity
+    ? (selectedCity.slug === 'forqueta' ? escalaDe({ normal: 15, attention: 19.9, alert: 19.9, flood: 19.9 }) : escalaDe({ ...getCityThresholds(selectedCity), normal: getCotaNormal(selectedCity) ?? getCityThresholds(selectedCity).normal }))
+    : null;
+  const escalaTopo = escalaDaRegua;
+  definirNivel(aguaHome && selectedCity ? selectedCity.current_level : undefined, escalaDaRegua);
+
+  // Só no teste (?agua=1&nivel=16): o topo da Início mostra esse nível e a situação correspondente ao rio da tela
+  const nivelDeTeste = nivelTeste ?? (Number.isFinite(NIVEL_TESTE) && NIVEL_TESTE > 0 ? NIVEL_TESTE : null);
+  const cidadeDoTopo = aguaHome && selectedCity && nivelDeTeste !== null
+    ? { ...selectedCity, current_level: nivelDeTeste, status_level: calculateStatusLevel(nivelDeTeste, { ...getCityThresholds(selectedCity), normal: getCotaNormal(selectedCity) ?? getCityThresholds(selectedCity).normal }) }
+    : selectedCity;
+  const tempoReal = useChuvaAgora(aguaHome ? selectedCity?.id : undefined, selectedCity ? { latitude: selectedCity.latitude, longitude: selectedCity.longitude } : undefined);
+  const chove = tempoSim ? tempoSim === 'chuva' : tempoReal.chove; // a pessoa pode escolher dia ou chuva na simulação
+  const caindo = tempoSim ? tempoSim === 'chuva' : tempoReal.caindo; // chuva caindo: pluviômetro medindo 0,1 mm/h ou mais
+
   // Início e Histórico usam o mesmo layout: mapa | conteúdo central | lista de estações
   const isHomeLayout = !notFound && (activeTab === 'inicio' || activeTab === 'historico' || activeTab === 'contato' || activeTab === 'sobre' || activeTab === 'prefeituras' || activeTab === 'defesa-civil');
   // A aba Centro de Análises usa a mesma estrutura de colunas da página inicial (rodapé dentro da coluna central no computador)
@@ -546,9 +575,10 @@ export default function App() {
           <ContactPage onNavigateToDefesaCivil={() => handleTabChange('defesa-civil')} onGoHome={() => handleTabChange('inicio')} />
         ) : isHomeLayout ? (
           /* PÁGINA INÍCIO: mapa da bacia | conteúdo rolável | lista de estações (empilha abaixo de lg) */
-          <div className={`${HOME_FONT} flex flex-col lg:grid lg:grid-cols-[minmax(260px,0.62fr)_minmax(0,1.6fr)_150px] lg:h-[calc(100vh-56px)] lg:overflow-hidden`}>
+          <div className={`${HOME_FONT} flex flex-col ${aguaHome ? '' : 'lg:grid lg:grid-cols-[minmax(260px,0.62fr)_minmax(0,1.6fr)_150px]'} lg:h-[calc(100vh-56px)] lg:overflow-hidden`}>
 
             {/* DIREITA: LISTA DE ESTAÇÕES (no celular vira o menu recolhível, no topo) */}
+            {!aguaHome && (
             <LayoutBehaviorWrapper pageKey="inicio" componentKey="sidebar" className="order-1 lg:order-3 lg:h-full min-h-0 flex flex-col">
               <EditableComponent id="inicio_sidebar_cidades" name="Sidebar de Cidades" type="panel" className="w-full h-full flex flex-col flex-1 min-h-0">
                 <CitySidebar
@@ -573,9 +603,14 @@ export default function App() {
                 />
               </EditableComponent>
             </LayoutBehaviorWrapper>
+            )}
 
             {/* CENTRO: CONTEÚDO ROLÁVEL */}
-            <div data-main-scroll className="order-2 lg:order-2 min-w-0 lg:h-full lg:overflow-y-auto no-scrollbar dark:bg-[#2B333D] bg-white">
+            <div data-main-scroll className={`order-2 lg:order-2 min-w-0 lg:h-full lg:overflow-y-auto no-scrollbar dark:bg-[#2B333D] bg-white ${aguaHome ? `agua-on ${chove ? 'agua-chuva' : 'agua-sol'}` : ''}`}>
+              {aguaHome && <WaterBackground key={fotoDaEstacao(selectedCity?.slug, chove).src} chove={chove} caindo={caindo} slug={selectedCity?.slug} />}
+              {aguaHome && <CeuNuvens chove={chove} caindo={caindo} />}
+              {/* Régua do nível à esquerda da foto (teste de design) */}
+              {aguaHome && <RuaNivel />}
               {activeTab === 'historico' ? (
                 <HistoricoPage selectedCity={selectedCity} selectedFloodId={selectedFloodId} onSelectFlood={handleSelectFlood} lastUpdatedText={lastUpdatedText} />
               ) : cotasActive ? (
@@ -599,7 +634,9 @@ export default function App() {
                 <LayoutBehaviorWrapper pageKey="inicio" componentKey="camera_hero">
                   <EditableComponent id="inicio_camera_hero" name="Câmera ao Vivo Hero" type="card">
                     <LiveCameraHero
-                      selectedCity={selectedCity}
+                      selectedCity={cidadeDoTopo}
+                      nivelReal={selectedCity.current_level}
+                      simulacao={nivelTeste !== null || tempoSim !== null ? { onVoltar: () => { setNivelTeste(null); setTempoSim(null); } } : nivelDeTeste !== null ? {} : null}
                       onOpenCameraModal={() => { /* desativado temporariamente (em desenvolvimento) */ }}
                       onOpenInfoModal={() => setIsInfoModalOpen(true)}
                       onOpenDetailModal={() => setIsDetailModalOpen(true)}
@@ -614,6 +651,8 @@ export default function App() {
                     />
                   </EditableComponent>
                 </LayoutBehaviorWrapper>
+
+                {aguaHome && <RiverCardsCarousel cities={cities} basin={basin} selectedCity={selectedCity} onSelectCity={(city) => setSelectedCity(city)} testeNivel={escalaTopo ? { min: escalaTopo.normal, max: escalaTopo.topo, attention: escalaTopo.attention, alert: escalaTopo.alert, flood: escalaTopo.flood, real: Number(selectedCity.current_level), marcos: estadoRegua.marcos, valor: nivelDeTeste ?? Number(selectedCity.current_level), onChange: setNivelTeste, ativo: nivelTeste !== null || tempoSim !== null, chuva: chove, onTempo: setTempoSim, onReal: () => { setNivelTeste(null); setTempoSim(null); } } : undefined} />}
 
                 <LayoutBehaviorWrapper pageKey="inicio" componentKey="level_chart">
                   <EditableComponent id="inicio_grafico_nivel" name="Gráfico Telemétrico de Nível" type="chart">
@@ -641,11 +680,11 @@ export default function App() {
               )}
 
               {/* RODAPÉ no fim da coluna central (no celular ele vai para o fim da página) */}
-              <Footer className="hidden lg:block" />
+              <Footer className="hidden lg:block" fundoDoRio={aguaHome} />
             </div>
 
             {/* ESQUERDA: MAPA DA BACIA na Início; detalhes da enchente selecionada no Histórico (no celular fica por último) */}
-            {activeTab === 'historico' ? (
+            {aguaHome ? null : activeTab === 'historico' ? (
               <div className="hidden lg:flex lg:order-1 relative z-0 lg:h-full min-h-0 flex-col">
                 <FloodDetailPanel city={selectedCity} events={floodEvents} selectedId={selectedFloodId} />
               </div>

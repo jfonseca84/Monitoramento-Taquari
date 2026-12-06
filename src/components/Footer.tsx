@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Building2, PhoneCall, Clock } from 'lucide-react';
 import { Sponsor } from '../types';
+import { RioFundo } from './RioFundo';
 import { fetchSponsorsPublic } from '../lib/supabase';
 import { getBrasiliaDateString, getBrasiliaTimeString } from '../lib/dateUtils';
 import { useSiteSettings } from '../context/SiteSettingsContext';
@@ -11,9 +12,10 @@ const LOGO_SLOTS = 20;
 
 interface FooterProps {
   className?: string;
+  fundoDoRio?: boolean; // desenho do fundo do rio (pedras e plantas) acima das empresas parceiras
 }
 
-export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
+export const Footer: React.FC<FooterProps> = ({ className = '', fundoDoRio = false }) => {
   const [sponsors, setSponsors] = useState<Sponsor[]>([]);
   const [legalOpen, setLegalOpen] = useState<'termos' | 'privacidade' | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -101,7 +103,8 @@ export const Footer: React.FC<FooterProps> = ({ className = '' }) => {
   const iconBox = 'shrink-0 w-[34px] h-[34px] rounded-lg flex items-center justify-center bg-[var(--hm-chip)] border border-[var(--hm-line)] text-[var(--hm-accent)]';
 
   return (
-    <footer className={`bg-[var(--hm-b)] text-[var(--hm-text)] pt-11 pb-7 px-5 sm:pr-9 sm:pl-[clamp(24px,5vw,86px)] transition-colors font-[family-name:Figtree,system-ui,sans-serif] ${className}`}>
+    <footer className={`relative bg-[var(--hm-b)] text-[var(--hm-text)] pt-11 pb-7 ${fundoDoRio ? 'lg:pb-[150px]' : ''} px-5 sm:pr-9 sm:pl-[clamp(24px,5vw,86px)] transition-colors font-[family-name:Figtree,system-ui,sans-serif] ${className}`}>
+      {fundoDoRio && <RioFundo />}
       <div className="max-w-[1600px] mx-auto flex flex-col gap-8 min-w-0">
 
         {/* 1. MENSAGEM DE AGRADECIMENTO E APRESENTAÇÃO INSTITUCIONAL (TOPO DO RODAPÉ) */}

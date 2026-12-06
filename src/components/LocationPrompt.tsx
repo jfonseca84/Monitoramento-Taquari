@@ -86,7 +86,18 @@ export const LocationPrompt: React.FC<LocationPromptProps> = ({ cities, onLocate
 
   // Só celular e tablet, com as estações já carregadas
   useEffect(() => {
-    if (!enabled || cities.length === 0 || typeof window === 'undefined' || !window.matchMedia('(max-width: 1023px)').matches) return;
+    if (!enabled || cities.length === 0 || typeof window === 'undefined') return;
+    // Computador: o site abre sempre em Lajeado e só pede a permissão de localização ao navegador (a caixa do próprio navegador, sem aviso nosso).
+    // Se a pessoa permitir, passa para a estação certa dela. Nada é guardado: na próxima abertura volta a abrir em Lajeado.
+    if (!window.matchMedia('(max-width: 1023px)').matches) {
+      if (flowStarted || window.location.pathname !== '/' || !('geolocation' in navigator)) return;
+      flowStarted = true;
+      getPosition()
+        .then((pos) => findCityForPosition(pos.coords.latitude, pos.coords.longitude, cities))
+        .then((found) => { if (found) onLocated(found.city); })
+        .catch(() => { /* negou ou sem posição: fica em Lajeado */ });
+      return;
+    }
     // 1) Já existe uma cidade guardada neste aparelho: abre nela (só quando o endereço é o da página inicial) e não pergunta nem consulta a posição
     const home = readHome();
     if (home) {
